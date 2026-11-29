@@ -15,18 +15,28 @@
       "tarballBytes": 2075379,
       "contentDigest": "c42dba4b2016584785c8164194e8e3e680139aeed26944d0f926de9ff3eaf3aa",
       "note": "2026-11-28 实测：tarball sha256 与上游 release 的 SHA256SUMS.txt 逐字相同；解包后 381 个文件，与本仓库 vendor/community 逐字节一致。1.7.24 是破坏性版本：删掉 14 条执行边界补丁（88 → 74），本包把它们接成 retained.mjs 保留。"
+    },
+    "dsh-purge-community@1.7.25": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.7.25/dsh-purge-community-1.7.25.tgz",
+      "tarballSha256": "9ceb087ebb5954af5c5d00ca57db8c5347a8762a6c0e44c0ad58d9d670655c9c",
+      "tarballBytes": 2079658,
+      "contentDigest": "115a04d8536ca1576c2a98ec4f23a6ec79b9e7f52d56e0481c9f5c30648f3b7e",
+      "note": "2026-11-29 实测：tarball sha256 与上游 release 的 SHA256SUMS.txt 逐字相同；解包后 383 个文件（比 1.7.24 多 docs/releases/1.7.25.md 与 scripts/check-desktop-profile-update.mjs）。补丁表未变：ALL_PATCHES 两边都是 74 条，id 集合双向差集为空。实质改动是 DSH 0.2.3 的 owner 准入（lib/owner-admission.js +63）、Electron app.asar 封包识别（lib/instance.js）、desktop-cli 优先走应用自带入口、retired-permissions 迁移前钉真实路径、安装器认带版本号的下载 URL。"
     }
   },
   "reference": {
     "_about": "只读参考基线。vendor/safe 不参与构建（build.mjs 全文不引用 vendor/safe），这里记录它钉在哪个版本、以及与上游新版的差异，供 NOTICE-PLUS 的缺口披露与 scripts/check-vendor-drift.mjs 复核。",
     "dsh-purge-safe@2.0.0": {
       "contentDigest": "8f039cd3e8ab8e2d34d1f8ca96c2652ed7ac7520761effdbdb4cb150df0c552b",
-      "note": "vendor/safe 现行基线（153 个文件）"
+      "fileCount": 153,
+      "note": "历史基线。2026-11-29 已被 2.0.2 取代，vendor/safe 不再是这个版本。"
     },
     "dsh-purge-safe@2.0.2": {
       "source": "https://github.com/CallMeGuLab/dsh-purge-safe/releases/download/v2.0.2/dsh-purge-safe-2.0.2.zip",
       "contentDigest": "d0ceb54874d345fdcb2bba86d80a417ab415cc11189bd7638fcd1ccd3324c2ed",
-      "note": "2026-11-23 实测（上游最新版，晚于 2026-11-22 的第三方审计所依据的 2.0.1）"
+      "fileCount": 160,
+      "zipSha256": "8f83ea6be91e258ed9d69875a1087d10c1fa6dc86f46839b65400eaac95208c1",
+      "note": "vendor/safe 现行基线（160 个文件）。2026-11-29 实测：解包后内容摘要与 2026-11-23 记录的一致。这是公开渠道的最后一个版本 —— 上游 2026-11-23 提交 00505642 迁到私有仓 YangYuHou/dsh-poifle 并删除 release.yml，公开线不再发版。"
     }
   },
   "auditBaselines": {
@@ -54,7 +64,14 @@
     "community@v1.7.24": {
       "repo": "kingcharleslzy-ai/dsh-purge",
       "tag": "v1.7.24",
-      "commit": "pending-verify"
+      "commit": "9ef67e90e9e6b2d8ad7196dc06ce09935a553764",
+      "note": "2026-11-29 经 API 解引用 annotated tag 取得（tag object 4c1ffac00284）"
+    },
+    "community@v1.7.25": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.7.25",
+      "commit": "969be479f6767320edda22d81ca4ea57c4f46480",
+      "note": "2026-11-29 经 API 解引用 annotated tag 取得（tag object 422d37407ebf）"
     }
   }
 }

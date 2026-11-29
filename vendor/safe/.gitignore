@@ -1,6 +1,7 @@
 # 不上传
 node_modules/
 *.tgz
+/intel/
 npm-debug.log*
 *.log
 .DS_Store
@@ -84,3 +85,4 @@ id_rsa
 id_dsa
 id_ecdsa
 id_ed25519
+/cc-purge/

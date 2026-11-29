@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **316 条**（required 313 / required:false 3）
+//       - 锚点编辑：overlay/edits.mjs **317 条**（required 314 / required:false 3）
 //       - snippet 注入点：§3c **54 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -1127,7 +1127,7 @@ const r = JSON.parse(probeOut);
 if (r.dup.length) die(`补丁 id 重复: ${r.dup.join(",")}`);
 if (r.ours !== 8) die(`自有补丁数应为 8，实际 ${r.ours}`);
 if (r.retained !== 14) die(`保留的退役补丁应为 14 条，实际 ${r.retained}`);
-if (r.upstream !== 74) die(`上游 1.7.24 补丁数应为 74，实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
+if (r.upstream !== 74) die(`上游补丁数应为 74（1.7.24 起，1.7.25 未变），实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
 if (r.total !== 74 + 14 + 8) die(`补丁总数应为 96，实际 ${r.total}`);
 if (r.upstreamMax !== 96) die(`上游补丁最大 id 应为 96，实际 ${r.upstreamMax}（基座可能变了，需复核 PORT-MATRIX）`);
 log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.retained} + 自有 ${r.ours} 条 ≥201，最大 id ${r.upstreamMax}），id 无重复`);

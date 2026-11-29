@@ -138,9 +138,12 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/index.js",
       required: true,
-      find: "export function apply(ctx, config) {\n  const cfg = { ...DEFAULTS, ...(config || {}) };",
+      // 1.7.25 在 apply() 开头插了 primeOwnerScope(ctx)（DSH 0.2.3 的 owner 准入），
+      // 它与 const cfg 之间还夹着一行中文注释，所以锚点从 primeOwnerScope 那行起算 ——
+      // 只依赖代码行，不依赖注释文本。replace 必须原样带回它，否则等于删掉这行。
+      find: "  primeOwnerScope(ctx);\n  const cfg = { ...DEFAULTS, ...(config || {}) };",
       replace:
-        "export function apply(ctx, config) {\n" +
+        "  primeOwnerScope(ctx);\n" +
         "  const cfg = { ...DEFAULTS, ...(config || {}) };\n" +
         "  // [dsh-purge-plus] 叶子节点围栏（来源 safe tool-gate.denyDelegation）。\n" +
         "  // 与 #9/#59 的源码补丁不重叠：那两条管审批与审核放行，这条只管子代理别再派活。\n" +
@@ -1802,6 +1805,15 @@ export function buildEdits(repo = resolveRepo()) {
       find: "`tuning.permissionPatches` 保留但**不再影响任何补丁**——那 14 条已经不存在。读到该字段不会报错，也不会产生效果。",
       replace:
         "`tuning.permissionPatches` 是那 14 条权限/沙箱/审批补丁的**总闸**：本包把它们接成 `lib/patches/retained.mjs` 保留下来，`true` 启用全部、`false` 全部回滚成宿主原样。",
+    },
+    // 1.7.25 的发布说明继承了「没有把补丁加回来」这句；在我们包里它是假的
+    // （retained.mjs 就是把这 14 条接回来）。与 1.7.24.md 那条同口径改写。
+    {
+      file: "docs/releases/1.7.25.md",
+      required: true,
+      find: "1.7.24 删掉了 14 条权限/沙箱/审批补丁，边界交回宿主配置。这一版**没有把补丁加回来**，只修归属与认证——如果你的 profile 是全权限，行为与 1.7.24 一致。",
+      replace:
+        "1.7.24 删掉了 14 条权限/沙箱/审批补丁，边界交回宿主配置。上游这一版**没有把补丁加回来**，只修归属与认证。\n\n本包（dsh-purge-plus）**把这 14 条接回来**，放在 `lib/patches/retained.mjs`，由 `tuning.permissionPatches` 一键开关；因此本包的执行边界行为与 1.7.23 及更早一致，不与上游的 1.7.24/1.7.25 相同。",
     },
     // 自检层数：文档写 25，实测静态层 17 + 动态层上限 22、实跑 20
     {

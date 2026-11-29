@@ -61,7 +61,7 @@ This repo is **not** a fork of community and **not** a fork of safe. It treats b
 
 - `vendor/community/` — the base, verbatim copy, read-only at build time;
 - `vendor/safe/` — the porting source, verbatim copy, used only for comparison;
-- `overlay/` — **every** change this repo makes: new files plus **316 anchor edits** (`required` 313 / `required:false` 3)
+- `overlay/` — **every** change this repo makes: new files plus **317 anchor edits** (`required` 314 / `required:false` 3)
   and **54 snippet injection points** plus 4 brand-string fixes, guarded by `verify [26]` (doc numbers must match recomputed code counts).
 
 ---
@@ -70,7 +70,7 @@ This repo is **not** a fork of community and **not** a fork of safe. It treats b
 
 | Layer | Content |
 | :--- | :--- |
-| **Host patches** | **96** = 74 upstream 1.7.24 + 14 retired-but-retained + 8 own (id ≥ 201, all listed below) |
+| **Host patches** | **96** = 74 upstream 1.7.25 (patch table identical to 1.7.24) + 14 retired-but-retained + 8 own (id ≥ 201, all listed below) |
 | Own #201 | `PRODUCT_ANALYTICS_DEFAULT_OFF` — product analytics off by default |
 | Own #202 | `PRODUCT_TELEMETRY_OTEL_NOOP` — product telemetry OTLP exporter becomes a no-op |
 | Own #203 | `SESSION_TELEMETRY_OTEL_DISABLED` — session telemetry defaults to `DISABLED` |
@@ -249,7 +249,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Stage | Action | On failure |
 | :--- | :--- | :--- |
 | Swap vendor | replace `vendor/community` wholesale | — |
-| Replay overlay | apply 316 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
+| Replay overlay | apply 317 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
 | Verify | 56 read-only checks | any red → non-zero exit |
 
@@ -301,7 +301,7 @@ overlay/files/             new files (copied over the product)
   ├─ skills/redteam/           skill library (40 .md files)
   └─ NOTICE-PLUS.md            attribution and per-file change record
 overlay/snippets/          long code blocks injected into the product (tabs, charts, report rendering …)
-overlay/edits.mjs          316 anchor edits
+overlay/edits.mjs          317 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
 scripts/verify.mjs         56 read-only checks
