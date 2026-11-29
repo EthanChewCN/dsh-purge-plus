@@ -2177,10 +2177,21 @@ console.log("[39] 预设自愈");  // 回归 test-preset-repair.mjs
     (/function repairToolFilter\(text\) \{\s*return stripDeprecatedToolFilter\(text\)/.test(src)
       ? ok : bad)("repairToolFilter 统一委托给 stripDeprecatedToolFilter（不再有两套跳过规则）");
 
-    /* 工具包名必须是本包坐标：写 community 的话老用户升级后 tools 行解析不到。 */
-    const legacyToolsName = /'dsh-purge-community\/redteam\/tools'/.test(src);
-    legacyToolsName ? bad("工具包名还映射到 dsh-purge-community/redteam/tools（本包里解析不到）")
-      : ok("工具包名映射到本包坐标（没有 community 残留）");
+    /* 工具包名要同时满足两件事，缺一条红队模式就会从新建会话里消失：
+       ① 改写目标必须是本包坐标（写 community 的话 tools 行解析不到）；
+       ② legacy 名单必须含 community 那个名字 —— 本包换名之前部署出去的预设，
+          tools 行写的都是 dsh-purge-community/redteam/tools。名单里漏掉它，
+          自愈改不到该行 → 宿主 auditRows 判 failed → 预设 broken → 菜单过滤掉。 */
+    const rewriteTargetsPlus =
+      /row\.name = 'dsh-purge-plus\/redteam\/tools'/.test(src) &&
+      /\.join\('dsh-purge-plus\/redteam\/tools'\)/.test(src);
+    const legacyCoversCommunity = (src.match(/'dsh-purge-community\/redteam\/tools'/g) || []).length >= 2;
+    rewriteTargetsPlus
+      ? ok("工具包名改写目标是本包坐标（row.name 与 join 两处）")
+      : bad("工具包名改写目标不是 dsh-purge-plus/redteam/tools");
+    legacyCoversCommunity
+      ? ok("legacy 名单含 dsh-purge-community/redteam/tools（adaptRows 与 renderToolsPackage 两处）")
+      : bad("legacy 名单漏了 dsh-purge-community/redteam/tools —— 已部署的老预设永远修不回来，红队模式会从新建会话里消失");
 
     const testFile = path.join(ROOT, "scripts", "test-preset-repair.mjs");
     fs.existsSync(testFile) ? ok("有独立回归脚本（test-preset-repair.mjs）") : bad("缺少 test-preset-repair.mjs");

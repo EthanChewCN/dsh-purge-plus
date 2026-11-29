@@ -3124,6 +3124,28 @@ export function buildEdits(repo = resolveRepo()) {
       find: "+ '工具包名已改为 dsh-purge-community/redteam/tools'",
       replace: "+ '工具包名已改为 dsh-purge-plus/redteam/tools'",
     },
+    // 上面两条只改「改写目标」，**没改 legacy 名单** —— 这是 fork 时留下的真缺陷：
+    // 基座的 legacy 是 ['dsh-redteam-mode/tools', 'dsh-purge/redteam/tools']，
+    // 不含 community 自己的名字（对上游来说那不是「老名字」，是「当前名字」）。
+    // 可对我们来说它才是**最主要的老名字**：本包换名之前部署出去的预设，
+    // 每一份 tools 行写的都是 dsh-purge-community/redteam/tools。名单里没有它，
+    // 自愈就永远改不到它 → 该行 import 不到 → 宿主 auditRows 判 failed →
+    // 整个预设 broken → 客户端 presetOptions() 直接过滤掉 → 新建会话里选不到红队模式。
+    // 2026-11-29 实测：已部署预设里只有这一行解析不到，其余 19 行全部 OK。
+    {
+      file: "lib/redteam/index.js",
+      required: true,
+      find: "if (['dsh-redteam-mode/tools', 'dsh-purge/redteam/tools'].includes(row.name)) {",
+      replace:
+        "if (['dsh-redteam-mode/tools', 'dsh-purge/redteam/tools', 'dsh-purge-community/redteam/tools'].includes(row.name)) {",
+    },
+    {
+      file: "lib/redteam/index.js",
+      required: true,
+      find: "const legacy = ['dsh-redteam-mode/tools', 'dsh-purge/redteam/tools'];",
+      replace:
+        "const legacy = ['dsh-redteam-mode/tools', 'dsh-purge/redteam/tools', 'dsh-purge-community/redteam/tools'];",
+    },
 
     // ══ AE. 预设自愈（safe 2.0.2 lib/redteam/index.js 的 6 段修复）══════════
     // 本包的 apply 原先在「预设已存在」时直接 kept —— 自愈代码存在，但**永远走不到**。

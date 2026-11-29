@@ -42,6 +42,15 @@ console.log("[1] 把模板弄坏六处（模拟宿主升级后的老预设）");
   broken = broken.split("dshHomePath('redteam/skills')").join("{{REDTEAM_SKILLS_DIR}}");
   /* ② 工具包名还是老坐标 */
   broken = broken.split("dsh-purge-plus/redteam/tools").join("dsh-purge/redteam/tools");
+  /* ②b fork 之后**最主要**的老名字：community 自己的坐标。
+     基座的 legacy 名单里没有它（对上游来说那是「当前名字」，不是「老名字」），
+     于是本包换名之前部署出去的每一份预设都改不回来 → tools 行 import 不到 →
+     宿主 auditRows 判 failed → 整个预设 broken → 新建会话的菜单里直接没有红队模式。
+     这条必须单独造，否则测的永远是「名单里本来就有的那种」，抓不到漏项。 */
+  broken = broken.replace(
+    "- id: redteam-tools\n  name: dsh-purge/redteam/tools",
+    "- id: redteam-tools-legacy\n  name: dsh-purge-community/redteam/tools\n\n- id: redteam-tools\n  name: dsh-purge/redteam/tools",
+  );
   /* ③ 0.2.1 已废弃的 toolFilter（留着整份 registered-broken） */
   broken = broken.replace(
     "      modelSelectionSettings: true\n",
@@ -57,6 +66,7 @@ console.log("[1] 把模板弄坏六处（模拟宿主升级后的老预设）");
 
   yes(broken.includes("{{REDTEAM_SKILLS_DIR}}"), "① 占位符已写入");
   yes(broken.includes("dsh-purge/redteam/tools"), "② 老工具包名已写入");
+  yes(broken.includes("dsh-purge-community/redteam/tools"), "②b community 坐标也写入了（fork 前部署的那种）");
   yes(/toolFilter:/.test(broken), "③ toolFilter 已写入");
   yes(/    - id: tool-subagent\n      name: '@deepseek-ai\/dsh-tool-subagent'\n      disabled: true/.test(broken), "④ subagent 行已禁用");
   yes(!/tool-schedule/.test(broken), "⑤ 缺 tool-schedule 行（模板本来就没有）");
@@ -72,6 +82,7 @@ console.log("[2] installPreset()：六处全部修回来");
   eq(text.includes("{{REDTEAM_SKILLS_DIR}}"), false, "① 占位符被替换掉");
   yes(/dshHomePath\(\s*['"]redteam\/skills['"]\s*\)/.test(text), "① 技能目录改成 dshHomePath('redteam/skills')");
   eq(text.includes("dsh-purge/redteam/tools"), false, "② 老工具包名被改掉");
+  eq(text.includes("dsh-purge-community/redteam/tools"), false, "②b community 坐标被改掉（漏了它红队模式会从菜单消失）");
   yes(text.includes("dsh-purge-plus/redteam/tools"), "② 工具包名是本包坐标");
   eq(/^\s*toolFilter:/m.test(text), false, "③ toolFilter 被剥掉（连嵌套的 allow 一起）");
   eq(/toolFilter/.test(text), false, "③ 整个 toolFilter 键都不在了（嵌套内容不会单独残留）");
