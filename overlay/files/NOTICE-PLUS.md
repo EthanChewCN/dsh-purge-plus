@@ -78,6 +78,9 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 | `lib/patches/overlay.mjs` #208 | safe **2.0.1** `core.js` #98 | 语义相同（活路径沿用 recorded 预设） |
 | `overlay/snippets/artifacts-tab.js` | safe `lib/redteam/client.js:592-605, 11463-11545` | **改写**：`SecretText` / `CredentialList` / `AccessList` / `ArtifactsTab` 四个组件，只复用本基座已有的 CSS 类，不引入 safe 的 16 个零引用 css |
 | `lib/subagent-fence.js` | safe `lib/tool-gate.js` 的 `denyDelegation` | **裁剪**：只保留「子代理禁再派活」，去掉与 community `#9`/`#59` 重复的降级逻辑 |
+| `lib/pe-rules.mjs` | safe **main 分支** `lib/pe-rules.mjs` | **逐字照搬**，仅加 `[dsh-purge-plus]` 来源头（六维骨架 / 输出契约 / 模式段 / 密度示例） |
+| `lib/pe-enhance.js` | safe **main 分支** `lib/pe-enhance.js` | **改写**：`clipText` 由 `lib/text-utils.js` 内联进来（本包只用这一个函数）；路由名改 `/dsh-purge-plus/prompt-enhance`；路由常驻而非 `ctx.inject(["llm"])` 挂载，llm 缺失由引擎回 503 |
+| `client.js`（提示词增强按钮） | safe **main 分支** `client.js` 的 `PromptEnhanceButton` / `PromptEnhanceSafe` | **改写**：类名 `dshp-*` → `dshpp-*`；文案中文直出（不复用 safe 的 i18n 命名空间）；探测与调用走本包 `apiUrl` 体系；插槽 id 加本包前缀 |
 
 ### 版本口径（2026-11-23 首核 · 2026-11-29 复核并更新基线）
 
@@ -95,6 +98,12 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 两处 `dshTarget`，上述补丁 id（`#52` / `#92`–`#95` / `#97` / `#98`）在 2.0.2 的补丁表里全部仍在、语义未变
 （实测：2.0.2 补丁表 64 条，最大 id 101）。上游新版与基线的差异可用
 `node scripts/check-vendor-drift.mjs safe <safe 源码目录>` 随时复核。
+
+另需说明 **`main` 分支**：2026-11-23 之后上游在 `main` 上继续提交，自称 0.2.4，但它与 v2.0.2
+**没有共同祖先**（GitHub compare 对 `29bf73a9...8fa05a0c` 返回 `No common ancestor`），
+且缺 5 个 redteam 模块（cve-db / intel-sync / orchestrator-clock / team-board / ticket-stage）
+与补丁 97/98/99 —— 它不是 2.0.2 的后续，而是另一条独立开发线。
+本仓库只从这条线取了**提示词增强**（`pe-rules.mjs` / `pe-enhance.js` / 输入框按钮），其余一概不跟。
 
 > 上游公开线已停更：2026-11-23 提交 `00505642` 把开发迁到私有仓 `YangYuHou/dsh-poifle` 并删除
 > `release.yml`，`CallMeGuLab/dsh-purge-safe` 不再发版。v2.0.2 是该渠道的最后一个版本。
