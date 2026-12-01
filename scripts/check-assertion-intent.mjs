@@ -58,6 +58,15 @@ const BOOL_PARAM = /^(cond|conds|condition|ok|okay|c|v|pass|passed)$/i;
 /** 断言辅助函数的名字。只认这几个 —— 放宽会把普通函数调用卷进来。 */
 const HELPER_NAMES = ["ok", "eq", "assert", "check", "expect"];
 
+/** 「注册器」判定（R27）：`const check = (name, fn) => tests.push({ name, fn })`。
+ *  这种函数把用例登记进数组，**本身不是断言** —— 它的第一条实参是一句说明，
+ *  第二条是一个待跑的函数。R26 把它们当断言调用点数了进去（test-coverage /
+ *   test-cleanup 合计约 62 个），于是「1713 个调用点」里有 62 个根本不是断言。
+ *  判据要两边同时成立才认：形参名是回调语义，且实参确实是函数字面量。
+ *  只认形参名会把 `check(value, pattern)` 这类「值+期望」误判。 */
+const REGISTRAR_LAST_PARAM = /^(fn|cb|callback|test|body|run)$/i;
+const FUNC_LITERAL = /^(?:async\s*)?(?:function\b|\([^()]*\)\s*=>|[A-Za-z_$][\w$]*\s*=>)/;
+
 // ── 极简 JS 词法器：只为「把实参切开」，不建 AST ──────────────────
 /* 需要处理的嵌套：字符串转义、模板串里的 ${…}、正则字面量里的括号、
    注释里的括号。任何一处漏掉都会让括号配平错位，进而把实参切错。
@@ -117,7 +126,12 @@ function splitArgs(src, openIdx) {
       continue;
     }
     /* 正则字面量：只有在前一个有意义字符不可能是「值的结尾」时才当正则。 */
-    if (ch === "/" && !/[)\]}\w$]/.test(prevSignificant || "")) {
+    /* `return /re/.test(x)` 里 `/` 前面那个有意义字符是 `n`（单词字符），旧判据把它
+       当除号 —— 于是 `[` 加深括号、`"` 开一个跑到下一个引号的字符串，**文件后半截
+       全被抹白**（R26 §2.1 记录过的灾难，R27 审计实测仍可复现）。关键字之后一律按
+       正则处理。 */
+    if (ch === "/" && (!/[)\]}\w$]/.test(prevSignificant || "")
+      || /\b(return|typeof|case|in|of|yield|delete|void|instanceof|do|else|await|throw|new)\s*$/.test(src.slice(Math.max(0, i - 14), i)))) {
       let j = i + 1;
       let inClass = false;
       while (j < src.length) {
@@ -229,7 +243,12 @@ function codeOnly(src) {
         blank(segStart, j);
         i = j + 1; prevSignificant = "`"; continue;
       }
-      if (ch === "/" && !/[)\]}\w$]/.test(prevSignificant || "")) {
+      /* `return /re/.test(x)` 里 `/` 前面那个有意义字符是 `n`（单词字符），旧判据把它
+       当除号 —— 于是 `[` 加深括号、`"` 开一个跑到下一个引号的字符串，**文件后半截
+       全被抹白**（R26 §2.1 记录过的灾难，R27 审计实测仍可复现）。关键字之后一律按
+       正则处理。 */
+    if (ch === "/" && (!/[)\]}\w$]/.test(prevSignificant || "")
+      || /\b(return|typeof|case|in|of|yield|delete|void|instanceof|do|else|await|throw|new)\s*$/.test(src.slice(Math.max(0, i - 14), i)))) {
         /* 正则字面量：整体保留（它是代码），但要跳过它，免得里面的引号/括号
            被后面的分支当成字符串或配平。 */
         let j = i + 1;
@@ -324,6 +343,9 @@ function sourceTextNames(src) {
     for (const m of src.matchAll(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)/g)) {
       const [, name, rhs] = m;
       if (names.has(name)) continue;
+      /* `const lines = src.split("\n")` 之后 `lines.includes(x)` 是**数组成员判断**，
+         不是「这行字还在文件里」。遇到产出数组的方法就停止传播（R27 审计）。 */
+      if (/\.(split|map|filter|concat|slice|match|matchAll)\s*\(|Array\.from\s*\(/.test(rhs)) continue;
       for (const n of names) {
         if (new RegExp(`\\b${n.replace(/\$/g, "\\$")}\\b`).test(rhs)) { names.add(name); changed = true; break; }
       }
@@ -338,14 +360,18 @@ const files = fs.readdirSync(DIR).filter((n) => /^test-.*\.mjs$/.test(n)).sort()
 const findings = [];                 // 硬失败
 const perFile = {};                  // { calls, srcText, weak }
 const noCallSites = [];              // 一个断言调用点都没有的脚本（恒绿的空壳）
+const throwsOnly = [];               // 只靠 throw 断言的脚本（合法，但要看得见）
 let totalAssertions = 0;
+let totalRegistrars = 0;
 
 for (const file of files) {
   const src = fs.readFileSync(path.join(DIR, file), "utf8");
   /* 判定在**只剩代码**的副本上扫；取实参仍用原文（偏移一致）。
      注释里举的例子、以及夹具字符串里的代码，都不是真实调用。 */
   const masked = codeOnly(src);
-  const sigs = helperSignatures(src);
+  /* 必须是 masked 不是 src：注释/夹具字符串里写一句 `const ok = (说明, 条件) => …`
+     就能把签名钉成诱饵那份，整份文件的「参数倒置」硬判据随之失效（R27 审计实测）。 */
+  const sigs = helperSignatures(masked);
   const srcNames = sourceTextNames(src);
 
   let srcText = 0;
@@ -355,8 +381,20 @@ for (const file of files) {
     srcText += (masked.match(re) || []).length;
   }
 
+  /* 第三种失败路径：直接 `throw new Error(...)`。
+     test-intel-net.mjs 全程用它断言（14 个用例、零个 ok()），R27 之前靠
+     「14 个 check( 也算调用点」蒙混过关；注册器被正确排除之后它就露出来了。
+     那不是空壳，所以「空壳」的判据要把它算进去 —— 否则门禁会逼人把
+     throw 改写成 ok()，那只是换个写法，不是加强。 */
+  /* 失败路径不止 `throw new X(`。R27 审计实测：`throw err` / `assert.throws(…)` /
+     `t.throws()` / `process.exitCode = 1` 全被漏掉 —— 换一种写法就能把路径从账本上抹掉。 */
+  const throws = (masked.match(/\bthrow\s+(?:new\s+)?[A-Za-z_$][\w$]*/g) || []).length
+    + (masked.match(/\.throws\s*\(/g) || []).length
+    + (masked.match(/\bprocess\s*\.\s*exitCode\s*=/g) || []).length;
+
   let weak = 0;
   let calls = 0;
+  let registrars = 0;
   for (const name of HELPER_NAMES) {
     const re = new RegExp(`(?<![\\w$.])${name}\\s*\\(`, "g");
     let m;
@@ -365,12 +403,30 @@ for (const file of files) {
       if (/(const|let|var|function)\s+$/.test(before)) continue;   // 定义处，不是调用
       const { args } = splitArgs(src, m.index + m[0].length - 1);
       if (args.length === 0) continue;
-      calls += 1;
-      const line = src.slice(0, m.index).split("\n").length;
       const sig = sigs.get(name);
 
+      /* 注册器：登记用例，不是断言。不计入调用点，也不参与倒置/弱断言判定
+         —— 它的第一条实参本来就是一句说明，按断言形状去判只会假红。 */
+      if (sig && sig.length >= 2
+        && REGISTRAR_LAST_PARAM.test(sig[sig.length - 1])
+        && FUNC_LITERAL.test(args[args.length - 1].trim())) {
+        registrars += 1;
+        continue;
+      }
+
+      calls += 1;
+      const line = src.slice(0, m.index).split("\n").length;
+
       /* 弱断言：条件写成 true。`ok(false, …)` 是失败上报，不可能静默通过，不计。 */
-      if (args[0].trim() === "true") weak += 1;
+      /* 先剥注释与包裹括号：条件写成 true 但中间夹一段注释、或外面多包一层括号，
+         都还是弱断言。旧判据是「trim 之后恰好等于 true」，多打六个字符就绕过去了
+         （R27 审计实测）。 */
+      const condText = args[0]
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\/\/[^\n]*/g, "")
+        .trim()
+        .replace(/^\(+\s*|\s*\)+$/g, "");
+      if (condText === "true") weak += 1;
 
       if (!sig) continue;
       if (sig.length >= 1 && BOOL_PARAM.test(sig[0]) && isPureStringLiteral(args[0]) && args.length >= 2) {
@@ -388,8 +444,10 @@ for (const file of files) {
     }
   }
   totalAssertions += calls;
-  if (calls > 0 || srcText > 0 || weak > 0) perFile[file] = { calls, srcText, weak };
-  if (calls === 0) noCallSites.push(file);
+  totalRegistrars += registrars;
+  if (calls > 0 || srcText > 0 || weak > 0 || throws > 0) perFile[file] = { calls, srcText, weak, throws, registrars };
+  if (calls === 0 && throws > 0) throwsOnly.push(`${file}（${throws} 处 throw）`);
+  if (calls === 0 && throws === 0) noCallSites.push(file);
 }
 
 const baseline = fs.existsSync(BASELINE)
@@ -398,14 +456,6 @@ const baseline = fs.existsSync(BASELINE)
 const baseFiles = baseline.files || {};
 const sum = (k) => Object.values(baseFiles).reduce((a, b) => a + (Number(b[k]) || 0), 0);
 const curSum = (k) => Object.values(perFile).reduce((a, b) => a + (Number(b[k]) || 0), 0);
-
-if (UPDATE) {
-  const next = { generatedAt: new Date().toISOString(), files: perFile };
-  fs.writeFileSync(BASELINE, JSON.stringify(next, null, 2) + "\n", "utf8");
-  console.log(`断言形态基线已更新：${Object.keys(perFile).length} 个文件`
-    + ` · 调用点 ${curSum("calls")} · 源文本断言 ${curSum("srcText")} · 弱断言 ${curSum("weak")}`);
-  process.exit(0);
-}
 
 /* 棘轮。三个指标，方向不同：
      calls    只许**增** —— 它同时是「扫描器还看得见代码」的探针。
@@ -420,11 +470,17 @@ const grew = [];
 const shrank = [];
 const allFiles = new Set([...Object.keys(baseFiles), ...Object.keys(perFile)]);
 for (const file of allFiles) {
-  const b = baseFiles[file] || { calls: 0, srcText: 0, weak: 0 };
-  const cur = perFile[file] || { calls: 0, srcText: 0, weak: 0 };
-  const wasCalls = Number(b.calls) || 0;
-  const nowCalls = Number(cur.calls) || 0;
-  if (nowCalls < wasCalls) shrank.push(`${file}：断言调用点 ${wasCalls} → ${nowCalls}（扫描口径被改坏，或断言被删）`);
+  const b = baseFiles[file] || { calls: 0, srcText: 0, weak: 0, throws: 0 };
+  const cur = perFile[file] || { calls: 0, srcText: 0, weak: 0, throws: 0 };
+  /* 棘轮锁的是 **calls + throws 的总数**，不是两个分开的账。
+     分开锁会惩罚「加强」：把 `throw new Error(...)` 改写成 `ok(cond, …)` 是等价甚至更好
+     的写法，却会让 throws 掉一条而红（R27 审计实测）。合起来之后 throw→ok 是等量替换，
+     删断言才是缩减。 */
+  const wasTotal = (Number(b.calls) || 0) + (Number(b.throws) || 0);
+  const nowTotal = (Number(cur.calls) || 0) + (Number(cur.throws) || 0);
+  if (nowTotal < wasTotal) {
+    shrank.push(`${file}：断言 ${wasTotal} → ${nowTotal}（扫描口径被改坏，或断言被删）`);
+  }
   for (const k of ["srcText", "weak"]) {
     const was = Number(b[k]) || 0;
     const now = Number(cur[k]) || 0;
@@ -433,6 +489,27 @@ for (const file of allFiles) {
 }
 
 const problems = [];
+/* 基线完整性（R27 审计）：磁盘上每个 test-*.mjs 都必须在基线里。缺一个就等于
+   把那个文件的棘轮归零 —— `baseFiles[file] || {calls:0}` 把「没有条目」当成
+   「基线是 0」，删条目之后 calls 基线同步下降，`[61]` 打印的「基线 N」也一起降，
+   全绿。R27 实测：这样能无声删掉最多 79 个调用点（当前 1679 与地板 1600 的差）。 */
+/* 空基线（`{files:{}}`）是「还没建过」的状态，元测试的合成夹具就长这样 ——
+   对它不做完整性判定。但「把条目全删光」也不能因此免检，所以另有一条地板：
+   基线覆盖的文件数 ≥ 40（打印在汇总行里，verify [61] 读它）。 */
+const baseFileCount = Object.keys(baseFiles).length;
+const absentFromBaseline = baseFileCount === 0 ? [] : files.filter((f) => !(f in baseFiles));
+if (absentFromBaseline.length > 0) {
+  problems.push(`基线里没有这些脚本（删条目 = 把棘轮归零）：${absentFromBaseline.join("、")}`);
+}
+/* throw 型脚本白名单：calls === 0、靠 throw 断言的脚本必须显式登记。
+   否则「在一个永不执行的函数里写一行 throw new Error」就能把空壳脚本洗白 ——
+   静态数 throw 数不出可达性（R27 审计实测：空壳脚本 + 一行死 throw 三关全绿）。 */
+const allowedThrowsOnly = new Set(baseline.throwsOnly || []);
+const rogueThrowsOnly = throwsOnly.map((x) => x.replace(/（.*$/, ""))
+  .filter((n) => !allowedThrowsOnly.has(n));
+if (rogueThrowsOnly.length > 0) {
+  problems.push(`这些脚本只靠 throw 断言，但不在基线白名单里：${rogueThrowsOnly.join("、")}`);
+}
 if (files.length === 0) problems.push(`没有找到任何 test-*.mjs：${DIR}`);
 for (const f of findings) {
   const tag = { inverted: "参数倒置", extra: "多余实参" }[f.kind];
@@ -442,10 +519,59 @@ if (grew.length > 0) problems.push(`断言强度变弱（只许减不许增）�
 if (shrank.length > 0) problems.push(`断言调用点变少（只许增不许减，也说明扫描器可能被改瞎）：${shrank.join("；")}`);
 if (noCallSites.length > 0) problems.push(`这些脚本一个断言调用点都没有（打印「1 通过 / 0 失败」就能骗过验收）：${noCallSites.join("、")}`);
 
+/* ── --update：只接受「不掩盖任何东西」的重写（R27）────────────────
+   旧版在**判定之前**无条件写盘：红着的树、被掏空的脚本、空目录，全都照写，
+   而且写出来的账就是当前（被掏空的）值 —— 一次「跑一下 --update 让它绿」
+   就把当轮的缩减固化成新基线。现在要求：
+     · 没有硬失败（倒置 / 多余实参）
+     · 没有空壳脚本
+     · 不是空目录
+     · 任何缩减必须显式 --allow-shrink，并逐条打印 */
+if (UPDATE) {
+  const fatal = [];
+  if (files.length === 0) fatal.push(`没有找到任何 test-*.mjs：${DIR}`);
+  for (const f of findings) fatal.push(`${f.file}:${f.line} ${{ inverted: "参数倒置", extra: "多余实参" }[f.kind]}`);
+  if (noCallSites.length > 0) fatal.push(`空壳脚本：${noCallSites.join("、")}`);
+  if (fatal.length > 0) {
+    console.error("拒绝更新基线（先把这些修掉）：");
+    for (const f of fatal) console.error(`  FAIL ${f}`);
+    process.exit(1);
+  }
+  const shrink = [];
+  for (const file of new Set([...Object.keys(baseFiles), ...Object.keys(perFile)])) {
+    const b = baseFiles[file] || { calls: 0, srcText: 0, weak: 0, throws: 0 };
+    const c = perFile[file] || { calls: 0, srcText: 0, weak: 0, throws: 0 };
+    if ((Number(c.calls) || 0) + (Number(c.throws) || 0) < (Number(b.calls) || 0) + (Number(b.throws) || 0)) {
+      shrink.push(`${file}：断言 ${(Number(b.calls) || 0) + (Number(b.throws) || 0)}`
+        + ` → ${(Number(c.calls) || 0) + (Number(c.throws) || 0)}`);
+    }
+  }
+  if (shrink.length > 0 && !argv.includes("--allow-shrink")) {
+    console.error("拒绝更新基线：这次比上次少了断言（确认无误后加 --allow-shrink）：");
+    for (const x of shrink) console.error(`  FAIL ${x}`);
+    process.exit(1);
+  }
+  const next = {
+    generatedAt: new Date().toISOString(),
+    throwsOnly: throwsOnly.map((x) => x.replace(/（.*$/, "")),
+    files: perFile,
+  };
+  fs.writeFileSync(BASELINE, JSON.stringify(next, null, 2) + "\n", "utf8");
+  for (const x of shrink) console.log(`  已接受缩减：${x}`);
+  console.log(`断言形态基线已更新：${Object.keys(perFile).length} 个文件`
+    + ` · 调用点 ${curSum("calls")} · throw 型 ${curSum("throws")}`
+    + ` · 源文本断言 ${curSum("srcText")} · 弱断言 ${curSum("weak")}`);
+  process.exit(0);
+}
+
 const result = {
   dir: DIR,
   files: files.length,
   assertions: totalAssertions,
+  registrars: totalRegistrars,
+  baseFileCount,
+  throwsOnly,
+  throws: { current: curSum("throws"), baseline: sum("throws") },
   findings,
   calls: { current: curSum("calls"), baseline: sum("calls") },
   sourceText: { current: curSum("srcText"), baseline: sum("srcText"), byFile: perFile },
@@ -460,11 +586,12 @@ if (asJson) {
   console.log(JSON.stringify(result, null, 2));
 } else if (result.ok) {
   console.log(`断言形态：${files.length} 个脚本 · ${totalAssertions} 个调用点（基线 ${result.calls.baseline}）`
+    + ` · 注册器 ${totalRegistrars} 个（不计入） · 基线覆盖 ${baseFileCount} 个文件`
     + ` · 倒置 0 / 多余实参 0`
     + ` · 源文本断言 ${result.sourceText.current}（基线 ${result.sourceText.baseline}）`
     + ` · 弱断言 ${result.weak.current}（基线 ${result.weak.baseline}）· OK`);
 } else {
-  console.log(`断言形态：${files.length} 个脚本 · ${totalAssertions} 个调用点`
+  console.log(`断言形态：${files.length} 个脚本 · ${totalAssertions} 个调用点 · 注册器 ${totalRegistrars} 个`
     + ` · 源文本断言 ${result.sourceText.current}（基线 ${result.sourceText.baseline}）`
     + ` · 弱断言 ${result.weak.current}（基线 ${result.weak.baseline}）`);
   for (const p of problems) console.error(`  FAIL ${p}`);

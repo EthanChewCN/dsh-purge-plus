@@ -204,6 +204,54 @@ console.log("[12] 内联行为组超过上限 → 必须红（不能拿「行为
     : bad(`内联上限没守住：${r.out.trim()}`);
 }
 
+console.log("[13] 逐组断言下限：某一组掉一条 → 必须红（R27）");
+{
+  /* 全局下限兜不住「某一组从 N 条掉到 N-1 条」：总量还够，那一组已经虚了。
+     这里给合成文件配一份自己的基线，再把其中一组少写一条。 */
+  const good = makeFile("group-base.mjs");
+  const baselinePath = path.join(tmp, "group-baseline.json");
+  const out0 = (() => {
+    try {
+      return execFileSync(process.execPath, [CHECKER, `--file=${good}`, `--pkg=${PKG}`,
+        `--group-baseline=${baselinePath}`, "--update-groups", "--min-assertions=0"],
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) { return `${e.stdout || ""}${e.stderr || ""}`; }
+  })();
+  const wrote = fs.existsSync(baselinePath)
+    ? JSON.parse(fs.readFileSync(baselinePath, "utf8")).groups || {}
+    : null;
+  wrote && Object.keys(wrote).length === MIN_REG + MIN_STR
+    ? ok(`基线写入 ${Object.keys(wrote).length} 组`)
+    : bad(`基线没写出来：${out0.trim().slice(-160)}`);
+
+  /* 基线建好之后原文件必须继续通过 —— 否则后面的红说明不了任何事。 */
+  const r0 = run(good, [`--group-baseline=${baselinePath}`]);
+  r0.code === 0 ? ok("基线内的合格文件通过") : bad(`合格文件被判红：${r0.out.trim()}`);
+
+  /* 把第 1 组的一条 ok( 去掉。全局下限压到 0，只有逐组棘轮会响。 */
+  const dropped = makeFile("group-drop.mjs");
+  fs.writeFileSync(dropped, fs.readFileSync(dropped, "utf8")
+    .replace('console.log("[1] 回归组 1");  // 回归 test-alpha.mjs\nok("组 1 断言");\n',
+      'console.log("[1] 回归组 1");  // 回归 test-alpha.mjs\n'), "utf8");
+  const r1 = run(dropped, [`--group-baseline=${baselinePath}`]);
+  r1.code !== 0 && /\[1\] 组体断言 1 → 0/.test(r1.out)
+    ? ok("某一组掉一条被点出来")
+    : bad(`逐组棘轮没响：${r1.out.trim()}`);
+
+  /* 组消失也要红：删掉最后一组，基线里留着它的账。 */
+  const gone = makeFile("group-gone.mjs", { str: MIN_STR - 1 });
+  const r2 = run(gone, [`--group-baseline=${baselinePath}`]);
+  r2.code !== 0 && /组消失了/.test(r2.out)
+    ? ok("组消失被点出来")
+    : bad(`组消失没被抓：${r2.out.trim()}`);
+
+  /* 反方向：基线文件不存在时必须红，不能「没基线 = 全放行」。 */
+  const r3 = run(good, [`--group-baseline=${path.join(tmp, "no-such-baseline.json")}`]);
+  r3.code !== 0 && /缺少逐组断言基线/.test(r3.out)
+    ? ok("基线缺失被判红（不是默认放行）")
+    : bad(`基线缺失被放行：${r3.out.trim()}`);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(`${pass} 通过 / ${fail} 失败`);

@@ -54,7 +54,7 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 ```
 基座   dsh-purge Community   MIT         宿主补丁 · 补丁引擎 · 运维层
 移植   dsh-purge safe        Apache-2.0  能力面更宽的一条支线
-结果   dsh-purge-plus        独立变体     96 条补丁 · 64 组只读验收
+结果   dsh-purge-plus        独立变体     96 条补丁 · 65 组只读验收
 ```
 
 本仓库**不是** community 的 fork，也**不是** safe 的 fork。它把两个上游都当作只读输入：
@@ -172,7 +172,7 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ```bash
 node scripts/build.mjs      # → dist/dsh-purge-plus-<ver>.tgz
-node scripts/verify.mjs     # 64 组只读验收，不动宿主
+node scripts/verify.mjs     # 65 组只读验收，不动宿主
 ```
 
 然后同上：面板 → 插件 → 从文件安装 → 选 `dist/dsh-purge-plus-<ver>.tgz` → 重启 DSH。
@@ -258,7 +258,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | 换 vendor | 整目录替换 `vendor/community` | — |
 | 重放 overlay | 345 条锚点编辑逐条插入 | 命中数不符 → **构建中止**，打印文件与锚点 |
 | 重建 | vendor + overlay → `dist/package` → tgz | 断言不符 → 中止 |
-| 验收 | 64 组只读检查 | 任一组红 → 非零退出 |
+| 验收 | 65 组只读检查 | 任一组红 → 非零退出 |
 
 锚点「恰好命中 N 次」是硬约束：命中 0 次 = 宿主升级后锚点烂了；命中 ≥2 次 = 会打歪。两种情况都直接失败。
 
@@ -274,7 +274,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 node scripts/verify.mjs
 ```
 
-全部 64 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）：
+全部 65 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）：
 
 | # | 检查 | 失败意味着 |
 | :--- | :--- | :--- |
@@ -289,12 +289,28 @@ node scripts/verify.mjs
 | 26 | 文档数字 vs 代码复算（345 / 96 / 74 / 14 / 8） | 文档开始说谎 |
 | 28 | op 契约（两家上游并集 84 vs 产物 112） | 上游能力面漏移植或 UI 写错 op 名 |
 | 32 | 文档与产物一致性（页签数 / 分组数 / 自有补丁清单 / 悬空文件引用） | README 描述的东西产物里没有 |
-| 33 | 回归测试汇总（49 个 `test-*.mjs` 一起跑） | 行为坏了而验收照样绿 |
+| 33 | 回归测试汇总（51 个 `test-*.mjs` 一起跑） | 行为坏了而验收照样绿 |
 | 34 | `engines.node` 与代码里 `node:sqlite` 的 import 对齐 | 声明支持的 Node 版本装下去会直接崩 |
+| 47 | 行为归属 + **逐组断言下限** | 某组断言被掏空但总量还够、或用注释把计数凑齐 |
+| 49 | 构建输入单源（`build-inputs.mjs` 只有一份清单） | 清单被抄第二份（单/双引号/拼接都算） |
+| 60 | 每脚本断言数棘轮 | 某个测试的断言被删 |
+| 61 | 断言形态（倒置 / 多余实参 / 弱断言 / 源文本 / 空壳 / throw 白名单） | 写了断言但它不测任何东西 |
+| 62 | 编辑进产物（345 条锚点编辑逐条核对） | 加了编辑、构建却没应用（R23 §5） |
 
 **[33] 存在的原因**：在 [33] 之前，验收只查结构，没有一组会跑 `test-*.mjs`。于是「verify 全绿」和「行为没坏」是两件事 —— 有人把 `dispatch` 改坏，只要不碰验收断言就照样绿。全量跑完只要几秒，没有理由不跑。
 
 全部只读，不写宿主、不改状态。
+
+**R27 三层棘轮的关系**（三层各管一件事，谁也不能替代谁）：
+
+| 层 | 管什么 | 基线文件 |
+| --- | --- | --- |
+| [60] 断言基线 | 每个回归脚本跑出了多少条断言 | `assertion-baseline.json` |
+| [61] 断言形态 | 源码里的断言是不是真在测东西 | `assertion-intent-baseline.json` |
+| [47] 逐组棘轮 | `verify.mjs` 自己的每一组有多少断言 | `group-assertions-baseline.json` |
+
+三份基线的缩减出口都是 `--update --allow-shrink`（[60]/[61]）或 `--update-groups`（[47]），
+且**只在其它判定全绿时才落盘** —— 红着跑一次 `--update` 不会把当轮的缩减固化成新基线。
 
 ---
 
@@ -313,9 +329,9 @@ overlay/snippets/          注入产物的长段代码（页签、图表、报�
 overlay/edits.mjs          345 条锚点编辑清单
 overlay/repo.json          仓库坐标 + 本仓库修订号
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         64 组只读验收
+scripts/verify.mjs         65 组只读验收
 scripts/check-rebuild.mjs  克隆重建一致性（发布前跑一次）
-scripts/test-*.mjs         43 个行为回归（被 verify [33] 汇总执行）
+scripts/test-*.mjs         51 个行为回归（被 verify [33] 汇总执行）
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → 本机 CVE 底库
 scripts/sync-upstream.sh   上游升级：换 vendor → 重放 → 重建 → 验收
 ```

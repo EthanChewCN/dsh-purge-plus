@@ -862,19 +862,19 @@
   {
     "id": "M92-intent-regex-blind",
     "file": "scripts/check-assertion-intent.mjs",
-    "find": "      if (ch === \"/\" && !/[)\\]}\\w$]/.test(prevSignificant || \"\")) {",
-    "replace": "      if (false) {",
+    "find": "  const masked = codeOnly(src);",
+    "replace": "  const masked = src;",
     "test": "test-assertion-intent.mjs",
     "groups": [
       61
     ],
-    "why": "codeOnly 不认正则字面量：一个含引号的正则（test-p20 里就有）被当成字符串开头，文件后半截全被抹白，60 个真实调用点凭空消失而门禁全绿"
+    "why": "注释/字符串掩码整个失效：注释里举的 ok(...) 例子、夹具字符串里的代码全被当成真实调用 —— R26 §2.1 那一类「扫描器瞎了但门禁全绿」的入口"
   },
   {
     "id": "M93-intent-calls-ratchet-off",
     "file": "scripts/check-assertion-intent.mjs",
-    "find": "  if (nowCalls < wasCalls) shrank.push(",
-    "replace": "  if (false) shrank.push(",
+    "find": "  if (nowTotal < wasTotal) {",
+    "replace": "  if (false) {",
     "test": "test-assertion-intent.mjs",
     "groups": [
       61
@@ -884,7 +884,7 @@
   {
     "id": "M94-intent-vacuous-pass",
     "file": "scripts/check-assertion-intent.mjs",
-    "find": "  if (calls === 0) noCallSites.push(file);",
+    "find": "  if (calls === 0 && throws === 0) noCallSites.push(file);",
     "replace": "  if (false) noCallSites.push(file);",
     "test": "test-assertion-intent.mjs",
     "groups": [
@@ -902,5 +902,27 @@
       60
     ],
     "why": "缩减出口失效：删脚本或合法减断言时 --update 永远拒绝（死锁），而 --allow-shrink 形同虚设"
+  },
+  {
+    "id": "M96-edit-effect-swallow",
+    "file": "scripts/check-edit-effect.mjs",
+    "find": "  failures.push(`#${id} ${files[0]} —— 锚点还在、效果不在（这条编辑没落进产物）`);",
+    "replace": "  void 0;",
+    "test": "test-edit-effect.mjs",
+    "groups": [
+      62
+    ],
+    "why": "「锚点还在、效果不在」被判通过：加了编辑但没进产物这一类从此全绿（R23 审计 §5 的原始形状）"
+  },
+  {
+    "id": "M97-single-source-inline-blind",
+    "file": "scripts/check-single-source.mjs",
+    "find": "    if (hits.length >= 2) inline.push(`${file}（${hits.length} 项：${hits.slice(0, 3).join(\",\")}…）`);",
+    "replace": "    if (false) void hits;",
+    "test": "test-single-source.mjs",
+    "groups": [
+      49
+    ],
+    "why": "内联清单重新变得不可见：R25 那个故障（清单被抄回 build.mjs）完整复活而门禁打印「只有一份定义」"
   }
 ]

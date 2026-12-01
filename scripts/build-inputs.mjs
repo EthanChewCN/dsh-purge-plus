@@ -31,6 +31,8 @@ export const SHIPPED_HELPERS = [
   "check-tracked.mjs",
   "check-scope.mjs",
   "check-assertion-baseline.mjs",
+  "check-edit-effect.mjs",
+  "check-single-source.mjs",
   "content-digest.mjs",
   "mutate-check.mjs",
   "mutations.json",
@@ -45,6 +47,7 @@ export const SHIPPED_DATA = [
   "anchor-idempotent-baseline.json",
   "assertion-baseline.json",
   "assertion-intent-baseline.json",
+  "group-assertions-baseline.json",
   "build-cve-db.mjs",
 ];
 

@@ -151,7 +151,14 @@ function run(dir, extra = []) {
   if (r.code === 3) {
     /* 已安装的包里没有 .git —— 这一条在包内没有对象可查，正确回答是「不适用」。
        判据不是「通过」，而是「明确说出不是 git 仓库」，不能静默当绿。 */
-    eq(r.json && r.json.reason, "not-a-git-repo", "包内模式（无 .git）：明确报不适用");
+    /* 两种「不适用」都合法：
+         not-a-git-repo       —— 装到 ~/.dsh 下的包，外面没有任何仓库
+         nested-in-other-repo —— 构建产物 dist/build/package，外面是本仓库
+       判据要的是「明确说出自己不是独立仓库」，不是某一个字面量。R27 实测：
+       旧写法在 dist 里跑必然红，而那条红与代码质量无关，纯粹是夹具位置。 */
+    ["not-a-git-repo", "nested-in-other-repo"].includes(r.json && r.json.reason)
+      ? ok(`包内模式（无 .git）：明确报不适用（${r.json.reason}）`)
+      : bad(`包内模式：理由不是「不适用」而是 ${JSON.stringify(r.json && r.json.reason)}`);
     /* R26：这里原本是 `ok(true, "包内模式：…")`。本文件的 ok 只声明了 1 个形参
        `(m)`，第二个实参被静默丢弃 —— 那句话从来没打印过，输出里只有一行「✓ true」。
        它本来也不是断言，是「这一条在包内没有对象可查」的说明，所以直接当说明打印。 */
