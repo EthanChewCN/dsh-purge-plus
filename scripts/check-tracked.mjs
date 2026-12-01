@@ -103,9 +103,16 @@ for (const name of ["edits.mjs", "repo.json", "op-ledger.json"]) {
 
 /* scripts/：build.mjs 会拷贝 test-*.mjs + 固定助手清单 + CVE 构建器。
    这里直接按「构建真的读什么」枚举；反向那条会兜住漏枚举的新文件。 */
+/* 这份清单必须与 build.mjs 里的 `helpers` 逐字一致。
+   R25 踩过一次：断言基线那两个脚本 + content-digest 加进了 build 的 helpers，
+   这里没跟上 —— 「克隆能重建出包」的枚举少算了三个输入，而它照样全绿。
+   check-tracked.mjs 自己不可能发现这件事（它就是那个枚举），
+   所以再由 verify [49] 读 build.mjs 现算一遍（见那边的「helpers 清单一致性」）。 */
 const shippedHelpers = ["verify.mjs", "check-op-contract.mjs", "check-proof-classes.mjs",
-  "check-mutation-coverage.mjs", "check-vendor-drift.mjs", "mutate-check.mjs", "mutations.json",
-  "build-cve-db.mjs"];
+  "check-mutation-coverage.mjs", "check-vendor-drift.mjs", "check-scope.mjs",
+  "check-assertion-baseline.mjs", "content-digest.mjs",
+  "mutate-check.mjs", "mutations.json", "assertion-baseline.json",
+  "anchor-idempotent-baseline.json", "build-cve-db.mjs"];
 const scriptsDir = path.join(REPO, "scripts");
 if (fs.existsSync(scriptsDir)) {
   for (const name of fs.readdirSync(scriptsDir)) {

@@ -2655,6 +2655,42 @@ console.log("[49] 构建输入受版本控制");  // 回归 test-tracked.mjs
         : bad(`输入集合只有 ${m[1]} 个，枚举口径被改坏了`);
     }
 
+    /* helpers 清单一致性（R25）：build.mjs 里 `const helpers = [...]` 决定哪些
+       非 test-* 的脚本随包分发，check-tracked.mjs 里有一份**手抄的副本**用来枚举
+       构建输入。两份清单一旦漂开，「克隆能重建出包」的枚举就少算了文件，
+       而 check-tracked 自己发现不了（它就是那个枚举）。
+       这里读 build.mjs 现算，两边逐字比对。 */
+    {
+      /* 只比「随包的辅助脚本」这一件事。两份清单职责不同：
+           build 的 helpers 是「拷进包里的非 test-* 脚本」；
+           check-tracked 的 shippedHelpers 是「构建要读的全部输入」，里面还有
+           build-cve-db.mjs（构建器）与两份基线 json（构建期拷过去）。
+           所以判据是**子集关系**：build 列的每一个都必须在 check-tracked 里。 */
+      const buildSrc49 = fs.readFileSync(path.join(ROOT, "scripts", "build.mjs"), "utf8");
+      const hm = buildSrc49.match(/const helpers = \[([\s\S]*?)\];/);
+      const tm = fs.readFileSync(path.join(ROOT, "scripts", "check-tracked.mjs"), "utf8")
+        .match(/const shippedHelpers = \[([\s\S]*?)\];/);
+      if (!hm || !tm) {
+        bad("读不出 helpers / shippedHelpers 清单（形状变了，本组无法核对）");
+      } else {
+        const list = (src) => [...src.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
+        const inBuild = list(hm[1]);
+        const inTracked = list(tm[1]);
+        /* build 会把自己（build.mjs）也读一遍，check-tracked 单独把 build.mjs 和
+           自己加进输入，两者对这两项的处理方式不同 —— 比对时排除。 */
+        const skip = new Set(["build.mjs", "check-tracked.mjs"]);
+        /* 单向判据：build 列的每一个都必须在 check-tracked 里。
+           check-tracked 多出来的是它自己的职责（build-cve-db 构建器、两份基线 json、
+           check-scope.mjs），那些不是「随包辅助脚本」，不该被要求出现在 build 的 helpers 里。
+           反过来（build 有、check-tracked 没有）才是真漂移：包里有这文件，
+           但「克隆能重建」的枚举不认它。 */
+        const onlyBuild = inBuild.filter((n) => !skip.has(n) && !inTracked.includes(n));
+        onlyBuild.length === 0
+          ? ok(`随包辅助脚本 ${inBuild.filter((n) => !skip.has(n)).length} 个都在 check-tracked 的输入枚举里`)
+          : bad(`辅助脚本清单漂了：build 有但 check-tracked 没枚举 [${onlyBuild.join(",")}]`);
+      }
+    }
+
     /* vendor 与 pin 的事后一致性（R23 审计 §4.4）：
        sync-upstream.sh 在**替换之前**校验 tarball sha256 + 内容摘要，但替换之后
        没有任何门禁保证 vendor 仍等于那条 pin —— [49] 只保证「输入被跟踪」，
