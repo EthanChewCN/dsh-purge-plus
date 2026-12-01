@@ -1,9 +1,15 @@
 #!/usr/bin/env node
 // [dsh-purge-plus] 变异覆盖门禁自己的回归（R17 的元测试）
 //
-// scripts/check-mutation-coverage.mjs 是「每个行为组都要有变异认领」的判定器。
-// 判定器不判的时候，验收会显示「覆盖完整」而实际没人管 —— 与它要防的东西同形。
-// 这里用合成输入把判定器逐个弄坏，断言它必须红。
+// scripts/check-mutation-coverage.mjs 是「每个行为组声明的每条回归脚本都要被
+// 改坏过」的判定器。判定器不判的时候，验收会显示「覆盖完整」而实际没人管 ——
+// 与它要防的东西同形。这里用合成输入把判定器逐个弄坏，断言它必须红。
+//
+// R24（门禁审计 D）补的四条用例，对应审计里被实测绕过的形状：
+//   §2.2 组声明两条脚本、只覆盖一条 → 旧判定器判绿   → [10]
+//   §2.3 find === replace（空转变异）→ 判绿          → [11]
+//   §2.3 目标文件不存在 → 判绿                       → [12]
+//   P3   `[2b]` 这类子检查组不被解析                  → [13]
 
 import fs from "node:fs";
 import os from "node:os";
@@ -19,6 +25,12 @@ const ok = (m) => { pass++; console.log("  ✓ " + m); };
 const bad = (m) => { fail++; console.error("  ✗ " + m); };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "mut-cov-"));
+/* 假包：变异条目的 file 是相对包根写的，R24 起判定器会核「目标文件在不在」，
+   所以合成用例必须给一个真的包根，否则所有用例都会因为「幽灵文件」变红。 */
+const PKG = path.join(tmp, "pkg");
+fs.mkdirSync(path.join(PKG, "lib"), { recursive: true });
+fs.writeFileSync(path.join(PKG, "lib", "a.js"), "const a = 1;\n", "utf8");
+fs.writeFileSync(path.join(PKG, "lib", "b.js"), "const b = 2;\n", "utf8");
 
 /** 造一份验收文件：两个行为组 + 一个结构组。 */
 function makeVerify(name, extra = []) {
@@ -35,7 +47,7 @@ function makeVerify(name, extra = []) {
 
 function mutation(over) {
   return {
-    id: "M-x", file: "lib/a.js", find: "a", replace: "b",
+    id: "M-x", file: "lib/a.js", find: "const a = 1;", replace: "const a = 2;",
     test: "test-alpha.mjs", groups: [1], why: "合成用例",
     ...over,
   };
@@ -46,7 +58,7 @@ function run(manifest, file) {
   fs.writeFileSync(mp, JSON.stringify(manifest.items, null, 2), "utf8");
   try {
     const out = execFileSync(process.execPath, [
-      CHECKER, `--file=${file}`, `--manifest=${mp}`,
+      CHECKER, `--file=${file}`, `--manifest=${mp}`, `--pkg=${PKG}`,
     ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
     return { code: 0, out };
   } catch (e) {
@@ -61,6 +73,7 @@ console.log("[1] 每个行为组都有有效认领 → 通过");
   const r = run({ name: "good", items: [mutation({}), mutation({ id: "M-y", test: "test-beta.mjs", groups: [2] })] }, GOOD);
   r.code === 0 ? ok("两个行为组各一条认领 → 通过") : bad(`合格输入被判红：${r.out.trim()}`);
   /孤儿 0/.test(r.out) ? ok("孤儿计数如实输出") : bad(`孤儿计数不对：${r.out.trim()}`);
+  /回归脚本 2\/2/.test(r.out) ? ok("逐脚本覆盖计数如实输出（2/2）") : bad(`逐脚本计数不对：${r.out.trim()}`);
 }
 
 console.log("[2] 有一个组没人认领 → 必须红，并点出组号");
@@ -128,6 +141,62 @@ console.log("[9] 真实 verify.mjs + 真实 mutations.json → 通过");
   } catch (e) {
     bad(`真实文件被判红：${`${e.stdout || ""}${e.stderr || ""}`.trim()}`);
   }
+}
+
+console.log("[10] §2.2：组声明两条脚本、只覆盖一条 → 必须红（这是审计里最实的一条）");
+{
+  /* 合成输入与审计用的完全同形：A 组声明 alpha+beta，只有 alpha 有变异。
+     旧判定器判绿（「A 组有变异」），新判定器要点出 test-beta.mjs 裸奔。 */
+  const fp = makeVerify("two-scripts.mjs", [
+    'console.log("[4] 双脚本组");  // 回归 test-alpha.mjs, test-beta.mjs',
+  ]);
+  /* 先造一个「只覆盖 alpha」的清单：A 组 alpha ✓、4 组 alpha ✓、2 组 beta ✓ */
+  const r = run({ name: "partial", items: [
+    mutation({ groups: [1, 4] }),
+    mutation({ id: "M-y", test: "test-beta.mjs", groups: [2] }),
+  ] }, fp);
+  r.code !== 0 && /\[4\] 的 test-beta\.mjs/.test(r.out)
+    ? ok("声明了却没被改坏的那条脚本被点名")
+    : bad(`逐脚本缺口没被抓：${r.out.trim()}`);
+  /* 补齐之后必须绿：否则上面那条红可能是别的原因。 */
+  const r2 = run({ name: "partial2", items: [
+    mutation({ groups: [1, 4] }),
+    mutation({ id: "M-y", test: "test-beta.mjs", groups: [2, 4] }),
+  ] }, fp);
+  r2.code === 0 ? ok("补齐后判绿（红的原因确实是缺那一条）") : bad(`补齐后仍红：${r2.out.trim()}`);
+}
+
+console.log("[11] §2.3：find === replace（空转变异）→ 必须红");
+{
+  const r = run({ name: "noop", items: [
+    mutation({ find: "const a = 1;", replace: "const a = 1;" }),
+    mutation({ id: "M-y", test: "test-beta.mjs", groups: [2] }),
+  ] }, GOOD);
+  r.code !== 0 && /空转/.test(r.out) ? ok("空转变异被拒") : bad(`空转变异通过了：${r.out.trim()}`);
+}
+
+console.log("[12] §2.3：目标文件不存在 → 必须红（不能只指望 [46] 兜底）");
+{
+  const r = run({ name: "ghost", items: [
+    mutation({ file: "lib/ghost.js" }),
+    mutation({ id: "M-y", test: "test-beta.mjs", groups: [2] }),
+  ] }, GOOD);
+  r.code !== 0 && /不存在/.test(r.out) && /lib\/ghost\.js/.test(r.out)
+    ? ok("幽灵目标文件被拒")
+    : bad(`幽灵文件通过了：${r.out.trim()}`);
+}
+
+console.log("[13] P3：子检查组 `[2b]` 也要被解析并计入覆盖");
+{
+  const fp = makeVerify("suffix.mjs", [
+    'console.log("[2b] 子检查组");  // 回归 test-beta.mjs',
+  ]);
+  const r = run({ name: "suffix", items: [
+    mutation({}), mutation({ id: "M-y", test: "test-beta.mjs", groups: [2, "2b"] }),
+  ] }, fp);
+  r.code === 0 && /行为组 3/.test(r.out)
+    ? ok("子检查组进入统计（3 个行为组）")
+    : bad(`子检查组没被解析：${r.out.trim()}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

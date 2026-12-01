@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { resolveRepo } from "../overlay/edits.mjs";
 
@@ -85,7 +85,7 @@ r.fence === "function" ? ok("installSubagentFence 已导出") : bad(`围栏导�
 // 预设的 agent.cordis.yml 若仍写上游包名（如 dsh-purge-community/redteam/tools），
 // 宿主解析不到该子条目 → 预设被标 broken → 客户端模式下拉把 broken 行整个滤掉，
 // 于是「红队模式」在界面上凭空消失。这里把这件事钉死在构建验收里。
-console.log("[2b] 预设模板插件名");
+console.log("[2b] 预设模板插件名");  // 结构
 {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
   const selfName = pkgJson.name;
@@ -176,6 +176,7 @@ for (const line of status.split("\n")) {
   if (m) patchState.set(Number(m[1]), m[2]);
 }
 const fileCache = new Map();
+const readFileSync = (fp) => fs.readFileSync(fp, "utf8");
 const readCached = (fp) => {
   if (!fileCache.has(fp)) fileCache.set(fp, fs.readFileSync(fp, "utf8"));
   return fileCache.get(fp);
@@ -203,7 +204,10 @@ let anchorsChecked = 0;
 let anchorsUnjudgeable = 0;
 for (const p of r.all) {
   const keys = Array.isArray(p.file) ? p.file : [p.file];
-  const targets = [...new Set(keys.flatMap((k) => fileMap[k] || []))];
+  /* 目标文件必须真的存在：R23 审计实测过，fileMap 里出现一个不存在的路径时
+     readCached 会直接 ENOENT 把整组崩掉（验收不是「只读且健壮」）。 */
+  const targets = [...new Set(keys.flatMap((k) => fileMap[k] || []))]
+    .filter((fp) => { try { return fs.statSync(fp).isFile(); } catch { return false; } });
   const reps = p.reps || [];
   if (!targets.length || !reps.length) { anchorsUnjudgeable += 1; continue; }
 
@@ -267,6 +271,16 @@ for (const p of r.all) {
 }
 if (anchorsUnjudgeable) console.log(`  ○ ${anchorsUnjudgeable} 条无法判定（目标文件不存在 / 纯删除型 / 目标已变更）`);
 console.log(`  · 本次逐条核了 ${anchorsChecked} 个（补丁 × 文件 × 替换）锚点`);
+/* R23 审计：这一组以前是「96 条一条都判定不了」也照样绿 —— 打印一行 0 就往下走。
+   两种情形必须分开：
+     · fileMap 空（本机没有宿主根）→ 明确报不适用，计入 SKIP_CAP，不装作核过了；
+     · fileMap 有键却一个锚点都没核到 → 真失败（说明锚点全烂或补丁表全 na）。 */
+const fileMapKeys = Object.keys(fileMap).length;
+if (fileMapKeys === 0) {
+  na("宿主根未定位到 @deepseek-ai 目录，锚点预演无法进行（[3] 已报）");
+} else if (anchorsChecked === 0) {
+  bad(`锚点预演逐条核了 0 个（fileMap 有 ${fileMapKeys} 个键）—— 这一组等于恒绿`);
+}
 
 // ── 6. 按 DSH 的解析上下文真正加载插件入口 ────────────────────────
 // 构建目录里没有 node_modules，yaml 之类的直接依赖解析不到。
@@ -452,7 +466,10 @@ console.log("[10] client.js 界面版本");  // 回归 test-version-notice.mjs
     : ok("README 不写死版本号（跟随 Release 徽章）");
 }
 
-console.log("[10b] 技能页可见性（版本换轨回归）");
+/* 内联行为组：用 new Function 现场求值 skillUiAllowed，没有可跑的回归脚本。
+   进「行为」类（上限 2，见 check-proof-classes.mjs 的 MAX_INLINE）而不是「结构」——
+   它断言的是行为，标成结构会稀释 [48] 的覆盖面。 */
+console.log("[10b] 技能页可见性（版本换轨回归）");  // 行为
 {
   const js = fs.readFileSync(path.join(PKG, "client.js"), "utf8");
   const pkg3 = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
@@ -1683,11 +1700,21 @@ if (!IN_REPO) {
 console.log("[31] 验收组数口径（文档 vs 自身）");  // 结构
 {
   const selfSrc = fs.readFileSync(path.join(ROOT, "scripts", "verify.mjs"), "utf8");
-  const nums = [...selfSrc.matchAll(/console\.log\("(?:\\n)?\[(\d+)\]/g)].map(m => Number(m[1]));
-  const uniq = [...new Set(nums)].sort((a, b) => a - b);
+  /* 组号允许后缀字母（2b/10b/55b 是挂在基组下面的子检查）。R23 审计指出：
+     这里原用 `\[(\d+)\]`、[47] 用 `\[(\d+)\]`，两套正则都把子检查当不存在，
+     于是「组号连续 1–59」与「62 个组头」两个数字长期并存 —— 同一份文件两套口径。
+     现在两处统一成 `\d+[a-z]?`，总数只有一个答案。 */
+  const ids = [...selfSrc.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\]/g)].map((m) => m[1]);
+  const uniq = [...new Set(ids)];
+  const nums = [...new Set(uniq.filter((i) => /^\d+$/.test(i)).map(Number))].sort((a, b) => a - b);
+  const suffixed = uniq.filter((i) => /[a-z]$/.test(i)).sort();
   const total = uniq.length;
-  const contiguous = total > 0 && uniq.every((n, i) => n === i + 1);
-  contiguous ? ok(`组号连续 1–${total}（共 ${total} 组）`) : bad(`组号不连续：${uniq.join(",")}`);
+  const contiguous = nums.length > 0 && nums.every((n, i) => n === i + 1);
+  /* 子检查必须挂在存在的基组下面：凭空多一个 [9z] 也要红。 */
+  const orphan = suffixed.filter((i) => !nums.includes(Number(i.slice(0, -1))));
+  contiguous && orphan.length === 0
+    ? ok(`组号连续 1–${nums.length}，另有 ${suffixed.length} 个子检查（${suffixed.join(" ")}），共 ${total} 组`)
+    : bad(`组号不连续或缺基组：数字 ${nums.join(",")} · 子检查 ${suffixed.join(",")} · 无基组 ${orphan.join(",")}`);
   for (const [file, re] of [
     ["README.md", /(\d+) 组只读/g],
     ["README.en.md", /(\d+) read-only checks/g],
@@ -1778,7 +1805,9 @@ console.log("[32] 文档与产物一致性");  // 结构
      这里把 README 的验收表与 verify.mjs 的组号集合对齐（双向：表里的必须存在，
      且表必须是节选而不是复制一遍）。 */
   const verifySrc = fs.readFileSync(path.join(ROOT, "scripts", "verify.mjs"), "utf8");
-  const groupIds = new Set([...verifySrc.matchAll(/console\.log\("(?:\\n)?\[(\d+)\]/g)].map((mm) => Number(mm[1])));
+  /* 与 [31] 同一套组号正则（`\d+[a-z]?`）。R23 审计点过：这文件里曾同时存在两套，
+     子检查 `[2b]/[10b]/[55b]` 在一套里存在、在另一套里不存在。 */
+  const groupIds = new Set([...verifySrc.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\]/g)].map((mm) => mm[1]));
   for (const [file, head] of [["README.md", "## 验收"], ["README.en.md", "## Verification"]]) {
     const text = fs.readFileSync(path.join(ROOT, file), "utf8");
     const at = text.indexOf(head);
@@ -1786,7 +1815,7 @@ console.log("[32] 文档与产物一致性");  // 结构
     const rest = text.slice(at + head.length);
     const next = rest.search(/\n## /);
     const sec = next >= 0 ? rest.slice(0, next) : rest;
-    const rows = [...sec.matchAll(/^\|\s*(\d+)\s*\|/gm)].map((mm) => Number(mm[1]));
+    const rows = [...sec.matchAll(/^\|\s*(\d+[a-z]?)\s*\|/gm)].map((mm) => mm[1]);
     const ghost = rows.filter((n) => !groupIds.has(n));
     rows.length > 0
       ? (ghost.length === 0
@@ -2448,8 +2477,12 @@ console.log("[45] 验收脚本随包分发");  // 结构
     for (const m of text.matchAll(/["'`]([a-z0-9-]+\.(?:mjs|json))["'`]/g)) referenced.add(m[1]);
   }
   /* build.mjs 只在「dist 不存在，先跑 node scripts/build.mjs」这句报错里被点名：
-     它需要整个仓库（overlay/vendor），不可能随包分发，也不该算依赖。 */
-  const MENTION_ONLY = new Set(["build.mjs"]);
+     它需要整个仓库（overlay/vendor），不可能随包分发，也不该算依赖。
+     upstream-pins.json / content-digest.mjs 同理：它们只在 [49] 的
+     「vendor 与 pin 事后一致」那条分支里用，而那条分支要求仓库侧有 vendor/ ——
+     装好的包里没有 vendor，那条会走 na()，所以这两个文件**不需要随包**。
+     不在这里放行的话，装完跑 verify 会在这条依赖检查上报假红。 */
+  const MENTION_ONLY = new Set(["build.mjs", "upstream-pins.json", "content-digest.mjs"]);
   const danglingDeps = [...referenced]
     .filter((n) => repoScriptNames.has(n) && !pkgScriptNames.has(n) && !MENTION_ONLY.has(n))
     .sort();
@@ -2481,9 +2514,16 @@ console.log("[46] 故障注入（改坏一处行为，指定回归必须变红�
       cwd: ROOT, encoding: "utf8", timeout: 600000,
     });
     const m = out.match(/故障注入：(\d+)\/(\d+) 被检出/);
-    (m && Number(m[1]) === Number(m[2]) && Number(m[2]) > 0)
-      ? ok(`${m[2]} 个变异全部被检出`)
-      : bad(`变异未被全部检出：${(m ? m[0] : out.slice(-200))}`);
+    /* R23 审计的「两把锁，一把能自开」：mutate-check 支持 --manifest= 换清单，
+       换一份只有 1 条变异的清单同样能得到「1/1 被检出」，[46] 判绿。
+       所以把「这次跑过的条数」钉到随包发布的那份 mutations.json 上：
+       少跑一条就不算通过，[48] 与 [46] 用的是同一个分母。 */
+    const pubCount = JSON.parse(fs.readFileSync(path.join(PKG, "scripts", "mutations.json"), "utf8")).length;
+    (m && Number(m[1]) === Number(m[2]) && Number(m[2]) > 0 && Number(m[2]) === pubCount)
+      ? ok(`${m[2]} 个变异全部被检出（与随包清单 ${pubCount} 条一致）`)
+      : bad(m && Number(m[2]) > 0 && Number(m[2]) !== pubCount
+        ? `只跑了 ${m[2]} 条变异，随包清单是 ${pubCount} 条 —— 清单被换过`
+        : `变异未被全部检出：${(m ? m[0] : out.slice(-200))}`);
   } catch (e) {
     // 失败时要把 stderr 也带上：只取 stdout 会把「脚本崩在哪」这件事一起吞掉，
     // 上一版就是这样只看到「前三个变异被检出」而不知道后面发生了什么。
@@ -2514,17 +2554,25 @@ console.log("[47] 行为归属（每个验收组都要说明凭什么算数）")
     out = `${e.stdout || ""}${e.stderr || ""}`;
     code = e.status ?? 1;
   }
-  const m = out.match(/行为归属：(\d+) 组 · 结构 (\d+) · 行为 (\d+)/);
+  const m = out.match(/行为归属：(\d+) 组 · 结构 (\d+) · 回归 (\d+) · 内联 (\d+)/);
   if (code !== 0) {
     bad(`行为归属不通过：${out.split("\n").filter((l) => l.includes("FAIL")).join(" · ") || out.trim().slice(-200)}`);
   } else if (!m) {
     bad("行为归属没有输出计数（脚本可能被改成空壳）");
   } else {
-    ok(`${m[1]} 个验收组全部声明了归属`);
-    const lim = out.match(/下限 (\d+) \/ (\d+)/);
-    ok(`结构 ${m[2]} 组 · 行为 ${m[3]} 组（下限 ${lim ? lim[1] + " / " + lim[2] : "未知"}）`);
+    ok(`${m[1]} 个验收组全部声明了归属（含子检查）`);
+    const lim = out.match(/下限 (\d+) \/ (\d+) · 上限 (\d+)/);
+    ok(`结构 ${m[2]} 组 · 回归 ${m[3]} 组 · 内联行为 ${m[4]} 组`
+      + `（下限 ${lim ? lim[1] + " / " + lim[2] : "未知"} · 内联上限 ${lim ? lim[3] : "未知"}）`);
     ok(`声明的回归脚本都在包内（包内能跑由 [45] 保证）`);
-    console.log(`     结构 ${m[2]} · 行为 ${m[3]}`);
+    const asrt = out.match(/断言 (\d+)（下限 (\d+)）/);
+    ok(`组体断言 ${asrt ? asrt[1] : "未知"} 处（下限 ${asrt ? asrt[2] : "未知"}，防「组头还在、断言全废」）`);
+    /* 元测试可以用 --min-assertions 压低下限；验收这条路**不许**用。
+       汇总行里出现「下限覆盖」就说明有人在验收里开了那个口子。 */
+    out.includes("下限覆盖")
+      ? bad("行为归属在验收里用了 --min-assertions 口子（断言下限被压低）")
+      : ok("断言下限按默认值判定（没有走元测试口子）");
+    console.log(`     结构 ${m[2]} · 回归 ${m[3]} · 内联 ${m[4]}`);
   }
   /* 「不适用」是唯一能让一组不产出判定的口子，所以它必须被计数并设上限。
      上限 2 = 已知的两处（[7] 整组 + [10] 的基座版本比对），都在仓库侧。 */
@@ -2556,20 +2604,22 @@ console.log("[48] 变异覆盖（每个行为组都有会红的判据）");  // 
       path.join(ROOT, "scripts", "check-mutation-coverage.mjs"),
       `--file=${path.join(ROOT, "scripts", "verify.mjs")}`,
       `--manifest=${path.join(PKG, "scripts", "mutations.json")}`,
+      `--pkg=${PKG}`,
     ], { cwd: ROOT, encoding: "utf8" });
   } catch (e) {
     out = `${e.stdout || ""}${e.stderr || ""}`;
     code = e.status ?? 1;
   }
-  const m = out.match(/变异覆盖：行为组 (\d+) · 有变异认领 (\d+) · 变异 (\d+) · 孤儿 (\d+)/);
+  const m = out.match(/变异覆盖：行为组 (\d+) · 有变异认领 (\d+) · 回归脚本 (\d+)\/(\d+) · 变异 (\d+) · 孤儿 (\d+)/);
   if (code !== 0) {
     bad(`变异覆盖不通过：${out.split("\n").filter((l) => l.includes("FAIL")).join(" · ") || out.trim().slice(-200)}`);
   } else if (!m) {
     bad("变异覆盖没有输出计数（脚本可能被改成空壳）");
   } else {
     ok(`${m[1]} 个行为组全部有变异认领（${m[2]}/${m[1]}）`);
-    ok(`清单里 ${m[3]} 条变异，认领关系全部有效`);
-    console.log(`     孤儿变异 ${m[4]} 条（守的是 [33] 汇总里的回归，不对应单个行为组）`);
+    ok(`声明的回归脚本 ${m[3]}/${m[4]} 条各被至少一条变异改坏过`);
+    ok(`清单里 ${m[5]} 条变异，认领关系全部有效（无空转 / 无幽灵文件）`);
+    console.log(`     孤儿变异 ${m[6]} 条（守的是 [33] 汇总里的回归，不对应单个行为组）`);
   }
 }
 
@@ -2603,6 +2653,37 @@ console.log("[49] 构建输入受版本控制");  // 回归 test-tracked.mjs
       Number(m[1]) >= 100
         ? ok(`输入集合 ${m[1]} 个（下限 100）`)
         : bad(`输入集合只有 ${m[1]} 个，枚举口径被改坏了`);
+    }
+
+    /* vendor 与 pin 的事后一致性（R23 审计 §4.4）：
+       sync-upstream.sh 在**替换之前**校验 tarball sha256 + 内容摘要，但替换之后
+       没有任何门禁保证 vendor 仍等于那条 pin —— [49] 只保证「输入被跟踪」，
+       不保证「输入的字节等于审计过的快照」。这里补上事后核对：
+       用 content-digest.mjs（同一个算法）算 vendor/community，与 pins 里
+       「包名@版本」那条的 contentDigest 比。版本号取自 vendor 自己的 package.json，
+       所以「vendor 被换成没登记过的版本」同样会红。 */
+    const vendorDir = path.join(ROOT, "vendor", "community");
+    if (!fs.existsSync(vendorDir)) {
+      na("没有 vendor/community（不在仓库侧或已被清理），vendor pin 无法核对");
+    } else {
+      try {
+        const vpkg = JSON.parse(fs.readFileSync(path.join(vendorDir, "package.json"), "utf8"));
+        const key = `${vpkg.name}@${vpkg.version}`;
+        const pins = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "upstream-pins.json"), "utf8"));
+        const pin = (pins.syncInputs || {})[key];
+        if (!pin) {
+          bad(`vendor/community 是 ${key}，但 upstream-pins.json 里没有这条 pin（未登记的上游版本）`);
+        } else {
+          const digest = execFileSync(process.execPath,
+            [path.join(ROOT, "scripts", "content-digest.mjs"), vendorDir],
+            { cwd: ROOT, encoding: "utf8" }).trim();
+          digest === pin.contentDigest
+            ? ok(`vendor/community ${key} 内容摘要与 pin 逐字相同（${digest.slice(0, 12)}…）`)
+            : bad(`vendor/community ${key} 内容摘要 ${digest.slice(0, 12)}… ≠ pin ${String(pin.contentDigest).slice(0, 12)}… —— 树被改过或 pin 过期`);
+        }
+      } catch (e) {
+        bad(`vendor pin 核对失败：${String(e.message || e).slice(0, 200)}`);
+      }
     }
   }
 }
@@ -3220,3 +3301,129 @@ function parseStatusPaths(text) {
   }
   return map;
 }
+
+console.log("[57] R23 上游 1.7.26 六处移植（行为断言，不是存在性断言）");  // 回归 test-r23-port.mjs
+{
+  /* 这一组存在的理由：R23 移植的六条，每一条都是「上游为了让行为对才改的」。
+     用「那行在不在」去验，等于只验自己抄写了什么。
+     所以这里真跑：真喂 chunk 流、真造 pnpm 目录树、真调 patchAppliesHere。 */
+  let r23 = { pass: 0, fail: 0, out: "" };
+  try {
+    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "test-r23-port.mjs")], {
+      encoding: "utf8", timeout: 120000,
+    });
+    r23.out = String(r.stdout || "") + String(r.stderr || "");
+    const m = r23.out.match(/R23 移植回归：(\d+) 通过 \/ (\d+) 失败/);
+    if (m) { r23.pass = Number(m[1]); r23.fail = Number(m[2]); }
+    else r23.fail = 1;
+  } catch (e) {
+    r23.fail = 1;
+    r23.out = String((e && e.message) || e);
+  }
+  /* 计数下限：44 条是当前真实条数，只许加不许减。
+     有人删掉一半断言只留下能过的，这里会红。 */
+  r23.fail === 0 && r23.pass >= 44
+    ? ok(`R23 移植回归 ${r23.pass} 条全过（下限 44）`)
+    : bad(`R23 移植回归失败 ${r23.fail} 条 / 通过 ${r23.pass} 条\n${r23.out.split("\n").filter((l) => l.includes("✗")).join("\n")}`);
+
+  /* 结构兜底：六处移植的「接线在哪」——行为测试跑得到，但接线被整个删掉时
+     行为测试会因为找不到文件而提前退出，这里再钉一次产物里的落点。 */
+  const crSrc = readFileSync(path.join(PKG, "lib", "continue-retry.js"));
+  crSrc.includes("export async function* requireResponseOutput")
+    ? ok("continue-retry.js 导出 requireResponseOutput")
+    : bad("continue-retry.js 丢了 requireResponseOutput");
+  crSrc.includes('listen("llm/stream"')
+    ? ok("installContinueRetry 挂了 llm/stream")
+    : bad("installContinueRetry 没挂 llm/stream（EMPTY_RESPONSE 恢复不生效）");
+
+  const vSrc = readFileSync(path.join(PKG, "lib", "core", "verify.mjs"));
+  /family === "next" && patch\?\.officialShellOnly/.test(vSrc)
+    ? ok("patchAppliesHere 按 officialShellOnly 排除，且要求 family==='next'")
+    : bad("patchAppliesHere 的官方壳判据不对（整层排除或没判）");
+
+  const cSrc = readFileSync(path.join(PKG, "lib", "core.js"));
+  /* 第三处是 options.surface ?? detectSurface(), family —— 里面带括号，
+     [^)]* 会在 detectSurface( 处截断，只数到 2 处。用长度上限而不是「非右括号」。 */
+  const familyCalls = (cSrc.match(/patchAppliesHere\(p, options\.surface[\s\S]{0,60}?family\)/g) || []).length;
+  familyCalls === 3
+    ? ok("core.js 三处 patchAppliesHere 调用都传了 family")
+    : bad(`core.js 传 family 的调用点不是 3 处：${familyCalls}`);
+
+  const rpSrc = readFileSync(path.join(PKG, "lib", "retired-permissions.mjs"));
+  /pnpmMigrationTarget\(file,\s*scopeRoot\)\s*\|\|/.test(rpSrc)
+    ? ok("retired-permissions 先认 pnpm 别名再回落原约束")
+    : bad("retired-permissions 的 migrationTarget 没接 pnpmMigrationTarget");
+}
+
+console.log("[58] 锚点幂等性（同一份 vendor 上应用两次，字节必须不变）");  // 回归 test-anchor-idempotent.mjs
+{
+  /* 为什么要有这一组：build 每次从干净 vendor 拷贝开始，所以「find 前插内容却保留 find」
+     这种锚点写法在正常构建里永远看不出来。但只要有任何增量应用路径，它就会把同一段
+     代码插第二遍 —— 实测过一次：community.js 里出现两个 `let cliVersion`，产物 SyntaxError。
+
+     判据是棘轮：存量 126 条登记在 scripts/anchor-idempotent-baseline.json（继承自上游
+     1.7.25，靠「构建从干净拷贝开始」兜住，未造成实际故障），新增的一条都不许有。 */
+  const script = path.join(ROOT, "scripts", "test-anchor-idempotent.mjs");
+  if (!fs.existsSync(script)) {
+    bad("缺少 scripts/test-anchor-idempotent.mjs，幂等性闸门不存在");
+  } else {
+    let out = "";
+    let code = 0;
+    try {
+      out = execFileSync(process.execPath, [script], {
+        encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
+      });
+    } catch (e) {
+      code = e.status === undefined ? 1 : e.status;
+      out = String(e.stdout || "") + String(e.stderr || "");
+    }
+    code === 0
+      ? ok("锚点幂等性通过（新增锚点零违规）")
+      : bad(`锚点幂等性失败：\n${out.split("\n").filter((l) => l.includes("✗")).join("\n")}`);
+
+    /* 基线文件本身也要钉：没有它，闸门就退化成「全部放行」。 */
+    const baseFile = path.join(ROOT, "scripts", "anchor-idempotent-baseline.json");
+    if (!fs.existsSync(baseFile)) {
+      bad("缺少 anchor-idempotent-baseline.json，棘轮基线不存在");
+    } else {
+      try {
+        const doc = JSON.parse(fs.readFileSync(baseFile, "utf8"));
+        const n = Array.isArray(doc.known) ? doc.known.length : 0;
+        n > 0 && n <= 200
+          ? ok(`幂等性基线 ${n} 条（上限 200，只许减不许加）`)
+          : bad(`幂等性基线条数异常：${n}`);
+      } catch (e) {
+        bad(`幂等性基线读不出来：${String(e.message || e)}`);
+      }
+    }
+  }
+}
+
+console.log("[59] R23 审计修复（写侧静默失败 / 只读侧静默漂移）");  // 回归 test-r23-audit.mjs
+{
+  /* 这一组守的是「没做到，但返回体说做到了」这一类：
+     cleanup 的 action 被吞、得分点缺省字段被清零、当前靶标静默漂移、
+     模板索引收 CI 文件、软链技能被跳过。五条全部真跑，不 grep。 */
+  const script = path.join(ROOT, "scripts", "test-r23-audit.mjs");
+  if (!fs.existsSync(script)) {
+    bad("缺少 scripts/test-r23-audit.mjs，R23 审计修复回归不存在");
+  } else {
+    let out = "";
+    let code = 0;
+    try {
+      out = execFileSync(process.execPath, [script], {
+        encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
+      });
+    } catch (e) {
+      code = e.status === undefined ? 1 : e.status;
+      out = String(e.stdout || "") + String(e.stderr || "");
+    }
+    const m = out.match(/R23 审计修复回归：(\d+) 通过 \/ (\d+) 失败/);
+    const passed59 = m ? Number(m[1]) : 0;
+    /* 下限 39 是当前真实条数，只许加不许减 —— 删断言只留能过的会被这里拦住。 */
+    code === 0 && passed59 >= 39
+      ? ok(`R23 审计修复回归 ${passed59} 条全过（下限 39）`)
+      : bad(`R23 审计修复回归失败：${out.split("\n").filter((l) => l.includes("✗")).join(" | ") || "没有跑到汇总行"}`);
+  }
+}
+

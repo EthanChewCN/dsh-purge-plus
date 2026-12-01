@@ -614,5 +614,183 @@
       54
     ],
     "why": "#209 只认 function 不认 string：按 safe 契约写的挂针被静默丢掉"
+  },
+  {
+    "id": "M70-empty-trim",
+    "file": "lib/continue-retry.js",
+    "find": "if (chunk.type === \"text-delta\" && String(chunk.text || \"\").trim()) output = true;",
+    "replace": "if (chunk.type === \"text-delta\") output = true;",
+    "test": "test-r23-port.mjs",
+    "groups": [
+      57
+    ],
+    "why": "去掉 trim 判定：模型只吐了空格换行也被当成有正文，EMPTY_RESPONSE 恢复永远不触发"
+  },
+  {
+    "id": "M71-family-whole",
+    "file": "lib/core/verify.mjs",
+    "find": "if (family === \"next\" && patch?.officialShellOnly) return false;",
+    "replace": "if (family === \"next\") return false;",
+    "test": "test-r23-port.mjs",
+    "groups": [
+      57
+    ],
+    "why": "整层排除而不是只排官方壳补丁：NEXT 家族上所有补丁都被跳过，面板一片「不适用」"
+  },
+  {
+    "id": "M72-shellonly-drop",
+    "file": "lib/patches/new-tools.mjs",
+    "find": "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26：官方桌面壳补丁在 NEXT 家族不适用\n    id: 45,",
+    "replace": "    id: 45,",
+    "test": "test-r23-port.mjs",
+    "groups": [
+      57
+    ],
+    "why": "#45 漏标 officialShellOnly：NEXT 壳上它仍被逐条尝试，报「缺目标文件」的假故障"
+  },
+  {
+    "id": "M73-pnpm-identity",
+    "file": "lib/retired-permissions.mjs",
+    "find": "  if (JSON.parse(readRegular(path.join(target, \"package.json\"))).name !== \"@deepseek-ai/\" + name) return;\n",
+    "replace": "",
+    "test": "test-r23-port.mjs",
+    "groups": [
+      57
+    ],
+    "why": "去掉 pnpm 别名目标的 manifest 身份校验：别名指向别的包时迁移仍放行，权限写到错误包上"
+  },
+  {
+    "id": "M74-cli-name",
+    "file": "lib/community.js",
+    "find": "if (cli.name === \"@deepseek-ai/dsh\" && typeof cli.version === \"string\") cliVersion = cli.version;",
+    "replace": "if (typeof cli.version === \"string\") cliVersion = cli.version;",
+    "test": "test-r23-port.mjs",
+    "groups": [
+      57
+    ],
+    "why": "不校验包名就把 version 当 CLI 版本：任何叫 dsh/package.json 的目录都会污染 cli_version"
+  },
+  {
+    "id": "M75-canary-blind",
+    "file": "scripts/test-anchor-idempotent.mjs",
+    "find": "const countOcc = (hay, needle) => {\n  if (typeof needle !== \"string\" || needle.length === 0) return 0;\n  let n = 0;\n",
+    "replace": "const countOcc = (hay, needle) => {\n  return 0;\n  if (typeof needle !== \"string\" || needle.length === 0) return 0;\n  let n = 0;\n",
+    "test": "test-anchor-idempotent.mjs",
+    "groups": [
+      58
+    ],
+    "why": "countOcc 恒返回 0：所有锚点都判「命中 0 次」，金丝雀与真实锚点一起失效，闸门变成永远绿"
+  },
+  {
+    "id": "M76-canary-nocatch",
+    "file": "scripts/test-anchor-idempotent.mjs",
+    "find": "  const detectedIdempotent = !goodSecondHit && goodAfterOne.equals(goodAfterTwo);",
+    "replace": "  const detectedIdempotent = false;",
+    "test": "test-anchor-idempotent.mjs",
+    "groups": [
+      58
+    ],
+    "why": "金丝雀把幂等锚点误标：真实锚点全部会被判违规，闸门变成永远红"
+  },
+  {
+    "id": "M77-cleanup-action",
+    "file": "lib/redteam/store-core.js",
+    "find": "          const act = String(req.action === undefined || req.action === null ? 'list' : req.action).trim()",
+    "replace": "          const act = 'list'",
+    "test": "test-r23-audit.mjs",
+    "groups": [
+      59
+    ],
+    "why": "cleanup 分发层不看 action：add/update 被当成 list 吞掉，空表上还回 cleared:true"
+  },
+  {
+    "id": "M78-score-keep",
+    "file": "lib/redteam/store-core.js",
+    "find": "      const points = keepNum(point.points, Number(row.points) || 0)",
+    "replace": "      const points = keepNum(point.points, 0)",
+    "test": "test-r23-audit.mjs",
+    "groups": [
+      59
+    ],
+    "why": "得分点缺省分值兜底成 0：一次「只改名」就把 40 分清零，报告总分跟着错"
+  },
+  {
+    "id": "M79-score-enabled",
+    "file": "lib/redteam/store-core.js",
+    "find": "      const nextEnabled = point.enabled === undefined ? (Number(row.enabled) || 0) : (point.enabled === false ? 0 : 1)",
+    "replace": "      const nextEnabled = point.enabled === false ? 0 : 1",
+    "test": "test-r23-audit.mjs",
+    "groups": [
+      59
+    ],
+    "why": "得分点缺省 enabled 强制成 1：改个名字就把停用的点重新启用"
+  },
+  {
+    "id": "M80-active-drift",
+    "file": "lib/redteam/store-core.js",
+    "find": "      return existsSync(this.dbPathOf(raw)) ? raw : undefined",
+    "replace": "      if (existsSync(this.dbPathOf(raw))) return raw",
+    "test": "test-r23-audit.mjs",
+    "groups": [
+      59
+    ],
+    "why": "指针目标缺失时不再返回 undefined，落到下面的 fallback —— 静默换成列表第一个靶标"
+  },
+  {
+    "id": "M81-dotdir",
+    "file": "lib/redteam/store-core.js",
+    "find": "        if (e.isDirectory()) { if (e.name.startsWith('.')) continue; walk(base, next); continue }",
+    "replace": "        if (e.isDirectory()) { walk(base, next); continue }",
+    "test": "test-r23-audit.mjs",
+    "groups": [
+      59
+    ],
+    "why": "模板索引重新收点目录：.github/workflows 的 CI 文件被当 nuclei 模板，模型据此生成必败命令"
+  },
+  {
+    "id": "M82-symlink-skill",
+    "file": "lib/redteam/skill-availability.js",
+    "find": "      if (!isDir && !isFile && entry.isSymbolicLink()) {",
+    "replace": "      if (false && entry.isSymbolicLink()) {",
+    "test": "test-r23-audit.mjs",
+    "groups": [
+      59
+    ],
+    "why": "软链技能退回按 Dirent 判：软链目录的 isDirectory/isFile 都是 false，整条被跳过"
+  },
+  {
+    "id": "M83-report-v2-section-title",
+    "file": "client.js",
+    "find": "h2('h4', { className: 'rt-r2-h4' }, '二、得分汇总表')",
+    "replace": "h2('h4', { className: 'rt-r2-h4' }, '二、得分汇总')",
+    "test": "test-report-v2-ui.mjs",
+    "groups": [
+      20,
+      23
+    ],
+    "why": "报告四段式的第二段标题被改短：渲染测试按标题文本断言四段都在（[20]/[23] 都声明了这条回归，R23 审计发现它此前一条变异都没有）"
+  },
+  {
+    "id": "M84-report-v2-empty-state",
+    "file": "client.js",
+    "find": "? h2('div', { className: 'rt-empty' }, '没有可归属的互联网资产：先记录得分或数据证明，这一栏才有内容')",
+    "replace": "? h2('div', { className: 'rt-empty' }, '暂无')",
+    "test": "test-report-v2-ui.mjs",
+    "groups": [
+      20,
+      23
+    ],
+    "why": "空态文案塌成「暂无」：空数据时读者看不出下一步该做什么，渲染测试的空态断言即红"
+  },
+  {
+    "id": "M85-session-graph-dangling",
+    "file": "lib/redteam/store-core.js",
+    "find": "      if (!existing.has(value.engagement)) continue",
+    "replace": "      if (false && !existing.has(value.engagement)) continue",
+    "test": "test-p20.mjs",
+    "groups": [
+      13
+    ],
+    "why": "会话关系图不再过滤指向已删靶标的绑定：图上出现连不到根的孤点、count_by_engagement 多算（[13] 声明了 test-p20.mjs，此前一条变异都没有）"
   }
 ]

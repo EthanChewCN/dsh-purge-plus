@@ -73,5 +73,99 @@
       "commit": "969be479f6767320edda22d81ca4ea57c4f46480",
       "note": "2026-11-29 经 API 解引用 annotated tag 取得（tag object 422d37407ebf）"
     }
+  },
+  "partialPorts": {
+    "_about": "基座仍是 1.7.25，但从 1.7.26 回移了若干处。这里逐条记明「回移了什么、为什么不是整版升级」，供 NOTICE 溯源与 check-vendor-drift 复核。",
+    "community@1.7.26": {
+      "releaseTarballSha256": "a72948e4bec4a8428cc64112bbb82e25c7a6007be06f172d55153284ae9f017d",
+      "releaseTarballBytes": 2083742,
+      "upstreamCommit": null,
+      "note": "2026-12-01 实测：从 release 下载 v1.7.26 tgz，sha256 如上；解包 384 个文件。基座仍钉 1.7.25，因为 1.7.26 的改动集中在 6 处，逐条回移的可验证性高于整版替换（整版替换要重验 340 条锚点与全部品牌改名）。",
+      "portedBack": [
+        {
+          "what": "requireResponseOutput + llm/stream 挂载",
+          "files": [
+            "lib/continue-retry.js"
+          ],
+          "how": "overlay/files 整文件替换（该文件上游 1.7.26 仅新增 32 行 + 8 行挂载，我方此前从未改动过它）",
+          "why": "模型在推理里把话说完就断流时，宿主判为正常完成、不重试，用户什么也拿不到"
+        },
+        {
+          "what": "patchAppliesHere 第三参 family + officialShellOnly 判据",
+          "files": [
+            "lib/core/verify.mjs"
+          ],
+          "how": "锚点",
+          "why": "NEXT 壳上四条 desktop-shell 补丁被逐条尝试，面板报假故障"
+        },
+        {
+          "what": "#45/#46/#83/#84 标 officialShellOnly",
+          "files": [
+            "lib/patches/new-tools.mjs"
+          ],
+          "how": "锚点 ×4",
+          "why": "与上一条配对才有意义"
+        },
+        {
+          "what": "hostFamilyOf 导出",
+          "files": [
+            "lib/community.js"
+          ],
+          "how": "锚点",
+          "why": "上一条的前提"
+        },
+        {
+          "what": "三处 patchAppliesHere 调用点传 family",
+          "files": [
+            "lib/core.js"
+          ],
+          "how": "锚点 ×4（含 import）",
+          "why": "同上"
+        },
+        {
+          "what": "compatibility() 报 cli_version",
+          "files": [
+            "lib/community.js",
+            "client.js"
+          ],
+          "how": "锚点 ×3",
+          "why": "宿主组件版本与 CLI 版本不同版时不可见，那是判断宿主补丁有没有打对位置的关键信号"
+        },
+        {
+          "what": "notApplicable 两处判据",
+          "files": [
+            "client.js"
+          ],
+          "how": "锚点 ×2",
+          "why": "明确不适用被当成真故障报出来"
+        },
+        {
+          "what": "pnpmMigrationTarget（依赖别名校验）",
+          "files": [
+            "lib/retired-permissions.mjs"
+          ],
+          "how": "锚点 ×2",
+          "why": "纯安全加固：别名指向别的包时迁移会把权限写到错误位置"
+        }
+      ],
+      "notPorted": [
+        {
+          "what": "/dsh-purge/notice-v1 路由 + 客户端调用",
+          "why": "前后端一起缺、行为自洽：我方 client.js 对该路由的调用数是 0，WelcomeNotice 是纯 localStorage 版，弹窗照常弹出照常能关。只差「已阅」跨端口/host 会重弹。"
+        },
+        {
+          "what": "WelcomeNotice 窄屏内联分支",
+          "why": "依赖上一条的路由；且我方无移动端面板"
+        },
+        {
+          "what": "check-retired-permission-upgrade.mjs 的 pnpm 别名用例",
+          "why": "那是上游自己的测试脚本，本包不随发该脚本；等价断言已由 scripts/test-r23-port.mjs [6] 覆盖"
+        },
+        {
+          "what": "package.json / README / docs 的版本号与徽章",
+          "why": "本包有自己的版本号与文档"
+        }
+      ]
+    }
   }
 }

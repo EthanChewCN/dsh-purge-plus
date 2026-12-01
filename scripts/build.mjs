@@ -5,8 +5,8 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **320 条**（required 317 / required:false 3）
-//       - snippet 注入点：§3c **54 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
+//       - 锚点编辑：overlay/edits.mjs **345 条**（required 345 / required:false 0）
+//       - snippet 注入点：§3c **55 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
 //     注释写 179 而实际 192 时，读注释的人会以为改动面比真实的小）。
@@ -59,6 +59,20 @@ log(`✓ overlay/files 覆盖完成`);
 /* CVE 底库构建器要跟着包走：redteam_cve 的报错里写的就是「在插件目录跑
    node scripts/build-cve-db.mjs --install」。只拷这一个文件 —— 上游 scripts/
    里那几十个脚本在本包里都是死路径（§4 的剔除规则会把它们从 package.json 摘掉）。 */
+/* 幂等性基线随包分发：verify 的 [58] 组要读它来判「新增锚点有没有违规」。
+   没有它，装好的包里这一组只能退化成「全部放行」。 */
+{
+  const src = path.join(ROOT, "scripts", "anchor-idempotent-baseline.json");
+  const dst = path.join(PKG, "scripts", "anchor-idempotent-baseline.json");
+  if (fs.existsSync(src)) {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    log(`✓ scripts/anchor-idempotent-baseline.json 已随包分发`);
+  } else {
+    log(`  ⚠ 幂等性基线不存在，装包后 [58] 组会红`);
+  }
+}
+
 {
   const src = path.join(ROOT, "scripts", "build-cve-db.mjs");
   const dst = path.join(PKG, "scripts", "build-cve-db.mjs");
@@ -193,6 +207,12 @@ for (const [i, e] of EDITS.entries()) {
   log(`  ✓ ${tag}`);
 }
 log(`✓ 编辑完成 applied=${applied} warned=${warned}`);
+/* R24（门禁审计 D §3.2）：`warned` 以前只有这一行日志，**没有任何门禁读它** ——
+   required:false 的条目失配时构建照样成功、验收全绿，而用户会看到「请先安装社区版」。
+   现在 required:false 已经清零（三条用户可见文案/协议身份都升成 required），
+   所以这里改成硬失败：谁再往 edits 里加 required:false，就必须同时回答
+   「失配了谁来发现」——答案是没人，所以不许加。 */
+if (warned > 0) die(`有 ${warned} 条 required:false 锚点失配（warned=${warned}）—— 构建不允许带着「静默没改」的编辑通过`);
 
 // ── 3b. 用户可见文案里的上游品牌残留 ────────────────────────────────
 // 这些不是注释，是面板上真会显示出来的字：兼容性提示、/dsh-purge/community 的

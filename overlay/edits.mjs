@@ -43,6 +43,367 @@ export function buildEdits(repo = resolveRepo()) {
   const name = repo.repo;
 
   return [
+    // ══ 0. 上游 1.7.26 移植（六处，都是纯新增行 / 单点签名扩展）═══════
+    //
+    // 为什么用 overlay/files 而不是锚点：continue-retry.js 整文件搬上游 1.7.26。
+    // 该文件新增 requireResponseOutput + 一条 llm/stream 挂载（38 行），
+    // 而 installContinueRetry 本来就被 index.js 以命名空间方式调用
+    // （continueRetry.installContinueRetry），文件整个换掉即可，调用方零改动。
+    // 放在 edits.mjs 里做 300 行文件的逐段锚定，代价远大于收益。
+    //
+    // 剩下五处是「一处签名 + 三处调用 + 四行标记 + 一个 export + 一段迁移校验」，
+    // 全部落在上游文件中间，必须走锚点。
+    {
+      // ① 官方桌面壳补丁在 NEXT 家族整体不适用。
+      //    上游 1.7.25 只有两参，NEXT 壳上这四条 desktop-shell 补丁会被逐条尝试，
+      //    然后在面板上报「没对上 / 缺目标文件」，是灰色异常的来源。
+      file: "lib/core/verify.mjs",
+      required: true,
+      find:
+        "export function patchAppliesHere(patch, surface = detectSurface()) {\n" +
+        "  const want = patch?.surfaces;\n",
+      replace:
+        "export function patchAppliesHere(patch, surface = detectSurface(), family) {\n" +
+        "  // [dsh-purge-plus] 上游 1.7.26：官方桌面壳补丁在 NEXT 家族整体不适用。\n" +
+        "  if (family === \"next\" && patch?.officialShellOnly) return false;\n" +
+        "  const want = patch?.surfaces;\n",
+    },
+    {
+      // ② hostFamilyOf 必须能被 core.js 用，才能把家族传进 ①。
+      file: "lib/community.js",
+      required: true,
+      find: "function hostFamilyOf(aiBase) {\n",
+      replace: "export function hostFamilyOf(aiBase) { // [dsh-purge-plus] 上游 1.7.26 起对外导出\n",
+    },
+    {
+      // ③ core.js 顶部 import 补上 hostFamilyOf。
+      file: "lib/core.js",
+      required: true,
+      find: 'import { Maintenance } from "./community.js";\n',
+      replace: 'import { Maintenance, hostFamilyOf } from "./community.js"; // [dsh-purge-plus] 上游 1.7.26\n',
+    },
+    {
+      // ④⑤⑥ core.js 三处调用点补 family 实参。applyPatches 那处同时要放 const family。
+      file: "lib/core.js",
+      required: true,
+      find:
+        "export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
+        "  // 每次整份写入前先做一次 profile 级快照。",
+      replace:
+        "export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
+        "  const family = hostFamilyOf(aiBase); // [dsh-purge-plus] 上游 1.7.26\n" +
+        "  // 每次整份写入前先做一次 profile 级快照。",
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find: "    if (!patchAppliesHere(p, options.surface)) {\n",
+      replace: "    if (!patchAppliesHere(p, options.surface, family)) { // [dsh-purge-plus] 上游 1.7.26\n",
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        "export async function patchDrift(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
+        "  const {status, files: evidence, targets: files} = await patchStatusDetail(aiBase, patches, options);",
+      replace:
+        "export async function patchDrift(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
+        "  const family = hostFamilyOf(aiBase); // [dsh-purge-plus] 上游 1.7.26\n" +
+        "  const {status, files: evidence, targets: files} = await patchStatusDetail(aiBase, patches, options);",
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find: "    if (!patchAppliesHere(p, options.surface)) continue;\n",
+      replace: "    if (!patchAppliesHere(p, options.surface, family)) continue; // [dsh-purge-plus] 上游 1.7.26\n",
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        "async function readPatchReport(aiBase, patches, options) {\n" +
+        "  const home = options.dshHome ?? findDshHome();",
+      replace:
+        "async function readPatchReport(aiBase, patches, options) {\n" +
+        "  const family = hostFamilyOf(aiBase); // [dsh-purge-plus] 上游 1.7.26\n" +
+        "  const home = options.dshHome ?? findDshHome();",
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find: "    if (!patchAppliesHere(p, options.surface ?? detectSurface())) {\n",
+      replace: "    if (!patchAppliesHere(p, options.surface ?? detectSurface(), family)) { // [dsh-purge-plus] 上游 1.7.26\n",
+    },
+    // ⑦ 四条 desktop-shell 补丁加 officialShellOnly 标记（与 ① 配对才有意义）。
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      find:
+        "  {\n" +
+        "    id: 45, name: \"OFFICIAL_DESKTOP_UPDATE_HANDOFF\", layer: \"代码\", layer_en: \"Code\",",
+      replace:
+        "  {\n" +
+        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26：官方桌面壳补丁在 NEXT 家族不适用\n" +
+        "    id: 45, name: \"OFFICIAL_DESKTOP_UPDATE_HANDOFF\", layer: \"代码\", layer_en: \"Code\",",
+    },
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      find:
+        "  {\n" +
+        "    id: 46, name: \"OFFICIAL_DESKTOP_UPDATE_ASCII\", layer: \"代码\", layer_en: \"Code\",",
+      replace:
+        "  {\n" +
+        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26\n" +
+        "    id: 46, name: \"OFFICIAL_DESKTOP_UPDATE_ASCII\", layer: \"代码\", layer_en: \"Code\",",
+    },
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      find:
+        "  {\n" +
+        "    id: 83,\n" +
+        "    name: \"DESKTOP_HOST_CLOSE_NO_FATAL\",",
+      replace:
+        "  {\n" +
+        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26\n" +
+        "    id: 83,\n" +
+        "    name: \"DESKTOP_HOST_CLOSE_NO_FATAL\",",
+    },
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      find:
+        "  {\n" +
+        "    id: 84,\n" +
+        "    name: \"DESKTOP_HOST_CLOSE_CODE0_NO_FAIL\",",
+      replace:
+        "  {\n" +
+        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26\n" +
+        "    id: 84,\n" +
+        "    name: \"DESKTOP_HOST_CLOSE_CODE0_NO_FAIL\",",
+    },
+    {
+      // ⑧ pnpm 虚拟 store 里的依赖别名：迁移前必须证明别名指向「同一个 scoped 包的正规条目」，
+      //    否则退役权限回滚会把文件写到别的包上。纯安全加固，无关版本号。
+      file: "lib/retired-permissions.mjs",
+      required: true,
+      // 幂等：find 把 readRegular 的收尾 `return value; }` 一起纳入，replace 原样吐回。
+      // 二次应用时 `}` 与 `function migrationTarget` 之间已插了 pnpmMigrationTarget → 命中 0 次。
+      find:
+        "  return value;\n" +
+        "}\n" +
+        "function migrationTarget(file, roots) {\n",
+      replace:
+        "  return value;\n" +
+        "}\n" +
+        "// [dsh-purge-plus] 上游 1.7.26：pnpm 依赖别名只在「自己 CLI 的虚拟 store 条目」\n" +
+        "// 与「同名 scoped 包的正规条目」之间认账，其余一律交给原有根约束兜底。\n" +
+        "function pnpmMigrationTarget(file, scope) {\n" +
+        "  if (!within(scope, file)) return;\n" +
+        "  const [name, ...relative] = path.relative(scope, file).split(path.sep);\n" +
+        "  if (!/^dsh-[a-z0-9-]+$/.test(name) || !relative.length) return;\n" +
+        "  const alias = path.join(scope, name);\n" +
+        "  if (!fs.lstatSync(alias).isSymbolicLink()) return;\n" +
+        "  const ownerScope = fs.realpathSync(scope);\n" +
+        "  const cliSlot = path.resolve(ownerScope, \"../..\");\n" +
+        "  const store = path.dirname(cliSlot);\n" +
+        "  if (path.basename(store) !== \".pnpm\" ||\n" +
+        "      !path.basename(cliSlot).startsWith(\"@deepseek-ai+dsh@\") ||\n" +
+        "      ownerScope !== path.join(cliSlot, \"node_modules\", \"@deepseek-ai\")) return;\n" +
+        "  const cli = path.join(ownerScope, \"dsh\");\n" +
+        "  if (fs.realpathSync(cli) !== cli || JSON.parse(readRegular(path.join(cli, \"package.json\"))).name !== \"@deepseek-ai/dsh\") return;\n" +
+        "  const target = fs.realpathSync(alias);\n" +
+        "  const slot = path.resolve(target, \"../../..\");\n" +
+        "  if (path.dirname(slot) !== store || !path.basename(slot).startsWith(\"@deepseek-ai+\" + name + \"@\") ||\n" +
+        "      target !== path.join(slot, \"node_modules\", \"@deepseek-ai\", name)) return;\n" +
+        "  if (JSON.parse(readRegular(path.join(target, \"package.json\"))).name !== \"@deepseek-ai/\" + name) return;\n" +
+        "  return assertWithinRoots(path.join(target, ...relative), [target]);\n" +
+        "}\n" +
+        "function migrationTarget(file, roots) {\n",
+    },
+    {
+      file: "lib/retired-permissions.mjs",
+      required: true,
+      find: "  return assertWithinRoots(file,roots);\n}",
+      replace:
+        "  // [dsh-purge-plus] 上游 1.7.26：先认 pnpm 别名，再回落到原有根约束。\n" +
+        "  // 注意 scope 是本函数第一行解构出来的局部量，不是包级变量。\n" +
+        "  const [scopeRoot] = roots;\n" +
+        "  return pnpmMigrationTarget(file, scopeRoot) || assertWithinRoots(file, roots);\n}",
+    },
+    // ⑨ 客户端三处：兼容级别条显示 CLI 版本、两处 notApplicable 判据。
+    //    为什么这三条对我们有用而不仅仅是版本号：
+    //      - cli_version 让「宿主版本 ≠ CLI 版本」可见，那是判断 #209 这类宿主补丁
+    //        有没有打对位置的关键信号；
+    //      - NOT_APPLICABLE 的 cli_repair 在 NEXT 壳上本来就不是故障，缺这个判据会把
+    //        它当成真错误报出来。
+    {
+      file: "client.js",
+      required: true,
+      find: "  if (!report || report.ok !== false) return [];\n",
+      replace:
+        "  if (!report || report.ok !== false || report.notApplicable === true)\n" +
+        "    return []; // [dsh-purge-plus] 上游 1.7.26：明确不适用不是故障\n",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  if (result.cli_repair?.ok === false)\n",
+      replace:
+        "  if (result.cli_repair?.ok === false && result.cli_repair.notApplicable !== true) // [dsh-purge-plus] 上游 1.7.26\n",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: '      h("b", null, compat.host_version || "\\u2026")\n',
+      replace:
+        '      h("b", null, compat.host_version || "\\u2026"),\n' +
+        '      // [dsh-purge-plus] 上游 1.7.26：CLI 与宿主组件不同版时显式标出。\n' +
+        '      compat.cli_version && compat.cli_version !== "unknown" && compat.cli_version !== compat.host_version\n' +
+        '        ? h("small", null, " \\xB7 CLI ", compat.cli_version)\n' +
+        '        : null\n',
+    },
+    {
+      // ⑩ compatibility() 报 cli_version。上游 1.7.26 用 resolveProfile 的 profile 目录
+      //    去读 <aiBase>/dsh/package.json；本仓库拿到的 aiBase 就是同一个基座根，
+      //    所以直接按 aiBase 读，不引入 instance.js 的 resolveProfile 依赖。
+      //    组件式安装（没有 CLI manifest）这里保持 "unknown"，不抛错。
+      file: "lib/community.js",
+      required: true,
+      // 幂等：find 把前一个闭合括号一起纳入，replace 再原样吐回去。
+      // 二次应用时 `}` 与 `const version` 之间已经插了 cliVersion 块 → 命中 0 次，
+      // 而不是再插一遍（那会在产物里生成两个 let cliVersion，直接 SyntaxError）。
+      find:
+        "  }\n" +
+        "  const version = sealed?.version || readVersion(reader, aiBase, \"dsh-agent-loop\");\n" +
+        "  const promptVersion = sealed?.promptVersion || readVersion(reader, aiBase, \"dsh-system-prompt\");\n",
+      replace:
+        "  }\n" +
+        "  // [dsh-purge-plus] 上游 1.7.26：CLI 版本与宿主组件版本分开报。\n" +
+        "  let cliVersion = \"\";\n" +
+        "  if (aiBase) {\n" +
+        "    try {\n" +
+        "      const cli = JSON.parse(reader.readFileSync(path.join(aiBase, \"dsh\", \"package.json\"), \"utf8\"));\n" +
+        "      if (cli.name === \"@deepseek-ai/dsh\" && typeof cli.version === \"string\") cliVersion = cli.version;\n" +
+        "    } catch { /* 组件式安装可能没有 CLI manifest。 */ }\n" +
+        "  }\n" +
+        "  const version = sealed?.version || readVersion(reader, aiBase, \"dsh-agent-loop\");\n" +
+        "  const promptVersion = sealed?.promptVersion || readVersion(reader, aiBase, \"dsh-system-prompt\");\n",
+    },
+    {
+      file: "lib/community.js",
+      required: true,
+      // 幂等：同上，find 纳入 `return {` 一行，二次应用不再命中。
+      find:
+        "  return {\n" +
+        '    host_version: version || "unknown",\n',
+      replace:
+        "  return {\n" +
+        '    cli_version: cliVersion || "unknown", // [dsh-purge-plus] 上游 1.7.26\n' +
+        '    host_version: version || "unknown",\n',
+    },
+    // ══ R23 审计修复（A/C 两组：写侧静默失败 + 只读侧静默漂移）═════════
+    //
+    // 这五条的共同形态是「没做到，但返回体说做到了」：
+    //   1) cleanup 分发层不看 action，add/update 被当成 list 吞掉，还回 cleared:true
+    //      —— 这一条改在 overlay/snippets/store-cleanup-ops.js（分发块本身来自那个 snippet），
+    //      不在下面这张锚点表里。
+    //   2) 自建得分点缺省字段写 0 / NULL，一次「只改名」就能把分值清零
+    //   3) 当前靶标指针存在但目标库不在时，静默换成列表第一个靶标
+    //   4) 模板索引 walk 不跳过点目录，把 .github/workflows 的 CI 文件当模板
+    //   5) 软链形态的技能在红队分支被跳过（官方分支早已修，修复没横向扩散）
+    {
+      // ② 自建得分点：缺省字段保持原值，不再兜底成 0 / NULL / 启用。
+      //    先把要保留的列读出来（过去只 SELECT 了 id/code/name/points/cap/... 没有 category/description/enabled/sort_order）。
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "      const row = db.prepare('SELECT id, code, name, points, cap, rule, tier, dedup_scope, builtin, legacy FROM score_point WHERE id = ?').get(pid)\n",
+      replace:
+        "      /* [dsh-purge-plus] 把「未提供时要保留」的列一并读出来：category / description / enabled / sort_order。 */\n" +
+        "      const row = db.prepare('SELECT id, code, name, category, points, description, enabled, sort_order, cap, rule, tier, dedup_scope, builtin, legacy FROM score_point WHERE id = ?').get(pid)\n",
+    },
+    {
+      // ③ 当前靶标：指针存在就只认指针。目标库不在时返回 undefined 让上层报错，
+      //    不再静默换成列表第一个 —— 那会让 A 单位的报告被塞进 B 单位的数据。
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "  activeEngagementId() {\n" +
+        "    try {\n" +
+        "      const raw = readFileSync(this.currentPath(), 'utf8').trim()\n" +
+        "      if (raw && existsSync(this.dbPathOf(raw))) return raw\n" +
+        "    } catch { /* 无指针时回退 */ }\n" +
+        "    const list = this.listEngagements({ includeStats: false })\n" +
+        "    return list.length ? list[0].id : undefined\n" +
+        "  }\n",
+      replace:
+        "  activeEngagementId() {\n" +
+        "    let raw = ''\n" +
+        "    try {\n" +
+        "      raw = readFileSync(this.currentPath(), 'utf8').trim()\n" +
+        "    } catch { /* 没有指针文件：允许回退到最近创建的靶标 */ }\n" +
+        "    if (raw) {\n" +
+        "      /* [dsh-purge-plus] 指针存在就只认指针：目标库不在（被清理/同步冲突/删除后还原一半）\n" +
+        "         时返回 undefined 让上层报错，而不是悄悄换成列表第一个靶标。\n" +
+        "         过去这里会静默漂移：用户以为在看 A，界面显示的是 B 的资产。 */\n" +
+        "      return existsSync(this.dbPathOf(raw)) ? raw : undefined\n" +
+        "    }\n" +
+        "    const list = this.listEngagements({ includeStats: false })\n" +
+        "    return list.length ? list[0].id : undefined\n" +
+        "  }\n",
+    },
+    {
+      // ④ 模板索引：walk 跳过点目录。.github/workflows/*.yml 里的 CI 文件不该被当 nuclei 模板，
+      //    否则模型会拿到一条必败的 `nuclei -t .github/workflows/x.yml`。
+      //    同库 #countTemplates 早已跳过点目录，两套实现并存是移植留下的债。
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "        const next = rel === '' ? e.name : rel + '/' + e.name\n" +
+        "        if (e.isDirectory()) { walk(base, next); continue }\n" +
+        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n",
+      replace:
+        "        const next = rel === '' ? e.name : rel + '/' + e.name\n" +
+        "        /* [dsh-purge-plus] 跳过点目录：.github/workflows 里的 CI yaml 自带 id: 行，\n" +
+        "           会被当成 nuclei 模板进索引，模型据此生成必败的 nuclei -t 命令。\n" +
+        "           #countTemplates 一直是跳过点目录的，这里对齐。 */\n" +
+        "        if (e.isDirectory()) { if (e.name.startsWith('.')) continue; walk(base, next); continue }\n" +
+        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n",
+    },
+    {
+      // ⑤ 红队技能目录：按目标真实类型判，软链目录也认。
+      //    官方分支（skill-availability.js 另一支）早已这么写，这一支漏了。
+      file: "lib/redteam/skill-availability.js",
+      required: true,
+      find:
+        "    let names\n" +
+        "    try { names = readdirSync(dir) } catch { continue }\n" +
+        "    for (const file of names) {\n" +
+        "      if (!file.endsWith('.md')) continue\n" +
+        "      const name = file.slice(0, -3)\n",
+      replace:
+        "    let entries\n" +
+        "    try { entries = readdirSync(dir, { withFileTypes: true }) } catch { continue }\n" +
+        "    for (const entry of entries) {\n" +
+        "      /* [dsh-purge-plus] 软链的 Dirent 两个判定都是 false。过去用 readdirSync 的字符串数组\n" +
+        "         + endsWith('.md')，软链目录（名字不带 .md）被整条跳过。官方技能分支早已按目标\n" +
+        "         真实类型判，这一支漏了 —— 属于修复没有横向扩散。 */\n" +
+        "      let isDir = entry.isDirectory()\n" +
+        "      let isFile = entry.isFile()\n" +
+        "      if (!isDir && !isFile && entry.isSymbolicLink()) {\n" +
+        "        try {\n" +
+        "          const st = statSync(join(dir, entry.name))\n" +
+        "          isDir = st.isDirectory()\n" +
+        "          isFile = st.isFile()\n" +
+        "        } catch { continue } /* 死链 */\n" +
+        "      }\n" +
+        "      if (!isDir && !isFile) continue\n" +
+        "      const file = isDir ? join(entry.name, 'SKILL.md') : entry.name\n" +
+        "      if (!file.endsWith('.md')) continue\n" +
+        "      const name = isDir ? entry.name : entry.name.slice(0, -3)\n",
+    },
     // ══ A. 自有补丁表接进汇总入口 ══════════════════════════════════
     {
       file: "lib/patches/index.mjs",
@@ -215,14 +576,19 @@ export function buildEdits(repo = resolveRepo()) {
     },
     {
       file: "lib/update.js",
-      required: false,
+      /* R24：这条是**用户可见文案**。上游下个版本一改这句报错，required:false 只会
+         在构建日志里留一行 ⚠，而用户点「更新」看到的仍是「请先安装社区版」——
+         等于把人引到装错的包上，而验收全绿。锚点在 vendor 里是钉死的，所以升硬。 */
+      required: true,
       find: 'throw new Error("未找到已安装的 dsh-purge-community；请先用 dsh plugin add 安装社区版，再使用在线更新");',
       replace:
         'throw new Error("未找到已安装的 dsh-purge-plus；请先用 dsh plugin add 安装本插件，再使用在线更新"); // [dsh-purge-plus]',
     },
     {
       file: "lib/update-http.js",
-      required: false,
+      /* R24：这条是更新请求的**协议身份**（服务端按 UA 区分调用方）。
+         required:false 时失配只会留一行 ⚠，而更新器会以社区版身份发请求。 */
+      required: true,
       find: "'user-agent':'dsh-purge-community-update'",
       replace: "'user-agent':'dsh-purge-plus-update'",
     },
@@ -292,7 +658,9 @@ export function buildEdits(repo = resolveRepo()) {
     },
     {
       file: "lib/update.js",
-      required: false,
+      /* R24：面板「检查更新」列表里的包名，用户直接看到。失配会显示
+         「Purge Community x.y.z」，让人以为装的是别人的包。 */
+      required: true,
       count: 2,
       find: "label: `Purge Community ${version}`,",
       replace: "label: `dsh-purge-plus ${version}`,"
@@ -4803,8 +5171,27 @@ export function buildEdits(repo = resolveRepo()) {
         "      if (point.points !== undefined && point.points !== null && !Number.isFinite(Number(point.points))) {\n" +
         "        throw new TypeError('score point points 必须是数字，收到 ' + JSON.stringify(point.points))\n" +
         "      }\n" +
-        "      const points = Number.isFinite(Number(point.points)) ? Number(point.points) : 0\n" +
+        "      /* [dsh-purge-plus] R23：只改真的给了的字段。过去 points 缺省兜底成 0、\n" +
+        "         category/description 写成 NULL、enabled 强制成 1 —— 一次「只改名字」或\n" +
+        "         「只切换启用」的调用就能把分值清零、把停用改回启用，而返回体还说「已保存」。\n" +
+        "         分值是报告总分的直接输入，所以这里必须保持原值而不是取默认值。 */\n" +
+        "      const keepNum = (v, fallback) => (v === undefined || v === null ? fallback : Number(v))\n" +
+        "      const points = keepNum(point.points, Number(row.points) || 0)\n" +
+        "      const nextCategory = point.category === undefined ? row.category : point.category\n" +
+        "      const nextDescription = point.description === undefined ? row.description : point.description\n" +
+        "      const nextEnabled = point.enabled === undefined ? (Number(row.enabled) || 0) : (point.enabled === false ? 0 : 1)\n" +
         "      db.prepare(`UPDATE score_point SET name = ?, category = ?, points = ?, description = ?, enabled = ?,\n",
+    },
+    // R23：更新自建得分点时，实参改用「保留原值」的 next*（配合上面那条锚点）。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "        .run(name, point.category ?? null, points, point.description ?? null, enabled,\n" +
+        "          point.sort_order ?? null, nowIso(), pid)\n",
+      replace:
+        "        .run(name, nextCategory, points, nextDescription, nextEnabled,\n" +
+        "          point.sort_order ?? null, nowIso(), pid)\n",
     },
     // R19-15：同上（新增自建得分点）
     {
