@@ -873,8 +873,8 @@
   {
     "id": "M93-intent-calls-ratchet-off",
     "file": "scripts/check-assertion-intent.mjs",
-    "find": "  if (nowTotal < wasTotal) {",
-    "replace": "  if (false) {",
+    "find": "  } else if (nowTotal < wasTotal) {",
+    "replace": "  } else if (false) {",
     "test": "test-assertion-intent.mjs",
     "groups": [
       61
