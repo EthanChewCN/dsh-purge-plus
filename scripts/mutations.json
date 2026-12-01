@@ -924,5 +924,131 @@
       49
     ],
     "why": "内联清单重新变得不可见：R25 那个故障（清单被抄回 build.mjs）完整复活而门禁打印「只有一份定义」"
+  },
+  {
+    "id": "M98-edit-effect-count-partial",
+    "file": "scripts/check-edit-effect.mjs",
+    "find": "  if (!e.regex && want > 1) {",
+    "replace": "  if (false) {",
+    "test": "test-edit-effect.mjs",
+    "groups": [62],
+    "why": "多处编辑退回单处效果判据：count=2 的 NEW+OLD 半成品会被放行"
+  },
+  {
+    "id": "M99-edit-effect-noop",
+    "file": "scripts/check-edit-effect.mjs",
+    "find": "  if (!e.regex && find === replace) {",
+    "replace": "  if (false) {",
+    "test": "test-edit-effect.mjs",
+    "groups": [62],
+    "why": "find===replace 的空操作重新落入 noCriterion 并判绿"
+  },
+  {
+    "id": "M100-test-enum-baseline",
+    "file": "scripts/check-assertion-baseline.mjs",
+    "find": "const onDisk = listTestScripts(path.join(ROOT, \"scripts\"))",
+    "replace": "const onDisk = fs.readdirSync(path.join(ROOT, \"scripts\")).filter((n) => /^test-[a-z0-9-]+\\.mjs$/.test(n))",
+    "test": "test-assertion-baseline.mjs",
+    "groups": [60],
+    "why": "[60] 恢复严格小写枚举，test-Weak.mjs 被构建和执行却不进断言基线"
+  },
+  {
+    "id": "M101-test-enum-intent",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "const files = listTestScripts(DIR);",
+    "replace": "const files = fs.readdirSync(DIR).filter((n) => /^test-[a-z0-9-]+\\.mjs$/.test(n)).sort();",
+    "test": "test-assertion-intent.mjs",
+    "groups": [61],
+    "why": "[61] 绕过共享枚举，混合大小写脚本重新逃出基线完整性"
+  },
+  {
+    "id": "M102-latest-not-promoted",
+    "file": "lib/update.js",
+    "find": "    sorted.unshift(latest);",
+    "replace": "    void latest;",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "GitHub Latest 不再排到默认位置，列表里数字更大的旧 Release 重新冒充最新版"
+  },
+  {
+    "id": "M103-auto-ref-stale-bypass",
+    "file": "lib/update.js",
+    "find": "  if ((reason === 'auto' || !ref) && listed.stale) throw new Error(",
+    "replace": "  if (!ref && listed.stale) throw new Error(",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "自动更新把 Latest 当显式 ref 后绕过二次读取 stale 闸门"
+  },
+  {
+    "id": "M104-stale-generation-overwrite",
+    "file": "lib/update.js",
+    "find": "    if (generation !== forkGeneration) return false;",
+    "replace": "    if (false) return false;",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "旧请求后完成时重新覆盖较新 Latest 缓存"
+  },
+  {
+    "id": "M105-stale-window-slides",
+    "file": "lib/update.js",
+    "find": "  if (previousCache.confirmedAt && Date.now() - previousCache.confirmedAt < FORK_STALE_TTL && previousCache.rows.length) {",
+    "replace": "  if (previousCache.at && Date.now() - previousCache.at < FORK_STALE_TTL && previousCache.rows.length) {",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "stale 资格重新按最近失败检查时间计算，连续失败让 10 分钟窗口永久滑动"
+  },
+  {
+    "id": "M106-edit-effect-preexisting",
+    "file": "scripts/check-edit-effect.mjs",
+    "find": "        if (replay.ok && replay.text === texts[0]) { effect += 1; continue; }",
+    "replace": "        if (replay.ok) { effect += 1; continue; }",
+    "test": "test-edit-effect.mjs",
+    "groups": [62],
+    "why": "多处编辑只重放却不再比对产物字节，半成品与共享 replace 缺失会洗绿"
+  },
+  {
+    "id": "M107-skip-arbitrary-shrink",
+    "file": "scripts/check-assertion-baseline.mjs",
+    "find": "r.total === skipExpected",
+    "replace": "r.total > 0",
+    "test": "test-assertion-baseline.mjs",
+    "groups": [60],
+    "why": "环境跳过重新接受任意非零缩减，而不是登记的精确 package 条数"
+  },
+  {
+    "id": "M109-intent-floor-disabled",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "Number.isFinite(floor) && nowTotal < floor",
+    "replace": "false && nowTotal < floor",
+    "test": "test-assertion-intent.mjs",
+    "groups": [61],
+    "why": "独立 callFloors 失效后，calls 单项可与源码同步下调"
+  },
+  {
+    "id": "M108-check-memory-regresses",
+    "file": "lib/update.js",
+    "find": "  if (generation !== checkGeneration) return { ...result, superseded: true };",
+    "replace": "  if (false) return { ...result, superseded: true };",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "旧检查重新覆盖 lastUpdate，且不带 superseded 让自动调度消费"
+  },
+  {
+    "id": "M110-net-old-response-writes",
+    "file": "lib/update-net.js",
+    "find": "  if (token && (token.epoch !== _cacheEpoch || token.generation !== _requestGeneration.get(key))) return value;",
+    "replace": "  if (false) return value;",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "底层 Atom/tags/head 旧响应重新越过 clear 与新请求写入缓存"
+  },
+  {
+    "id": "M111-auto-consumes-superseded",
+    "file": "lib/update.js",
+    "find": "    if (check.superseded) return { ...check, auto: true, skipped: \"superseded\" };",
+    "replace": "    if (false) return { ...check, auto: true, skipped: \"superseded\" };",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "op:auto 重新消费过期检查并触发安装、覆盖结果记忆"
   }
 ]

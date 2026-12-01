@@ -33,6 +33,7 @@ export const SHIPPED_HELPERS = [
   "check-assertion-baseline.mjs",
   "check-edit-effect.mjs",
   "check-single-source.mjs",
+  "verify-groups.mjs",
   "content-digest.mjs",
   "mutate-check.mjs",
   "mutations.json",
@@ -48,6 +49,7 @@ export const SHIPPED_DATA = [
   "assertion-baseline.json",
   "assertion-intent-baseline.json",
   "group-assertions-baseline.json",
+  "edit-replay-baseline.json",
   "build-cve-db.mjs",
 ];
 

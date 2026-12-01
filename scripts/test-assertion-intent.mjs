@@ -207,6 +207,37 @@ console.log("[12] 一个断言调用点都没有的脚本 → 必须红（打印
     : bad(`空壳脚本通过了：${r.out.trim()}`);
 }
 
+console.log("[13] test-Weak.mjs 与 [60] 共用枚举，缺基线条目必须红（R28）");
+{
+  const dir = dirWith("mixed-case", { "test-alpha.mjs": CLEAN });
+  fs.writeFileSync(BASE, JSON.stringify({ files: {} }), "utf8");
+  run(dir, ["--update"]);
+  fs.writeFileSync(path.join(dir, "test-Weak.mjs"), CLEAN, "utf8");
+  const r1 = run(dir);
+  r1.code !== 0 && /test-Weak\.mjs/.test(r1.out) && /基线里没有这些脚本/.test(r1.out)
+    ? ok("混合大小写文件在 [61] 也要求显式登记")
+    : bad(`test-Weak.mjs 的完整性没被 [61] 守住：${r1.out.trim()}`);
+  run(dir, ["--update"]);
+  const r2 = run(dir);
+  r2.code === 0 ? ok("两个文件登记后均通过") : bad(`登记后仍判红：${r2.out.trim()}`);
+}
+
+console.log("[14] 基线 calls 单项随源码下调时，独立 callFloors 仍判红");
+{
+  const dir = dirWith("lowered-baseline", { "test-lowered.mjs": CLEAN });
+  fs.writeFileSync(BASE, JSON.stringify({ files: {} }), "utf8");
+  run(dir, ["--update"]);
+  const doc = JSON.parse(fs.readFileSync(BASE, "utf8"));
+  doc.files["test-lowered.mjs"].calls -= 1;
+  fs.writeFileSync(BASE, JSON.stringify(doc, null, 2) + "\n", "utf8");
+  fs.writeFileSync(path.join(dir, "test-lowered.mjs"),
+    CLEAN.replace('ok(out.total === 2, "总数是 2");', ""), "utf8");
+  const r = run(dir);
+  r.code !== 0 && /独立地板/.test(r.out) && /test-lowered\.mjs/.test(r.out)
+    ? ok("源码少一条断言且基线同步减一时仍被独立地板抓住")
+    : bad(`基线单项下调洗白了删断言：${r.out.trim()}`);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(`${pass} 通过 / ${fail} 失败`);

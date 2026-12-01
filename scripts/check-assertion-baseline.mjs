@@ -26,6 +26,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { isTestScript, listTestScripts } from "./verify-groups.mjs";
 
 const argv = process.argv.slice(2);
 const argOf = (k, d) => {
@@ -47,7 +48,6 @@ if (!fs.existsSync(BASELINE)) {
   process.exit(1);
 }
 const doc = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
-const KEY_RE = /^test-[a-z0-9-]+\.mjs$/;
 
 /* 自指脚本：它自己就在验基线，不能进基线。
    test-assertion-baseline.mjs 会拿真基线做「自洽」断言（基线 N · 实测 M · skip 差额），
@@ -55,7 +55,7 @@ const KEY_RE = /^test-[a-z0-9-]+\.mjs$/;
    所以它必须排除，且**只能**排除它：下面那条完整性判据会挡住「顺手多排几个」。 */
 const SELF_TESTS = new Set(["test-assertion-baseline.mjs"]);
 
-const entries = Object.entries(doc.scripts || {}).filter(([k]) => KEY_RE.test(k));
+const entries = Object.entries(doc.scripts || {}).filter(([k]) => isTestScript(k));
 if (entries.length === 0) {
   console.error("✗ 基线里没有任何 test-*.mjs 条目（门禁会退化成「全部放行」）");
   process.exit(1);
@@ -64,8 +64,7 @@ if (entries.length === 0) {
 /* 完整性（R26）：磁盘上每一个 test-*.mjs 都必须在基线里。
    以前只遍历基线自己的键 —— 新建一个 test-*.mjs 就自动逃出这条门禁，
    而 [60] 只查「条目数 ≥ 40」这个地板，多一个少一个它看不出来。 */
-const onDisk = fs.readdirSync(path.join(ROOT, "scripts"))
-  .filter((n) => KEY_RE.test(n))
+const onDisk = listTestScripts(path.join(ROOT, "scripts"))
   .filter((n) => !SELF_TESTS.has(n));
 const absentFromBaseline = onDisk.filter((n) => !entries.some(([k]) => k === n));
 
@@ -109,8 +108,8 @@ const shrunk = [];
    在装好的包里 vendor/ 不随包分发，它只能跑金丝雀（2 条）——
    这不是删断言，是环境差异。把它当红的后果很严重：
    包内自证永远失败，而 [45] 门的「装完能自证」就此变成空话。
-   判定：脚本在基线里标了 skip:true，且 exit 0、失败 0、条数 > 0。
-   真删断言仍会被抓 —— 删到 0 条、或变成失败，都红。 */
+   判定：skipped[name].package 登记该环境**应当**跑出的精确条数，且 exit 0、失败 0。
+   少 1 条或多 1 条都与登记不符；不能再用「任意非零缩减」掩盖删断言。 */
 const skippedHere = [];
 
 for (const r of results) {
@@ -123,10 +122,12 @@ for (const r of results) {
   /* 基线里没有它（新脚本）：不是「少了断言」，是「还没登记」。
      登记由 --update 做，正常跑的时候由 registryProblems 报红。 */
   if (r.base === undefined) continue;
-  if (r.total < r.base && doc.skipped && doc.skipped[r.name] === true) {
-    skippedHere.push(`${r.name}：${r.total} 条（基线 ${r.base}，本副本跳过环境相关的用例）`);
+  const skipExpected = Number(doc.skipped?.[r.name]?.package);
+  if (r.total < r.base && Number.isInteger(skipExpected) && skipExpected > 0 && r.total === skipExpected) {
+    skippedHere.push(`${r.name}：${r.total} 条（基线 ${r.base}，本环境登记值 ${skipExpected}）`);
   } else if (r.total < r.base) {
-    shrunk.push(`${r.name}：断言 ${r.total} 条 < 基线 ${r.base} 条（少 ${r.base - r.total} 条）`);
+    const detail = doc.skipped?.[r.name] !== undefined ? `，本环境登记值 ${doc.skipped[r.name]?.package ?? "无效"}` : "";
+    shrunk.push(`${r.name}：断言 ${r.total} 条 < 基线 ${r.base} 条（少 ${r.base - r.total} 条${detail}）`);
   } else if (r.total > r.base) {
     raised.push(`${r.name}：${r.total} > 基线 ${r.base}（加断言是好事，但要更新基线）`);
   }
@@ -147,6 +148,13 @@ if (SELF_TESTS.size !== 1) {
 const stale = entries.filter(([k]) => !onDisk.includes(k)).map(([k]) => k);
 if (stale.length > 0) {
   registryProblems.push(`基线里有 ${stale.length} 个脚本已不存在（基线过期）：${stale.join("、")}`);
+}
+
+for (const [name, spec] of Object.entries(doc.skipped || {})) {
+  const expected = Number(spec?.package);
+  if (!Number.isInteger(expected) || expected <= 0 || expected >= Number(doc.scripts?.[name] || 0)) {
+    registryProblems.push(`${name}：skipped.package 必须是 0 < 条数 < 基线的整数，实际 ${spec?.package ?? JSON.stringify(spec)}`);
+  }
 }
 
 const current = Object.fromEntries(results.filter((r) => !r.missing && !r.noSummary).map((r) => [r.name, r.total]));

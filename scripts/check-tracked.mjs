@@ -30,6 +30,7 @@ import { execFileSync } from "node:child_process";
    与 build.mjs 的 helpers 是两份账；R25 就因为两边漂开而漏算了三个输入，
    而本脚本自己发现不了 —— 它就是那个枚举。 */
 import { BUILD_INPUTS } from "./build-inputs.mjs";
+import { isTestScript } from "./verify-groups.mjs";
 
 const argv = process.argv.slice(2);
 const argOf = (k, d) => {
@@ -128,7 +129,7 @@ const declaredButAbsent = [];
 if (fs.existsSync(scriptsDir)) {
   const present = new Set(fs.readdirSync(scriptsDir));
   for (const name of present) {
-    if (/^test-.*\.mjs$/.test(name)) inputs.add(rel(path.join(scriptsDir, name)));
+    if (isTestScript(name)) inputs.add(rel(path.join(scriptsDir, name)));
   }
   for (const name of BUILD_INPUTS) {
     /* 缺了不在这里报：`--repo=` 是回归用的合成仓库，它本来就没有本仓库的 scripts/。

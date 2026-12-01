@@ -3,7 +3,7 @@
   "_why": "门禁审计 D §2.5：[50] 的断言下限是手写常量（46/40、29/25、34/30、15/12，余量只有 6/4/4/3），删掉一半断言不会被发现。基线快照替代手写地板。",
   "_basis": "通过 + 失败的总数。某条断言从通过改成失败时总数不变，但那是测试红了，[33]/[46] 会先响。",
   "_update": "node scripts/check-assertion-baseline.mjs --update",
-  "updated_at": "2026-12-01T09:37:20.052Z",
+  "updated_at": "2026-12-01T12:11:10.568Z",
   "scripts": {
     "test-anchor-idempotent.mjs": 5,
     "test-anchor-mnemon.mjs": 46,
@@ -20,14 +20,14 @@
     "test-fullscreen.mjs": 17,
     "test-intel-cve-sync.mjs": 34,
     "test-intel-net.mjs": 14,
-    "test-mutation-coverage.mjs": 16,
+    "test-mutation-coverage.mjs": 18,
     "test-nav-groups.mjs": 19,
     "test-p20.mjs": 95,
     "test-panel-error-guard.mjs": 18,
     "test-patch-rollup.mjs": 34,
     "test-preset-repair.mjs": 30,
     "test-prompt-enhance.mjs": 40,
-    "test-proof-classes.mjs": 21,
+    "test-proof-classes.mjs": 25,
     "test-proxy-pool.mjs": 78,
     "test-r11-fixes.mjs": 46,
     "test-r13-fixes.mjs": 29,
@@ -52,12 +52,15 @@
     "test-tracked.mjs": 22,
     "test-vault-equivalence.mjs": 22,
     "test-version-notice.mjs": 16,
-    "test-assertion-intent.mjs": 17,
-    "test-edit-effect.mjs": 10,
-    "test-single-source.mjs": 12
+    "test-assertion-intent.mjs": 20,
+    "test-edit-effect.mjs": 22,
+    "test-single-source.mjs": 12,
+    "test-update-latest.mjs": 40
   },
-  "_skipped_about": "skip:true 表示这个脚本在「没有构建输入的副本」（装好的包）里只能跑环境无关的用例，条数会少于基线。真删断言仍会红（删到 0 条、或变成失败）。",
+  "_skipped_about": "skipped[name].package 表示该脚本在「没有构建输入的副本」（装好的包）里应当跑出的精确条数。任何与该登记值不同的缩减都按删断言判红。",
   "skipped": {
-    "test-anchor-idempotent.mjs": true
+    "test-anchor-idempotent.mjs": {
+      "package": 2
+    }
   }
 }

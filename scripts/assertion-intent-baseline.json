@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T09:36:28.623Z",
+  "generatedAt": "2026-12-01T12:10:45.089Z",
   "throwsOnly": [
     "test-intel-net.mjs"
   ],
@@ -26,14 +26,14 @@
       "registrars": 0
     },
     "test-assertion-baseline.mjs": {
-      "calls": 14,
+      "calls": 18,
       "srcText": 0,
       "weak": 0,
       "throws": 0,
       "registrars": 0
     },
     "test-assertion-intent.mjs": {
-      "calls": 17,
+      "calls": 20,
       "srcText": 0,
       "weak": 0,
       "throws": 0,
@@ -89,7 +89,7 @@
       "registrars": 19
     },
     "test-edit-effect.mjs": {
-      "calls": 10,
+      "calls": 22,
       "srcText": 0,
       "weak": 0,
       "throws": 0,
@@ -131,7 +131,7 @@
       "registrars": 14
     },
     "test-mutation-coverage.mjs": {
-      "calls": 16,
+      "calls": 18,
       "srcText": 0,
       "weak": 0,
       "throws": 0,
@@ -180,7 +180,7 @@
       "registrars": 0
     },
     "test-proof-classes.mjs": {
-      "calls": 21,
+      "calls": 25,
       "srcText": 3,
       "weak": 0,
       "throws": 0,
@@ -347,6 +347,13 @@
       "throws": 0,
       "registrars": 0
     },
+    "test-update-latest.mjs": {
+      "calls": 38,
+      "srcText": 0,
+      "weak": 0,
+      "throws": 6,
+      "registrars": 0
+    },
     "test-vault-equivalence.mjs": {
       "calls": 23,
       "srcText": 6,
@@ -361,5 +368,59 @@
       "throws": 0,
       "registrars": 0
     }
+  },
+  "callFloors": {
+    "test-anchor-idempotent.mjs": 6,
+    "test-anchor-mnemon.mjs": 47,
+    "test-artifacts-tab.mjs": 24,
+    "test-assertion-baseline.mjs": 18,
+    "test-assertion-intent.mjs": 20,
+    "test-attention-badge.mjs": 63,
+    "test-attention.mjs": 43,
+    "test-blank-preset.mjs": 33,
+    "test-board-clock.mjs": 28,
+    "test-cleanup.mjs": 34,
+    "test-composite-tools.mjs": 28,
+    "test-coverage.mjs": 50,
+    "test-edit-effect.mjs": 22,
+    "test-engagement-delete.mjs": 39,
+    "test-evidence-ledger.mjs": 31,
+    "test-fullscreen.mjs": 36,
+    "test-intel-cve-sync.mjs": 35,
+    "test-intel-net.mjs": 48,
+    "test-mutation-coverage.mjs": 18,
+    "test-nav-groups.mjs": 17,
+    "test-p20.mjs": 99,
+    "test-panel-error-guard.mjs": 18,
+    "test-patch-rollup.mjs": 14,
+    "test-preset-repair.mjs": 18,
+    "test-prompt-enhance.mjs": 40,
+    "test-proof-classes.mjs": 25,
+    "test-proxy-pool.mjs": 67,
+    "test-r11-fixes.mjs": 44,
+    "test-r13-fixes.mjs": 30,
+    "test-r14-fixes.mjs": 35,
+    "test-r15-tools.mjs": 14,
+    "test-r19-fixes.mjs": 58,
+    "test-r20-fixes.mjs": 58,
+    "test-r21-features.mjs": 56,
+    "test-r22-alias.mjs": 40,
+    "test-r23-audit.mjs": 39,
+    "test-r23-port.mjs": 47,
+    "test-redteam-origin.mjs": 4,
+    "test-report-v2-ui.mjs": 25,
+    "test-report-v2.mjs": 42,
+    "test-runtime-ensure.mjs": 27,
+    "test-sandbox-net.mjs": 64,
+    "test-session-binding.mjs": 46,
+    "test-silent-failures.mjs": 48,
+    "test-single-source.mjs": 12,
+    "test-slot-kev.mjs": 26,
+    "test-status-labels.mjs": 24,
+    "test-theme-toggle.mjs": 48,
+    "test-tracked.mjs": 25,
+    "test-update-latest.mjs": 44,
+    "test-vault-equivalence.mjs": 23,
+    "test-version-notice.mjs": 20
   }
 }

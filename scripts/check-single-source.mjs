@@ -21,6 +21,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { isTestScript } from "./verify-groups.mjs";
 import { pathToFileURL } from "node:url";
 
 const argv = process.argv.slice(2);
@@ -139,7 +140,7 @@ if (absent.length > 0) push(`清单登记了不存在的文件：${absent.join("
    （构建产物是打过补丁的上游包），它们当然不在我们的两份清单里。
    把上游文件也算进「未归类」，只会得到一条永远红、只能靠白名单压住的断言。 */
 const repoOwn = hasBuild && fs.existsSync(scriptsDir)
-  ? fs.readdirSync(scriptsDir).filter((n) => !/^test-.*\.mjs$/.test(n))
+  ? fs.readdirSync(scriptsDir).filter((n) => !isTestScript(n))
   : [];
 const inInputs = new Set(INPUTS);
 const inNonBuild = new Set(NONBUILD);

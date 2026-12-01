@@ -36,6 +36,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { parseVerifyGroups } from "./verify-groups.mjs";
 
 const argv = process.argv.slice(2);
 const argOf = (k, d) => {
@@ -53,19 +54,15 @@ const PKG = path.resolve(argOf("pkg",
 const asJson = argv.includes("--json");
 
 const src = fs.readFileSync(FILE, "utf8");
-/* 与 check-proof-classes.mjs 同一套解析规则：组头 = console.log("[N] 标题"); 行尾可带 // 声明。
-   组号允许后缀字母（2b/10b/55b）—— 否则子检查组对变异覆盖统计完全隐形。 */
-const heads = [...src.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\][^"]*"\)(.*)$/gm)];
+/* 组头与归属声明与 check-proof-classes 共用 verify-groups.mjs（R28 单源）。
+   这样模板串组头、\n 前缀与子检查组不会再只对其中一道门禁隐形。 */
+const heads = parseVerifyGroups(src);
 const mutations = JSON.parse(fs.readFileSync(MANIFEST, "utf8"));
 
 const groups = new Map();
 for (const h of heads) {
-  const tail = h[2] || "";
-  const m = tail.match(/\/\/\s*(结构|行为|回归\s+(.+))$/);
-  /* 注意 m[1] 对「回归」是**整段**（`回归 test-x.mjs`），不是那个字面量 ——
-     直接写 m[1] !== "回归" 会把所有行为组都过滤掉，门禁变成「0 组 0 认领」空转。 */
-  if (!m || m[1] === "结构" || m[1] === "行为") continue;  // 只有「回归」类要变异认领
-  groups.set(h[1], { id: h[1], tests: m[2].split(",").map((s) => s.trim()).filter(Boolean) });
+  if (h.kind !== "regression") continue;
+  groups.set(h.id, { id: h.id, tests: h.tests });
 }
 
 const ids = mutations.map((mu) => mu.id);

@@ -38,6 +38,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { listTestScripts } from "./verify-groups.mjs";
 
 const argv = process.argv.slice(2);
 const argOf = (k, d) => {
@@ -356,7 +357,7 @@ function sourceTextNames(src) {
 }
 
 // ── 主流程 ────────────────────────────────────────────────────────
-const files = fs.readdirSync(DIR).filter((n) => /^test-.*\.mjs$/.test(n)).sort();
+const files = listTestScripts(DIR);
 const findings = [];                 // 硬失败
 const perFile = {};                  // { calls, srcText, weak }
 const noCallSites = [];              // 一个断言调用点都没有的脚本（恒绿的空壳）
@@ -454,6 +455,9 @@ const baseline = fs.existsSync(BASELINE)
   ? JSON.parse(fs.readFileSync(BASELINE, "utf8"))
   : { files: {} };
 const baseFiles = baseline.files || {};
+const baseFloors = baseline.callFloors || null;
+const realBaseline = BASELINE === path.join(ROOT, "scripts", "assertion-intent-baseline.json")
+  && DIR === path.join(ROOT, "scripts");
 const sum = (k) => Object.values(baseFiles).reduce((a, b) => a + (Number(b[k]) || 0), 0);
 const curSum = (k) => Object.values(perFile).reduce((a, b) => a + (Number(b[k]) || 0), 0);
 
@@ -478,7 +482,10 @@ for (const file of allFiles) {
      删断言才是缩减。 */
   const wasTotal = (Number(b.calls) || 0) + (Number(b.throws) || 0);
   const nowTotal = (Number(cur.calls) || 0) + (Number(cur.throws) || 0);
-  if (nowTotal < wasTotal) {
+  const floor = Number(baseFloors?.[file]);
+  if (Number.isFinite(floor) && nowTotal < floor) {
+    shrank.push(`${file}：断言低于独立地板 ${floor} → ${nowTotal}（下调基线单项也不能缩减）`);
+  } else if (nowTotal < wasTotal) {
     shrank.push(`${file}：断言 ${wasTotal} → ${nowTotal}（扫描口径被改坏，或断言被删）`);
   }
   for (const k of ["srcText", "weak"]) {
@@ -500,6 +507,14 @@ const baseFileCount = Object.keys(baseFiles).length;
 const absentFromBaseline = baseFileCount === 0 ? [] : files.filter((f) => !(f in baseFiles));
 if (absentFromBaseline.length > 0) {
   problems.push(`基线里没有这些脚本（删条目 = 把棘轮归零）：${absentFromBaseline.join("、")}`);
+}
+if (realBaseline && baseFileCount > 0 && (!baseFloors || typeof baseFloors !== "object")) {
+  problems.push("真实基线缺少 callFloors（独立缩减地板被删掉了）");
+}
+if (baseFloors && typeof baseFloors === "object") {
+  for (const file of Object.keys(baseFiles)) {
+    if (!(Number(baseFloors[file]) > 0)) problems.push(`${file}：callFloors 缺失或非正数，独立缩减地板失效`);
+  }
 }
 /* throw 型脚本白名单：calls === 0、靠 throw 断言的脚本必须显式登记。
    否则「在一个永不执行的函数里写一行 throw new Error」就能把空壳脚本洗白 ——
@@ -541,9 +556,11 @@ if (UPDATE) {
   for (const file of new Set([...Object.keys(baseFiles), ...Object.keys(perFile)])) {
     const b = baseFiles[file] || { calls: 0, srcText: 0, weak: 0, throws: 0 };
     const c = perFile[file] || { calls: 0, srcText: 0, weak: 0, throws: 0 };
-    if ((Number(c.calls) || 0) + (Number(c.throws) || 0) < (Number(b.calls) || 0) + (Number(b.throws) || 0)) {
-      shrink.push(`${file}：断言 ${(Number(b.calls) || 0) + (Number(b.throws) || 0)}`
-        + ` → ${(Number(c.calls) || 0) + (Number(c.throws) || 0)}`);
+    const oldTotal = (Number(b.calls) || 0) + (Number(b.throws) || 0);
+    const floor = Number(baseFloors?.[file]) || 0;
+    const protectedTotal = Math.max(oldTotal, floor);
+    if ((Number(c.calls) || 0) + (Number(c.throws) || 0) < protectedTotal) {
+      shrink.push(`${file}：断言 ${protectedTotal} → ${(Number(c.calls) || 0) + (Number(c.throws) || 0)}`);
     }
   }
   if (shrink.length > 0 && !argv.includes("--allow-shrink")) {
@@ -555,6 +572,9 @@ if (UPDATE) {
     generatedAt: new Date().toISOString(),
     throwsOnly: throwsOnly.map((x) => x.replace(/（.*$/, "")),
     files: perFile,
+    callFloors: Object.fromEntries(Object.entries(perFile).map(([name, row]) => [
+      name, (Number(row.calls) || 0) + (Number(row.throws) || 0),
+    ])),
   };
   fs.writeFileSync(BASELINE, JSON.stringify(next, null, 2) + "\n", "utf8");
   for (const x of shrink) console.log(`  已接受缩减：${x}`);

@@ -15,6 +15,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { parseVerifyGroups, scanVerifyGroupIds } from "./verify-groups.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CHECKER = path.join(ROOT, "scripts", "check-proof-classes.mjs");
@@ -150,6 +151,18 @@ console.log("[8] 真实 verify.mjs 必须通过（用它自己的包路径，不
   r.code === 0 ? ok(`真实验收文件归属完整（${(r.out.match(/回归 (\d+)/) || [])[1]} 个回归组）`) : bad(`真实验收文件被判红：${r.out.trim()}`);
   /* 真实文件不许走元测试口子：走了就说明断言下限没在守。 */
   !/下限覆盖/.test(r.out) ? ok("真实验收没走 --min-assertions 口子") : bad("真实验收走了断言下限口子");
+  let challenge;
+  try {
+    const out = execFileSync(process.execPath, [CHECKER,
+      `--file=${path.join(ROOT, "scripts", "verify.mjs")}`, "--self-challenge=1",
+    ], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    challenge = { code: 0, out };
+  } catch (e) {
+    challenge = { code: e.status ?? 1, out: `${e.stdout || ""}${e.stderr || ""}` };
+  }
+  challenge.code !== 0 && /没有声明 结构\/回归\/行为：1/.test(challenge.out)
+    ? ok("同一生产路径的内存自挑战被判红")
+    : bad(`生产路径内存自挑战仍绿：${challenge.out.trim()}`);
 }
 
 console.log("[9] P1：把组体里的 ok(/bad( 全换成 void( → 必须红（断言全废）");
@@ -234,7 +247,7 @@ console.log("[13] 逐组断言下限：某一组掉一条 → 必须红（R27）
     .replace('console.log("[1] 回归组 1");  // 回归 test-alpha.mjs\nok("组 1 断言");\n',
       'console.log("[1] 回归组 1");  // 回归 test-alpha.mjs\n'), "utf8");
   const r1 = run(dropped, [`--group-baseline=${baselinePath}`]);
-  r1.code !== 0 && /\[1\] 组体断言 1 → 0/.test(r1.out)
+  r1.code !== 0 && /\[1\] 组体断言(?: 1 → 0|低于独立地板 1 → 0)/.test(r1.out)
     ? ok("某一组掉一条被点出来")
     : bad(`逐组棘轮没响：${r1.out.trim()}`);
 
@@ -245,11 +258,41 @@ console.log("[13] 逐组断言下限：某一组掉一条 → 必须红（R27）
     ? ok("组消失被点出来")
     : bad(`组消失没被抓：${r2.out.trim()}`);
 
+  /* groups 单项与代码同步下调也不能洗白：floors 是独立缩减地板。 */
+  const rich = makeFile("group-rich.mjs");
+  fs.writeFileSync(rich, fs.readFileSync(rich, "utf8").replace('ok("组 1 断言");', 'ok("组 1 断言");\nok("组 1 第二条");'), "utf8");
+  run(rich, [`--group-baseline=${baselinePath}`, "--update-groups"]);
+  const loweredDoc = JSON.parse(fs.readFileSync(baselinePath, "utf8"));
+  loweredDoc.groups["1"] = 1;
+  fs.writeFileSync(baselinePath, JSON.stringify(loweredDoc, null, 2) + "\n", "utf8");
+  const lowered = makeFile("group-lowered.mjs");
+  const r4 = run(lowered, [`--group-baseline=${baselinePath}`]);
+  r4.code !== 0 && /\[1\] 组体断言低于独立地板 2 → 1/.test(r4.out)
+    ? ok("groups 单项随源码下调时，独立 floors 仍判红")
+    : bad(`下调基线单项洗白了删断言：${r4.out.trim()}`);
+
   /* 反方向：基线文件不存在时必须红，不能「没基线 = 全放行」。 */
   const r3 = run(good, [`--group-baseline=${path.join(tmp, "no-such-baseline.json")}`]);
   r3.code !== 0 && /缺少逐组断言基线/.test(r3.out)
     ? ok("基线缺失被判红（不是默认放行）")
     : bad(`基线缺失被放行：${r3.out.trim()}`);
+}
+
+console.log("[14] 共用组解析：模板组头可见，畸形组头仍由宽松/严格差分抓住（R28）");
+{
+  const fp = makeFile("template.mjs", {
+    extra: ['console.log(`[99] 模板回归组`);  // 回归 test-alpha.mjs', 'ok("模板组断言");'],
+  });
+  const r = run(fp);
+  r.code === 0 && new RegExp(`行为归属：${MIN_REG + MIN_STR + 1} 组`).test(r.out)
+    ? ok("模板字面量组头进入 [47] 统计")
+    : bad(`模板组头没被 [47] 看见：${r.out.trim()}`);
+  const malformed = 'console.log("[1] 没有闭括号\\n';
+  const loose = scanVerifyGroupIds(malformed);
+  const strict = parseVerifyGroups(malformed);
+  loose.length === 1 && strict.length === 0
+    ? ok("宽松可见、严格不可见的畸形组头仍会产生差分")
+    : bad(`共用解析丢掉了宽松/严格差分：${JSON.stringify({ loose, strict })}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

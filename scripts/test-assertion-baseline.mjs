@@ -31,7 +31,7 @@ fs.mkdirSync(SCRIPTS, { recursive: true });
    共享可变夹具制造的失败，读起来像是判定器坏了，实际是夹具脏了。 */
 function resetFixtures() {
   for (const f of fs.readdirSync(SCRIPTS)) {
-    if (f !== "check-assertion-baseline.mjs") fs.rmSync(path.join(SCRIPTS, f), { force: true });
+    if (f !== "check-assertion-baseline.mjs" && f !== "verify-groups.mjs") fs.rmSync(path.join(SCRIPTS, f), { force: true });
   }
 }
 
@@ -45,9 +45,9 @@ function makeTest(name, { n = 10, failed = 0, exitCode } = {}) {
   fs.writeFileSync(path.join(SCRIPTS, name), lines.join("\n") + "\n", "utf8");
 }
 
-function writeBaseline(scripts) {
+function writeBaseline(scripts, extra = {}) {
   const fp = path.join(tmp, "baseline.json");
-  fs.writeFileSync(fp, JSON.stringify({ scripts }, null, 2), "utf8");
+  fs.writeFileSync(fp, JSON.stringify({ scripts, ...extra }, null, 2), "utf8");
   return fp;
 }
 
@@ -65,6 +65,7 @@ function run(baselinePath, extra = []) {
 /* CHECKER 用 import.meta.dirname 找 ROOT，再读 ROOT/scripts/<name>.mjs。
    合成包要测就得让判定器在**合成根**下跑，所以复制一份判定器到 tmp/scripts。 */
 fs.copyFileSync(CHECKER, path.join(SCRIPTS, "check-assertion-baseline.mjs"));
+fs.copyFileSync(path.join(ROOT, "scripts", "verify-groups.mjs"), path.join(SCRIPTS, "verify-groups.mjs"));
 const LOCAL_CHECKER = path.join(SCRIPTS, "check-assertion-baseline.mjs");
 
 function run2(baselinePath, extra = []) {
@@ -253,6 +254,41 @@ console.log("[11] 缩减必须有明确的出口：--update 拒绝，--update --
   r3.code !== 0 && /拒绝更新基线/.test(r3.out)
     ? ok("脚本本身红了时，--allow-shrink 也不放行")
     : bad(`--allow-shrink 放行了红脚本：${r3.out.trim()}`);
+}
+
+console.log("[12] test-Weak.mjs 与小写脚本走同一完整性口径（R28）");
+{
+  resetFixtures();
+  makeTest("test-alpha.mjs", { n: 3 });
+  makeTest("test-Weak.mjs", { n: 4 });
+  const missing = writeBaseline({ "test-alpha.mjs": 3 });
+  const r1 = run2(missing);
+  r1.code !== 0 && /test-Weak\.mjs/.test(r1.out) && /不在基线里/.test(r1.out)
+    ? ok("大写/混合名测试未被 [60] 漏掉，缺登记会红")
+    : bad(`test-Weak.mjs 仍逃出 [60]：${r1.out.trim()}`);
+  const complete = writeBaseline({ "test-alpha.mjs": 3, "test-Weak.mjs": 4 });
+  const r2 = run2(complete);
+  r2.code === 0 && /当前 7 条 \/ 基线 7 条/.test(r2.out)
+    ? ok("登记后同一文件正常计入断言总数")
+    : bad(`test-Weak.mjs 登记后仍不通过：${r2.out.trim()}`);
+}
+
+console.log("[13] 环境跳过只能等于登记的精确条数，不能任意缩减");
+{
+  resetFixtures();
+  makeTest("test-alpha.mjs", { n: 1 });
+  const b = writeBaseline({ "test-alpha.mjs": 5 }, {
+    skipped: { "test-alpha.mjs": { package: 2 } },
+  });
+  const reduced = run2(b);
+  reduced.code !== 0 && /本环境登记值 2/.test(reduced.out)
+    ? ok("环境跳过从登记 2 条再减到 1 条会红")
+    : bad(`任意非零缩减仍被跳过标记洗绿：${reduced.out.trim()}`);
+  makeTest("test-alpha.mjs", { n: 2 });
+  const exact = run2(b);
+  exact.code === 0 && /本环境登记值 2/.test(exact.out)
+    ? ok("精确跑出登记的 2 条时才按环境差异放行")
+    : bad(`精确环境条数未通过：${exact.out.trim()}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

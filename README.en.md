@@ -54,14 +54,14 @@ It does not change the model, the cloud account, or upload prompts and configura
 ```
 base    dsh-purge Community   MIT         host patches · patch engine · ops layer
 port    dsh-purge safe        Apache-2.0  a branch with a wider capability surface
-result  dsh-purge-plus        variant     96 patches · 65 read-only checks
+result  dsh-purge-plus        variant     96 patches · 66 read-only checks
 ```
 
 This repo is **not** a fork of community and **not** a fork of safe. It treats both upstreams as read-only inputs:
 
 - `vendor/community/` — the base, verbatim copy, read-only at build time;
 - `vendor/safe/` — the porting source, verbatim copy, used only for comparison;
-- `overlay/` — **every** change this repo makes: new files plus **345 anchor edits** (`required` 345 / `required:false` 0)
+- `overlay/` — **every** change this repo makes: new files plus **391 anchor edits** (`required` 391 / `required:false` 0)
   and **55 snippet injection points** plus 4 brand-string fixes, guarded by `verify [26]` (doc numbers must match recomputed code counts).
 
 ---
@@ -166,7 +166,7 @@ The repository root is **not** an installable package (there is no `package.json
 
 ```bash
 node scripts/build.mjs      # → dist/dsh-purge-plus-<ver>.tgz
-node scripts/verify.mjs     # 65 read-only checks, host untouched
+node scripts/verify.mjs     # 66 read-only checks, host untouched
 ```
 
 Then as above: panel → Plugins → Install from file → pick `dist/dsh-purge-plus-<ver>.tgz` → restart DSH.
@@ -249,9 +249,9 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Stage | Action | On failure |
 | :--- | :--- | :--- |
 | Swap vendor | replace `vendor/community` wholesale | — |
-| Replay overlay | apply 345 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
+| Replay overlay | apply 391 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
-| Verify | 65 read-only checks | any red → non-zero exit |
+| Verify | 66 read-only checks | any red → non-zero exit |
 
 "Exactly N hits" is a hard constraint: 0 hits means the anchor rotted after a host upgrade; ≥2 means it would patch the wrong place. Both fail the build.
 
@@ -267,7 +267,7 @@ was told to install the wrong package. The build now fails on `warned > 0`, so t
 node scripts/verify.mjs
 ```
 
-All 65 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
+All 66 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
 
 | # | Check | A failure means |
 | :--- | :--- | :--- |
@@ -279,15 +279,16 @@ All 65 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (t
 | 6 | Entry loads under DSH's resolution context | export shape changed |
 | 7 | Update channel (tag whitelist / version compare / asset name / coordinate leftovers) | in-app upgrade would break |
 | 8 | `cordis.patch.yml` plugin name matches the package name | bundle would be silently skipped |
-| 26 | Doc numbers vs recomputed code counts (345 / 96 / 74 / 14 / 8) | the docs started lying |
+| 26 | Doc numbers vs recomputed code counts (391 / 96 / 74 / 14 / 8) | the docs started lying |
 | 28 | Op contract (upstream union 84 vs product 112) | an upstream capability is missing, or the UI names a wrong op |
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
-| 33 | Regression roll-up (all 51 `test-*.mjs` run together) | behaviour is broken while verification stays green |
+| 33 | Regression roll-up (all 52 `test-*.mjs` run together) | behaviour is broken while verification stays green |
 | 47 | Proof classes + **per-group assertion floors** | one group is hollowed out while the total still passes |
 | 49 | Single source of build inputs (`build-inputs.mjs`) | the list is copied a second time (any quoting style) |
 | 60 | Per-script assertion ratchet | assertions were deleted from a test |
 | 61 | Assertion shape (inversion / extra args / weak / source-text / hollow / throw allow-list) | an assertion exists but tests nothing |
-| 62 | Edits reach the product (all 345 anchor edits) | an edit was added but never applied (R23 §5) |
+| 62 | Edits reach the product (all 391 anchor edits) | an edit was added but never applied (R23 §5) |
+| 63 | Updater follows GitHub Latest; manual checks bypass caches | an old list or largest semver impersonates the latest release |
 | 34 | `engines.node` aligned with the `node:sqlite` import in the code | the declared Node version crashes on install |
 
 **Why [33] exists**: the first 32 groups only inspect structure; none of them runs the `test-*.mjs` behavioural scripts. So "verify is green" and "nothing is broken" were two different claims — break `dispatch` and everything stays green as long as you avoid the verification assertions. The full run takes a few seconds, so there is no reason to skip it.
@@ -308,12 +309,12 @@ overlay/files/             new files (copied over the product)
   ├─ skills/redteam/           skill library (40 .md files)
   └─ NOTICE-PLUS.md            attribution and per-file change record
 overlay/snippets/          long code blocks injected into the product (tabs, charts, report rendering …)
-overlay/edits.mjs          345 anchor edits
+overlay/edits.mjs          391 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         65 read-only checks
+scripts/verify.mjs         66 read-only checks
 scripts/check-rebuild.mjs  clone-rebuild consistency (before release)
-scripts/test-*.mjs         51 behavioural regressions (run by verify [33])
+scripts/test-*.mjs         52 behavioural regressions (run by verify [33])
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → local CVE base DB
 scripts/sync-upstream.sh   upgrade: swap vendor → replay → rebuild → verify
 ```

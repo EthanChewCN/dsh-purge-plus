@@ -199,6 +199,23 @@ console.log("[13] P3：子检查组 `[2b]` 也要被解析并计入覆盖");
     : bad(`子检查组没被解析：${r.out.trim()}`);
 }
 
+console.log("[14] 模板字面量组头与 [47] 同口径，不能逃出变异认领（R28）");
+{
+  const fp = makeVerify("template-head.mjs", [
+    'console.log(`[4] 模板回归组`);  // 回归 test-alpha.mjs',
+  ]);
+  const missing = run({ name: "template-missing", items: [
+    mutation({}), mutation({ id: "M-y", test: "test-beta.mjs", groups: [2] }),
+  ] }, fp);
+  missing.code !== 0 && /\[4\]/.test(missing.out) && /没有任何变异认领/.test(missing.out)
+    ? ok("模板组头被 [48] 看见并要求认领")
+    : bad(`模板组头仍逃出 [48]：${missing.out.trim()}`);
+  const covered = run({ name: "template-covered", items: [
+    mutation({ groups: [1, 4] }), mutation({ id: "M-y", test: "test-beta.mjs", groups: [2] }),
+  ] }, fp);
+  covered.code === 0 ? ok("认领后模板组正常通过") : bad(`模板组认领后仍红：${covered.out.trim()}`);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(`${pass} 通过 / ${fail} 失败`);

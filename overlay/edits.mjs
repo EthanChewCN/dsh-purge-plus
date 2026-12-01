@@ -630,6 +630,424 @@ export function buildEdits(repo = resolveRepo()) {
       find: "  if (!FORK_RELEASE_RE.test(ref)) return null;",
       replace: "  if (!tagAllowed(ref)) return null;",
     },
+    /* R28：稳定通道的唯一权威是 GitHub `/releases/latest`，不是列表里数字最大的版本。
+       原实现 sortReleases() 会把最大 semver 标 latest；只要 GitHub latest 指向另一个
+       Release（或新 Release 尚未出现在列表缓存里），面板就报告错的远端版本。 */
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "  fetchText,\n} from \"./update-net.js\";",
+      replace: "  fetchText,\n  clearUpdateCache,\n} from \"./update-net.js\";",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "export async function listForkReleases({ fresh = false, services = {} } = {}) {\n  const now = Date.now();",
+      replace: "export async function listForkReleases({ fresh = false, services = {} } = {}) {\n  /* 手动强刷也清底层 Atom/tags/head 缓存；只绕 forkCache 会拿到旧 Atom 失败。 */\n  if (fresh) clearUpdateCache();\n  const now = Date.now();",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "}\n\nexport async function checkUpdate(services = {}) {",
+      replace: "}\n\nlet checkGeneration = 0; // [dsh-purge-plus] 过期检查不得覆盖更新结果记忆\n\nexport async function checkUpdate(services = {}) {\n  const generation = ++checkGeneration;",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "  }\n  return rememberUpdate(result);\n}\n\n/* ------------------------------------------------------------------ */\n/* 结果记忆",
+      replace: "  }\n  if (generation !== checkGeneration) return { ...result, superseded: true };\n  return rememberUpdate(result);\n}\n\n/* ------------------------------------------------------------------ */\n/* 结果记忆",
+    },
+    {
+      file: "lib/update-policy.js",
+      required: true,
+      find: "        const result = await check();\n        if (!active) return;",
+      replace: "        const result = await check();\n        if (!active || result?.superseded) return; // [dsh-purge-plus] 旧检查不记录、不触发自动安装",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "const _cache = new Map();\n\nfunction cacheGet(key) {",
+      replace: "const _cache = new Map();\nconst _requestGeneration = new Map();\nlet _cacheEpoch = 0;\nfunction cacheStart(key) {\n  const generation = (_requestGeneration.get(key) || 0) + 1;\n  _requestGeneration.set(key, generation);\n  return { generation, epoch: _cacheEpoch };\n}\n\nfunction cacheGet(key) {",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "function cacheSet(key, value, ttl) {\n  _cache.set(key, { value, at: Date.now(), ttl });",
+      replace: "function cacheSet(key, value, ttl, token) {\n  if (token && (token.epoch !== _cacheEpoch || token.generation !== _requestGeneration.get(key))) return value;\n  _cache.set(key, { value, at: Date.now(), ttl });",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "export function clearUpdateCache() {\n  _cache.clear();",
+      replace: "export function clearUpdateCache() {\n  _cacheEpoch += 1;\n  _cache.clear();",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "  if (hit !== undefined) return hit;\n  const urls = [",
+      replace: "  if (hit !== undefined) return hit;\n  const token = cacheStart(key);\n  const urls = [",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "  if (hit !== undefined) return hit;\n  const fromApi =",
+      replace: "  if (hit !== undefined) return hit;\n  const token = cacheStart(key);\n  const fromApi =",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "  if (hit !== undefined) return hit;\n  try {\n    const rows = await fetchJson(",
+      replace: "  if (hit !== undefined) return hit;\n  const token = cacheStart(key);\n  try {\n    const rows = await fetchJson(",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "  if (hit !== undefined) return diagnostics ? hit : hit.tags;\n  try {",
+      replace: "  if (hit !== undefined) return diagnostics ? hit : hit.tags;\n  const token = cacheStart(key);\n  try {",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      count: 2,
+      find: "return cacheSet(key, ver, CACHE_TTL.pkg);",
+      replace: "return cacheSet(key, ver, CACHE_TTL.pkg, token);",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "return cacheSet(key, \"\", 30_000);",
+      replace: "return cacheSet(key, \"\", 30_000, token);",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "if (sha) cacheSet(key, sha, CACHE_TTL.head);",
+      replace: "if (sha) cacheSet(key, sha, CACHE_TTL.head, token);",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      count: 2,
+      find: "return cacheSet(key, [], 15_000);",
+      replace: "return cacheSet(key, [], 15_000, token);",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "return cacheSet(key, out, CACHE_TTL.tags);",
+      replace: "return cacheSet(key, out, CACHE_TTL.tags, token);",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "const result = cacheSet(key, {tags:[...tags], error:\"\"}, CACHE_TTL.tags);",
+      replace: "const result = cacheSet(key, {tags:[...tags], error:\"\"}, CACHE_TTL.tags, token);",
+    },
+    {
+      file: "lib/update-net.js",
+      required: true,
+      find: "const result = cacheSet(key, {tags:[],error:e.message}, 15_000);",
+      replace: "const result = cacheSet(key, {tags:[],error:e.message}, 15_000, token);",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "export async function switchChannel(channel, { apply = true } = {}) {",
+      replace: "export async function switchChannel(channel, { apply = true, services = {} } = {}) {",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      count: 2,
+      find: "const check = await checkUpdate();",
+      replace: "const check = await (services.checkUpdate || checkUpdate)();",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "      const check = await (services.checkUpdate || checkUpdate)();\n      if (check.ok && !check.hasUpdate) return { ...check, applied: false, skipped: \"latest\" };",
+      replace: "      const check = await (services.checkUpdate || checkUpdate)();\n      if (check.superseded) return { ...check, applied: false, skipped: \"superseded\" };\n      if (check.ok && !check.hasUpdate) return { ...check, applied: false, skipped: \"latest\" };",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "    return applyUpdate(undefined, { ref: \"\", channel: \"stable\", pin: false, reason: \"channel\" });",
+      replace: "    return (services.applyUpdate || applyUpdate)(undefined, { ref: \"\", channel: \"stable\", pin: false, reason: \"channel\" });",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "export async function autoUpdateIfNeeded() {",
+      replace: "export async function autoUpdateIfNeeded(services = {}) {",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "    const check = await (services.checkUpdate || checkUpdate)();\n    if (!check.ok) return rememberUpdate({ ...check, auto: true, skipped: \"offline\" });",
+      replace: "    const check = await (services.checkUpdate || checkUpdate)();\n    if (check.superseded) return { ...check, auto: true, skipped: \"superseded\" }; // [dsh-purge-plus] 纯返回，不写结果记忆\n    if (!check.ok) return rememberUpdate({ ...check, auto: true, skipped: \"offline\" });",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "  if (next === \"stable\") {\n    const current = safeChannelState();",
+      replace: "  if (next === \"stable\") {\n    const current = services.channelState || safeChannelState();",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "export async function autoUpdateIfNeeded(services = {}) {\n  try {\n    const state = safeChannelState();",
+      replace: "export async function autoUpdateIfNeeded(services = {}) {\n  try {\n    const state = services.channelState || safeChannelState();",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "    const applied = await applyUpdate(undefined, { ref: \"\", channel: \"stable\", reason: \"auto\" });",
+      replace: "    const applied = await (services.applyUpdate || applyUpdate)(undefined, { ref: \"\", channel: \"stable\", reason: \"auto\" });",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "let forkCache = { rows: [], at: 0 };",
+      replace: "let forkCache = { rows: [], at: 0, confirmedAt: 0, generation: 0 };\nlet forkGeneration = 0; // [dsh-purge-plus] 只有最新请求可以写缓存",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "  if (!fresh && forkCache.at && now - forkCache.at < FORK_CACHE_TTL) {",
+      replace: "  if (!fresh && forkCache.at && now - forkCache.at < FORK_CACHE_TTL\n    && (!forkCache.stale || now - Number(forkCache.confirmedAt || 0) < FORK_STALE_TTL)) {",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "  }\n  let failure = \"\";",
+      replace: "  }\n  const generation = ++forkGeneration;\n  const previousCache = forkCache;\n  const writeCache = (next) => {\n    if (generation !== forkGeneration) return false;\n    forkCache = { ...next, generation };\n    return true;\n  };\n  let failure = \"\";",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "    return { rows: forkCache.rows, error: \"\", cached: true, degraded: forkCache.degraded || \"\" };",
+      replace: "    return { rows: forkCache.rows, error: forkCache.error || \"\", cached: true,\n      stale: Boolean(forkCache.stale), degraded: forkCache.degraded || \"\" };",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find:
+        "function sortReleases(items) {\n" +
+        "  const sorted = items.sort((a, b) => (\n" +
+        "    versionIsNewer(a.version, b.version) ? -1 : versionIsNewer(b.version, a.version) ? 1 : 0\n" +
+        "  ));\n" +
+        "  if (sorted.length) sorted[0].latest = true;\n" +
+        "  return sorted;\n" +
+        "}",
+      replace:
+        "function sortReleases(items, latestRef = '') {\n" +
+        "  const sorted = [...items].sort((a, b) => (\n" +
+        "    versionIsNewer(a.version, b.version) ? -1 : versionIsNewer(b.version, a.version) ? 1 : 0\n" +
+        "  ));\n" +
+        "  for (const item of sorted) item.latest = false;\n" +
+        "  /* [dsh-purge-plus] latest 只能由 releases/latest（或有序 Atom 的首项）指定。 */\n" +
+        "  const at = latestRef ? sorted.findIndex((item) => item.ref === latestRef) : -1;\n" +
+        "  if (at >= 0) {\n" +
+        "    const [latest] = sorted.splice(at, 1);\n" +
+        "    latest.latest = true;\n" +
+        "    sorted.unshift(latest);\n" +
+        "  }\n" +
+        "  return sorted;\n" +
+        "}",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find:
+        "  const rows = await withBudget(attempt, LIST_BUDGET_MS, null);\n" +
+        "  if (Array.isArray(rows)) {\n" +
+        "    const items = sortReleases(rows.map(forkReleaseItem).filter((item) => tagAllowed(item.ref)));\n" +
+        "    forkCache = { rows: items, at: Date.now() };\n" +
+        "    return { rows: items, error: \"\" };\n" +
+        "  }\n" +
+        "  if (!failure) failure = \"读取发行列表超时\";",
+      replace:
+        "  let latestFailure = '';\n" +
+        "  const latestAttempt = (services.latestRelease || readPublishedRelease)().catch((e) => {\n" +
+        "    latestFailure = message(e);\n" +
+        "    return null;\n" +
+        "  });\n" +
+        "  const [rows, latest] = await withBudget(Promise.all([attempt, latestAttempt]), LIST_BUDGET_MS, [null, null]);\n" +
+        "  if (Array.isArray(rows)) {\n" +
+        "    const items = sortReleases(rows.map(forkReleaseItem).filter((item) => tagAllowed(item.ref)));\n" +
+        "    if (!latest) {\n" +
+        "      const latestError = '无法确认 GitHub 最新正式 Release：' + (latestFailure || '读取超时');\n" +
+        "      /* 失败也进入短缓存并保留错误；否则下一次普通读会把刚发生的权威失败抹成成功。 */\n" +
+        "      writeCache({ rows: items, at: Date.now(), confirmedAt: previousCache.confirmedAt || 0, error: latestError, stale: false });\n" +
+        "      return { rows: items, error: latestError };\n" +
+        "    }\n" +
+        "    /* 最新 Release 单独带权威资产元数据；列表短暂没刷新时直接并入，绝不退回旧版。 */\n" +
+        "    const latestItem = forkReleaseItem(latest);\n" +
+        "    const at = items.findIndex((item) => item.ref === latestItem.ref);\n" +
+        "    if (at >= 0) items[at] = latestItem; else items.push(latestItem);\n" +
+        "    const ordered = sortReleases(items, latestItem.ref);\n" +
+        "    const confirmedAt = Date.now();\n" +
+        "    writeCache({ rows: ordered, at: confirmedAt, confirmedAt, error: '', stale: false });\n" +
+        "    return { rows: ordered, error: '', publishedVersion: latestItem.version };\n" +
+        "  }\n" +
+        "  if (!failure) failure = \"读取发行列表超时\";",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find:
+        "  const candidates = sortReleases((Array.isArray(tags) ? tags : [])\n" +
+        "    .map(atomReleaseItem)\n" +
+        "    .filter(Boolean))\n" +
+        "    .slice(0, 12);",
+      replace:
+        "  /* Atom 本身按 GitHub 的最新发行排序；先切前 12 个，再逐条验资产。 */\n" +
+        "  const candidates = (Array.isArray(tags) ? tags : [])\n" +
+        "    .map(atomReleaseItem)\n" +
+        "    .filter(Boolean)\n" +
+        "    .slice(0, 12);",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find:
+        "  if (fallback.length) {\n" +
+        "    const items = sortReleases(fallback);\n" +
+        "    forkCache = { rows: items, at: Date.now(), degraded: `更新列表获取失败（${failure}），已改用 releases.atom 列表` };\n" +
+        "    return { rows: items, error: \"\", degraded: `更新列表获取失败（${failure}），已改用 releases.atom 列表` };\n" +
+        "  }",
+      replace:
+        "  if (fallback.length || latest) {\n" +
+        "    const items = sortReleases(fallback);\n" +
+        "    if (latest) {\n" +
+        "      const latestItem = forkReleaseItem(latest);\n" +
+        "      const at = items.findIndex((item) => item.ref === latestItem.ref);\n" +
+        "      if (at >= 0) items[at] = latestItem; else items.push(latestItem);\n" +
+        "    }\n" +
+        "    const ordered = sortReleases(items, latest ? latest.ref : (fallback[0] && fallback[0].ref) || '');\n" +
+        "    const degraded = `更新列表获取失败（${failure}），已改用 releases.latest + releases.atom 列表`;\n" +
+        "    const confirmedAt = Date.now();\n" +
+        "    writeCache({ rows: ordered, at: confirmedAt, confirmedAt, error: '', stale: false, degraded });\n" +
+        "    return { rows: ordered, error: '', degraded, publishedVersion: latest ? latest.version : '' };\n" +
+        "  }",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find:
+        "export async function readPublishedVersion(fetch) {\n" +
+        "  const url = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;\n" +
+        "  const {body} = await requestUpdate(url, {\n" +
+        "    retryMetadata: true, authoritative: true, allowedHosts: new Set([\"api.github.com\"]), redirects: 0,\n" +
+        "    timeout: NET_TIMEOUT_MS, maxBytes: 512 * 1024, fetch,\n" +
+        "  });\n" +
+        "  const release = JSON.parse(body.toString(\"utf8\"));\n" +
+        "  if (release.draft !== false || release.prerelease !== false ||\n" +
+        "      !FORK_RELEASE_RE.test(release.tag_name) ||\n" +
+        "      release.html_url !== `https://github.com/${REPOSITORY}/releases/tag/${release.tag_name}`) {\n" +
+        "    throw Error(\"正式发行元数据不匹配\");\n" +
+        "  }\n" +
+        "  return release.tag_name.slice(1);\n" +
+        "}",
+      replace:
+        "async function readLatestReleaseMetadata(fetch) {\n" +
+        "  const url = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;\n" +
+        "  const {body} = await requestUpdate(url, {\n" +
+        "    retryMetadata: true, authoritative: true, allowedHosts: new Set([\"api.github.com\"]), redirects: 0,\n" +
+        "    timeout: NET_TIMEOUT_MS, maxBytes: 2 * 1024 * 1024, fetch,\n" +
+        "  });\n" +
+        "  const release = JSON.parse(body.toString(\"utf8\"));\n" +
+        "  if (release.draft !== false || release.prerelease !== false ||\n" +
+        "      !FORK_RELEASE_RE.test(release.tag_name) || !tagAllowed(release.tag_name) ||\n" +
+        "      release.html_url !== `https://github.com/${REPOSITORY}/releases/tag/${release.tag_name}`) {\n" +
+        "    throw Error(\"正式发行元数据不匹配\");\n" +
+        "  }\n" +
+        "  return release;\n" +
+        "}\n\n" +
+        "export async function readPublishedRelease(fetch) {\n" +
+        "  const release = await readLatestReleaseMetadata(fetch);\n" +
+        "  const version = release.tag_name.slice(1);\n" +
+        "  const name = `${PACKAGE}-${version}.tgz`;\n" +
+        "  const asset = release.assets && release.assets.find((a) => a.name === name);\n" +
+        "  const sums = release.assets && release.assets.find((a) => a.name === 'SHA256SUMS.txt');\n" +
+        "  const base = `https://github.com/${REPOSITORY}/releases/download/${release.tag_name}/`;\n" +
+        "  if (asset?.state !== 'uploaded' || sums?.state !== 'uploaded' ||\n" +
+        "      asset.browser_download_url !== base + name || sums.browser_download_url !== base + 'SHA256SUMS.txt') {\n" +
+        "    throw Error(`GitHub 最新正式版 ${version} 尚未提供可校验的安装资产`);\n" +
+        "  }\n" +
+        "  return { id: release.tag_name, ref: release.tag_name, version, channel: 'stable',\n" +
+        "    label: `dsh-purge-plus ${version}`, url: release.html_url,\n" +
+        "    asset: asset.browser_download_url, sums: sums.browser_download_url };\n" +
+        "}\n" +
+        "\n" +
+        "export async function readPublishedVersion(fetch) {\n" +
+        "  /* 诊断专用：保持 metadata-only，资产尚未上传时仍能报告 GitHub 当前版本。 */\n" +
+        "  return (await readLatestReleaseMetadata(fetch)).tag_name.slice(1);\n" +
+        "}",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find:
+        "  if (forkCache.at && Date.now() - forkCache.at < FORK_STALE_TTL && forkCache.rows.length) {\n" +
+        "    return { rows: forkCache.rows, error: \"\", stale: true, degraded: `更新列表获取失败（${failure}），沿用最近一次成功列表；降级原因：${fallbackReason}` };\n" +
+        "  }",
+      replace:
+        "  if (previousCache.confirmedAt && Date.now() - previousCache.confirmedAt < FORK_STALE_TTL && previousCache.rows.length) {\n" +
+        "    const degraded = `更新列表获取失败（${failure}），沿用最近一次成功列表；降级原因：${fallbackReason}`;\n" +
+        "    /* at 是最近检查时间；confirmedAt 仍是最后成功时间，stale 窗口不能滑动续期。 */\n" +
+        "    writeCache({ ...previousCache, at: Date.now(), error: '', stale: true, degraded });\n" +
+        "    return { rows: previousCache.rows, error: '', stale: true, degraded };\n" +
+        "  }",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "export async function listRemoteVersions() {",
+      replace: "export async function listRemoteVersions({ fresh = false } = {}) {",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "    listForkReleases(),\n    listGithubTags(),",
+      replace: "    listForkReleases({ fresh }),\n    listGithubTags(),",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "    listed = await (services.listVersions || listRemoteVersions)();",
+      replace: "    listed = services.listVersions\n      ? await services.listVersions({ fresh: services.fresh === true })\n      : await listRemoteVersions({ fresh: services.fresh === true });",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "    if (op === \"check\" || op === \"status\" || op === \"versions\") return await checkUpdate();",
+      replace: "    /* [dsh-purge-plus] 用户手动点「检查更新」必须绕过 60 秒列表缓存。 */\n    if (op === \"check\" || op === \"status\" || op === \"versions\") return await checkUpdate({ fresh: true });",
+    },
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "        ref: result.lanes?.stable?.latestRef || result.remoteVersion,",
+      replace: "        ref: \"\", // [dsh-purge-plus] 自动更新二次读取必须重新确认 Latest，不能转成人工显式 ref",
+    },
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "          else if(body.op===\"check\")result=await updateRequest(() => updater.checkUpdate());",
+      replace: "          else if(body.op===\"check\")result=await updateRequest(() => updater.checkUpdate({ fresh: true })); // [dsh-purge-plus] 手动检查强刷",
+    },
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "              sendJson(response, 200, await updateRequest(() => updater.checkUpdate()));",
+      replace: "              sendJson(response, 200, await updateRequest(() => updater.checkUpdate({ fresh: true }))); // [dsh-purge-plus] 面板 GET 强刷",
+    },
+    {
+      file: "lib/update.js",
+      required: true,
+      find: "  if (listed.error && !listed.rows.length) throw new Error(`无法读取社区发行列表：${listed.error}`);",
+      replace: "  if ((reason === 'auto' || !ref) && listed.stale) throw new Error('仅有陈旧缓存，尚未确认最新 Release；自动/默认安装已停止，人工显式选择版本仍可回滚');\n  /* 自动更新即使误传 ref 也不许绕过二次读取失败；仅人工显式 ref 可回滚。 */\n  if (listed.error && (reason === 'auto' || !ref || !listed.rows.length)) throw new Error(`无法读取社区发行列表：${listed.error}`);",
+    },
     {
       file: "lib/update.js",
       required: true,

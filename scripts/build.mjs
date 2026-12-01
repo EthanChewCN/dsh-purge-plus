@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **345 条**（required 345 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **391 条**（required 391 / required:false 0）
 //       - snippet 注入点：§3c **55 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -17,6 +17,7 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
+import { isTestScript, listTestScripts } from "./verify-groups.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -126,7 +127,7 @@ log(`✓ overlay/files 覆盖完成`);
   const testDir = path.join(ROOT, "scripts");
   const outDir = path.join(PKG, "scripts");
   fs.mkdirSync(outDir, { recursive: true });
-  const tests = fs.readdirSync(testDir).filter((n) => /^test-.*\.mjs$/.test(n));
+  const tests = listTestScripts(testDir);
   for (const name of tests) fs.copyFileSync(path.join(testDir, name), path.join(outDir, name));
   /* 验收**调用**的脚本也要随包：只带 test-*.mjs 时，包内跑 verify 会在
      [28] check-op-contract / [46] mutate-check / [47] check-proof-classes 上红 ——
@@ -178,7 +179,7 @@ log(`✓ overlay/files 覆盖完成`);
   {
     const declared = new Set([...BUILD_INPUTS, ...NON_BUILD_FILES]);
     const stray = fs.readdirSync(testDir)
-      .filter((n) => !/^test-.*\.mjs$/.test(n))
+      .filter((n) => !isTestScript(n))
       .filter((n) => !declared.has(n));
     if (stray.length > 0) {
       die(`scripts/ 下有文件既不算构建输入、也没声明为非输入：${stray.join("、")}\n`

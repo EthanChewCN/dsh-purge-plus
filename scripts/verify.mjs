@@ -15,6 +15,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { resolveRepo } from "../overlay/edits.mjs";
+import {
+  parseVerifyGroups, scanVerifyGroupIds, listTestScripts,
+} from "./verify-groups.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 /* 两种运行位置：仓库里（ROOT 有 dist/build/package）与装好的包里（ROOT 就是包根）。
@@ -403,7 +406,10 @@ if (!IN_REPO) {
     { ref: "v1.7.20-plus.4", version: "1.7.20-plus.4", url: "u", asset: "a", sums: "s" },
     { ref: `v${pkgJson.version}`, version: pkgJson.version, url: "u2", asset: "a2", sums: "s2" },
   ];
-  const listed = await updMod.listForkReleases({ fresh: true, services: { releases: async () => fakeRows } });
+  const listed = await updMod.listForkReleases({ fresh: true, services: {
+    releases: async () => fakeRows,
+    latestRelease: async () => fakeRows.find((x) => x.ref === `v${pkgJson.version}`),
+  } });
   const refs = listed.rows.map((r) => r.ref);
   refs.includes(`v${pkgJson.version}`) && !refs.includes("v1.7.20-plus.4")
     ? ok("旧方案 tag 已被排除出更新比较")
@@ -1426,8 +1432,8 @@ if (!IN_REPO) {
      少一处出现也算失败（防止有人删掉句子来绕过）。 */
   {
     const selfSrc26 = fs.readFileSync(path.join(ROOT, "scripts", "verify.mjs"), "utf8");
-    const groupTotal = new Set([...selfSrc26.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\]/g)].map((m) => m[1])).size;
-    const testCount = fs.readdirSync(path.join(ROOT, "scripts")).filter((n) => /^test-.*\.mjs$/.test(n)).length;
+    const groupTotal = new Set(scanVerifyGroupIds(selfSrc26)).size;
+    const testCount = listTestScripts(path.join(ROOT, "scripts")).length;
     const probes = [
       ["README.md", /全部\s*(\d+)\s*组都写在/g, groupTotal, "「全部 N 组都写在」"],
       ["README.en.md", /All\s*(\d+)\s*groups live in/g, groupTotal, "「All N groups live in」"],
@@ -1736,7 +1742,7 @@ console.log("[31] 验收组数口径（文档 vs 自身）");  // 结构
      这里原用 `\[(\d+)\]`、[47] 用 `\[(\d+)\]`，两套正则都把子检查当不存在，
      于是「组号连续 1–59」与「62 个组头」两个数字长期并存 —— 同一份文件两套口径。
      现在两处统一成 `\d+[a-z]?`，总数只有一个答案。 */
-  const ids = [...selfSrc.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\]/g)].map((m) => m[1]);
+  const ids = scanVerifyGroupIds(selfSrc);
   const uniq = [...new Set(ids)];
   const nums = [...new Set(uniq.filter((i) => /^\d+$/.test(i)).map(Number))].sort((a, b) => a - b);
   const suffixed = uniq.filter((i) => /[a-z]$/.test(i)).sort();
@@ -1752,7 +1758,7 @@ console.log("[31] 验收组数口径（文档 vs 自身）");  // 结构
      「严格」正则（还要求标题后面紧跟 `")`）。两套口径曾经算出不同的组数，
      而没有任何东西比对它们 —— 那正是 R23 审计点过的「同一份文件两套账」。
      现在把两套都算一遍，集合必须完全相同。 */
-  const strictIds = [...selfSrc.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\][^"]*"\)(.*)$/gm)].map((m) => m[1]);
+  const strictIds = parseVerifyGroups(selfSrc).map((g) => g.id);
   const strictUniq = new Set(strictIds);
   const onlyLoose = uniq.filter((i) => !strictUniq.has(i));
   const onlyStrict = [...strictUniq].filter((i) => !uniq.includes(i));
@@ -1851,7 +1857,7 @@ console.log("[32] 文档与产物一致性");  // 结构
   const verifySrc = fs.readFileSync(path.join(ROOT, "scripts", "verify.mjs"), "utf8");
   /* 与 [31] 同一套组号正则（`\d+[a-z]?`）。R23 审计点过：这文件里曾同时存在两套，
      子检查 `[2b]/[10b]/[55b]` 在一套里存在、在另一套里不存在。 */
-  const groupIds = new Set([...verifySrc.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\]/g)].map((mm) => mm[1]));
+  const groupIds = new Set(scanVerifyGroupIds(verifySrc));
   for (const [file, head] of [["README.md", "## 验收"], ["README.en.md", "## Verification"]]) {
     const text = fs.readFileSync(path.join(ROOT, file), "utf8");
     const at = text.indexOf(head);
@@ -1878,7 +1884,7 @@ console.log("[32] 文档与产物一致性");  // 结构
 // 全量跑完只要 3 秒，没有理由不跑。
 console.log("[33] 回归测试汇总（scripts/test-*.mjs）");  // 结构
 {
-  const files = fs.readdirSync(path.join(ROOT, "scripts")).filter((n) => /^test-.*\.mjs$/.test(n)).sort();
+  const files = listTestScripts(path.join(ROOT, "scripts"));
   const reds = [];
   let totalPass = 0;
   for (const name of files) {
@@ -2493,8 +2499,8 @@ console.log("[44] 主题开关");  // 回归 test-theme-toggle.mjs
 // 以及验收/回归点名要用的脚本没有漏在包外（漏了就等于只在仓库能自证）。
 console.log("[45] 验收脚本随包分发");  // 结构
 {
-  const repoTests = fs.readdirSync(path.join(ROOT, "scripts")).filter((n) => /^test-.*\.mjs$/.test(n));
-  const pkgTests = fs.readdirSync(path.join(PKG, "scripts")).filter((n) => /^test-.*\.mjs$/.test(n));
+  const repoTests = listTestScripts(path.join(ROOT, "scripts"));
+  const pkgTests = listTestScripts(path.join(PKG, "scripts"));
   if (ROOT === PKG) {
     /* 包内模式没有仓库可比：只断言「有测试、且不是空壳」。 */
     pkgTests.length > 0 ? ok(`包内 ${pkgTests.length} 个 test-*.mjs（包内模式：无仓库可比）`) : bad("包内一个 test-*.mjs 都没有");
@@ -2630,6 +2636,27 @@ console.log("[47] 行为归属（每个验收组都要说明凭什么算数）")
       ? bad("行为归属在验收里用了 --min-assertions 口子（断言下限被压低）")
       : ok("断言下限按默认值判定（没有走元测试口子）");
     console.log(`     结构 ${m[2]} · 回归 ${m[3]} · 内联 ${m[4]}`);
+  }
+  /* R28：同一路径内存自挑战。第二次仍传真实 verify.mjs 路径，由判定器只在内存里
+     摘掉 [1] 的归属声明；正向绿 + 反向红才能排除「生产路径专用正常桩」。 */
+  if (code === 0 && m) {
+    let challengeOut47 = "";
+    let challengeCode47 = 0;
+    try {
+      challengeOut47 = execFileSync(process.execPath, [
+        path.join(ROOT, "scripts", "check-proof-classes.mjs"),
+        `--file=${path.join(ROOT, "scripts", "verify.mjs")}`, `--pkg=${PKG}`, "--self-challenge=1",
+      ], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    } catch (e) {
+      challengeCode47 = e.status ?? 1;
+      challengeOut47 = `${e.stdout || ""}${e.stderr || ""}`;
+    }
+    challengeCode47 !== 0 && /没有声明 结构\/回归\/行为：1/.test(challengeOut47)
+      ? ok("真实自证：同一生产路径内存摘除 [1] 声明后，判定器立即变红")
+      : bad(`真实自证失败：生产路径内存变异仍判绿（exit ${challengeCode47}）：${challengeOut47.trim().slice(-180)}`);
+    /结构组只有 26 个，下限 27/.test(challengeOut47)
+      ? ok("自挑战继续走完整归属统计（结构组随声明移除同步减少）")
+      : bad("自挑战只走了专用错误分支，没有复用完整归属判定");
   }
   /* 「不适用」的总额度不在这里判 —— [49] 的 na 发生在本组之后，放在这里会漏数一个
      （R26 审计实测：上限报 6、真实 7）。判定统一挪到文件末尾。 */
@@ -3627,7 +3654,7 @@ console.log("[59] R23 审计修复（写侧静默失败 / 只读侧静默漂移�
 }
 
 // [62] 编辑进产物（R23 审计 §5：加了编辑、构建却没应用，一条断言都没有）
-// 345 条锚点编辑打完，构建器只打印 `applied=345 warned=0` —— 从来没人核对过产物。
+// 391 条锚点编辑打完，构建器只打印 `applied=391 warned=0` —— 从来没人核对过产物。
 // 判据两条取其一（R27 实测校准，见 check-edit-effect.mjs 顶部注释）：
 //   ① 效果在：replace 里新写进去的行至少一行逐字出现在产物里
 //   ② 锚点被吃掉：find 在产物里已经找不到
@@ -3676,6 +3703,31 @@ console.log("[62] 编辑进产物（锚点编辑必须真的落进产物）");  
         ? ok(`可判 ${m[2]} / ${m[1]} 条（下限 90%）`)
         : bad(`可判只有 ${m[2]} / ${m[1]} 条，低于 90% —— 判据大面积失效`);
     }
+  }
+}
+
+console.log("[63] 在线更新跟随 Latest / 手动检查强刷");  // 回归 test-update-latest.mjs
+{
+  /* R28：不再把数字最大的 Release 冒充 GitHub Latest；真实 GET/POST 手动入口
+     都强刷，陈旧缓存与 Latest 失败不能进入默认安装。 */
+  const script63 = path.join(ROOT, "scripts", "test-update-latest.mjs");
+  if (!fs.existsSync(script63)) {
+    bad("缺少 scripts/test-update-latest.mjs（Latest 更新通道回归）");
+  } else {
+    let out63 = "";
+    let code63 = 0;
+    try {
+      out63 = execFileSync(process.execPath, [script63], {
+        cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
+      });
+    } catch (e) {
+      code63 = e.status ?? 1;
+      out63 = `${e.stdout || ""}${e.stderr || ""}`;
+    }
+    const m63 = out63.match(/(\d+) 通过 \/ (\d+) 失败/);
+    code63 === 0 && m63 && Number(m63[2]) === 0 && Number(m63[1]) >= 40
+      ? ok(`Latest / fresh / 缓存失败 / 资产校验 / 安装门槛 ${m63[1]} 条断言全绿`)
+      : bad(`Latest 更新通道回归失败：${out63.split("\n").filter((l) => l.includes("✗")).join(" | ") || out63.trim().slice(-200)}`);
   }
 }
 
