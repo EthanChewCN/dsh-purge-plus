@@ -314,6 +314,22 @@ console.log("[12] update-net 旧 Atom/tags/head 响应不得越过 clear 与较�
       const expected = kind === "atom" ? ["v0.1.701"] : kind === "tags" ? ["v0.1.701"] : newSha;
       ok(JSON.stringify(actual) === JSON.stringify(expected) && transport.length === callsAfter,
         `${kind} 的旧响应被 epoch/generation 拦截，后续读取保留新值且零新传输`);
+      if (kind === "atom") {
+        /* 无 clear 的同键并发单独锁住 generation；否则只删 generation、保留 epoch
+           仍会被上面的 clear 用例掩盖。 */
+        transport.length = 0;
+        net.clearUpdateCache();
+        const oldConcurrent = invoke();
+        const newConcurrent = invoke();
+        transport[1].resolve(response(atom("0.1.701")));
+        transport[0].resolve(response(atom("0.1.700")));
+        await newConcurrent;
+        await oldConcurrent;
+        const concurrentCalls = transport.length;
+        const concurrentCached = await invoke();
+        ok(concurrentCached.tags?.[0] === "v0.1.701" && transport.length === concurrentCalls,
+          "Atom 同键并发即使没有 clear，旧响应也不能覆盖新缓存");
+      }
     }
   } finally {
     delete globalThis.__r28NetTransport;

@@ -1050,5 +1050,14 @@
     "test": "test-update-latest.mjs",
     "groups": [63],
     "why": "op:auto 重新消费过期检查并触发安装、覆盖结果记忆"
+  },
+  {
+    "id": "M112-net-generation-only-disabled",
+    "file": "lib/update-net.js",
+    "find": "token.generation !== _requestGeneration.get(key)",
+    "replace": "false",
+    "test": "test-update-latest.mjs",
+    "groups": [63],
+    "why": "只保留 clear epoch、删每键 generation 时，无 clear 的同键旧响应会覆盖新缓存"
   }
 ]

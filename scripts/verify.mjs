@@ -3725,7 +3725,7 @@ console.log("[63] 在线更新跟随 Latest / 手动检查强刷");  // 回归 t
       out63 = `${e.stdout || ""}${e.stderr || ""}`;
     }
     const m63 = out63.match(/(\d+) 通过 \/ (\d+) 失败/);
-    code63 === 0 && m63 && Number(m63[2]) === 0 && Number(m63[1]) >= 40
+    code63 === 0 && m63 && Number(m63[2]) === 0 && Number(m63[1]) >= 41
       ? ok(`Latest / fresh / 缓存失败 / 资产校验 / 安装门槛 ${m63[1]} 条断言全绿`)
       : bad(`Latest 更新通道回归失败：${out63.split("\n").filter((l) => l.includes("✗")).join(" | ") || out63.trim().slice(-200)}`);
   }
