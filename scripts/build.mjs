@@ -17,6 +17,10 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
+/* 构建输入的唯一定义处（R26）：拷什么进包、哪些算输入，都从这一处来。
+   在此之前同一份清单在 build.mjs 与 check-tracked.mjs 各存一份，R25 已经因为
+   两边漂开而漏算过三个输入。 */
+import { SHIPPED_HELPERS, SHIPPED_DATA } from "./build-inputs.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -56,44 +60,25 @@ log(`✓ vendor/community → dist/build/package（${countFiles(PKG)} 个文件�
 fs.cpSync(OVERLAY_FILES, PKG, { recursive: true });
 log(`✓ overlay/files 覆盖完成`);
 
-/* CVE 底库构建器要跟着包走：redteam_cve 的报错里写的就是「在插件目录跑
-   node scripts/build-cve-db.mjs --install」。只拷这一个文件 —— 上游 scripts/
-   里那几十个脚本在本包里都是死路径（§4 的剔除规则会把它们从 package.json 摘掉）。 */
-/* 幂等性基线随包分发：verify 的 [58] 组要读它来判「新增锚点有没有违规」。
-   没有它，装好的包里这一组只能退化成「全部放行」。 */
+/* 随包的数据文件与独立构建器：清单同样来自 build-inputs.mjs 的 SHIPPED_DATA。
+   R26 之前这里是三段手写的拷贝代码，各自一句 log —— 新增一个数据文件就得记得
+   在这儿再抄一段，忘了就是「装好的包里那一组退化成全部放行」。
+   R25 加断言基线时正是这么抄的，只是当时没意识到第三段也会来。 */
 {
-  const src = path.join(ROOT, "scripts", "anchor-idempotent-baseline.json");
-  const dst = path.join(PKG, "scripts", "anchor-idempotent-baseline.json");
-  if (fs.existsSync(src)) {
+  const howto = {
+    "build-cve-db.mjs": "redteam_cve 的报错里写的就是「在插件目录跑 node scripts/build-cve-db.mjs --install」",
+    "anchor-idempotent-baseline.json": "verify [58] 要读它判「新增锚点有没有违规」",
+    "assertion-baseline.json": "verify [60] 要读它判「哪个脚本少了断言」",
+    "assertion-intent-baseline.json": "verify [61] 要读它判「断言强度有没有变弱」",
+  };
+  for (const name of SHIPPED_DATA) {
+    const src = path.join(ROOT, "scripts", name);
+    const dst = path.join(PKG, "scripts", name);
+    if (!fs.existsSync(src)) die(`随包数据文件缺失：scripts/${name}（build-inputs.mjs 里登记了它）`);
     fs.mkdirSync(path.dirname(dst), { recursive: true });
     fs.copyFileSync(src, dst);
-    log(`✓ scripts/anchor-idempotent-baseline.json 已随包分发`);
-  } else {
-    log(`  ⚠ 幂等性基线不存在，装包后 [58] 组会红`);
+    log(`✓ scripts/${name} 已随包分发（${howto[name] || "构建输入"}）`);
   }
-}
-
-/* 断言基线（R25）同理：verify 的 [60] 组要读它判「哪个脚本少了断言」。
-   没有它，装好的包里这一组只能退化成「全部放行」。 */
-{
-  const src = path.join(ROOT, "scripts", "assertion-baseline.json");
-  const dst = path.join(PKG, "scripts", "assertion-baseline.json");
-  if (fs.existsSync(src)) {
-    fs.mkdirSync(path.dirname(dst), { recursive: true });
-    fs.copyFileSync(src, dst);
-    log(`✓ scripts/assertion-baseline.json 已随包分发`);
-  } else {
-    log(`  ⚠ 断言基线不存在，装包后 [60] 组会红`);
-  }
-}
-
-{
-  const src = path.join(ROOT, "scripts", "build-cve-db.mjs");
-  const dst = path.join(PKG, "scripts", "build-cve-db.mjs");
-  if (!fs.existsSync(src)) die(`CVE 构建器缺失：${src}`);
-  fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.copyFileSync(src, dst);
-  log(`✓ scripts/build-cve-db.mjs 已随包分发`);
 }
 
 /* 验收脚本随包分发。
@@ -118,14 +103,13 @@ log(`✓ overlay/files 覆盖完成`);
      [28] check-op-contract / [46] mutate-check / [47] check-proof-classes 上红 ——
      「装完能自证」就成了只在仓库成立的说法（与 B-5 同一类问题）。
      [45] 有一组断言盯着这份依赖清单。 */
-  const helpers = ["verify.mjs", "check-op-contract.mjs", "check-proof-classes.mjs",
-    "check-mutation-coverage.mjs", "check-vendor-drift.mjs", "check-tracked.mjs",
-    "check-scope.mjs", "check-assertion-baseline.mjs", "content-digest.mjs",
-    "mutate-check.mjs", "mutations.json"];
+  /* 清单来自 scripts/build-inputs.mjs（唯一定义处）。
+     缺文件不再 `continue` 静默跳过：少拷一个辅助脚本，装好的包里对应的验收组
+     会直接红，而构建时一声不响 —— 那正是「静默失败」的形状。 */
   const shippedHelpers = [];
-  for (const name of helpers) {
+  for (const name of SHIPPED_HELPERS) {
     const src = path.join(testDir, name);
-    if (!fs.existsSync(src)) continue;
+    if (!fs.existsSync(src)) die(`随包辅助脚本缺失：scripts/${name}（build-inputs.mjs 里登记了它）`);
     fs.copyFileSync(src, path.join(outDir, name));
     shippedHelpers.push(name);
   }

@@ -26,6 +26,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+/* 构建输入的唯一定义处（R26）。在这之前这里有一份**手抄的** shippedHelpers，
+   与 build.mjs 的 helpers 是两份账；R25 就因为两边漂开而漏算了三个输入，
+   而本脚本自己发现不了 —— 它就是那个枚举。 */
+import { BUILD_INPUTS } from "./build-inputs.mjs";
 
 const argv = process.argv.slice(2);
 const argOf = (k, d) => {
@@ -101,27 +105,22 @@ for (const name of ["edits.mjs", "repo.json", "op-ledger.json"]) {
   if (fs.existsSync(p)) inputs.add(rel(p));
 }
 
-/* scripts/：build.mjs 会拷贝 test-*.mjs + 固定助手清单 + CVE 构建器。
-   这里直接按「构建真的读什么」枚举；反向那条会兜住漏枚举的新文件。 */
-/* 这份清单必须与 build.mjs 里的 `helpers` 逐字一致。
-   R25 踩过一次：断言基线那两个脚本 + content-digest 加进了 build 的 helpers，
-   这里没跟上 —— 「克隆能重建出包」的枚举少算了三个输入，而它照样全绿。
-   check-tracked.mjs 自己不可能发现这件事（它就是那个枚举），
-   所以再由 verify [49] 读 build.mjs 现算一遍（见那边的「helpers 清单一致性」）。 */
-const shippedHelpers = ["verify.mjs", "check-op-contract.mjs", "check-proof-classes.mjs",
-  "check-mutation-coverage.mjs", "check-vendor-drift.mjs", "check-scope.mjs",
-  "check-assertion-baseline.mjs", "content-digest.mjs",
-  "mutate-check.mjs", "mutations.json", "assertion-baseline.json",
-  "anchor-idempotent-baseline.json", "build-cve-db.mjs"];
+/* scripts/：全部 test-*.mjs 都是输入（构建逐个拷进包），加上 build-inputs.mjs
+   里登记的清单（辅助脚本 + 数据文件 + build.mjs 自己）。
+   清单不再手抄：抄一份就等于有两份账，而两份账漂开时没有任何东西会红。 */
 const scriptsDir = path.join(REPO, "scripts");
+const declaredButAbsent = [];
 if (fs.existsSync(scriptsDir)) {
-  for (const name of fs.readdirSync(scriptsDir)) {
-    if (/^test-.*\.mjs$/.test(name) || shippedHelpers.includes(name)) inputs.add(rel(path.join(scriptsDir, name)));
+  const present = new Set(fs.readdirSync(scriptsDir));
+  for (const name of present) {
+    if (/^test-.*\.mjs$/.test(name)) inputs.add(rel(path.join(scriptsDir, name)));
   }
-}
-/* 构建脚本自己也是输入：改了它而没提交，克隆出来的包同样不是这一份。 */
-for (const p of [buildPath, path.join(scriptsDir, "check-tracked.mjs")]) {
-  if (fs.existsSync(p)) inputs.add(rel(p));
+  for (const name of BUILD_INPUTS) {
+    /* 缺了不在这里报：`--repo=` 是回归用的合成仓库，它本来就没有本仓库的 scripts/。
+       「登记了却不存在」由 build.mjs 判死（少拷一个文件，包内那组验收会红）。 */
+    if (!present.has(name)) { declaredButAbsent.push(name); continue; }
+    inputs.add(rel(path.join(scriptsDir, name)));
+  }
 }
 
 // ── 1) 正向：每个输入都被跟踪 ───────────────────────────────────
@@ -149,10 +148,11 @@ if (STRICT && dirty.length > 0) {
 
 const ok = problems.length === 0;
 if (asJson) {
-  console.log(JSON.stringify({ ok, inputs: inputs.size, tracked: tracked.size, missing, untracked, dirty, notes }, null, 2));
+  console.log(JSON.stringify({ ok, inputs: inputs.size, tracked: tracked.size, missing, untracked, dirty, declaredButAbsent, notes }, null, 2));
 } else {
   console.log(`构建输入：${inputs.size} 个 · 已跟踪 ${inputs.size - missing.length} · 未跟踪 ${untracked.length}`);
   for (const n of notes) console.log(`   · ${n}`);
+  if (declaredButAbsent.length > 0) console.log(`   · 登记了但此仓库没有 ${declaredButAbsent.length} 个（合成夹具的正常情形）`);
   if (!ok) for (const p of problems) console.log(`FAIL ${p}`);
   console.log(ok ? "构建输入受版本控制：OK" : "构建输入受版本控制：FAIL");
 }

@@ -1,0 +1,97 @@
+{
+  "generatedAt": "2026-12-01T07:08:00.681Z",
+  "files": {
+    "test-anchor-idempotent.mjs": {
+      "srcText": 1,
+      "weak": 0
+    },
+    "test-anchor-mnemon.mjs": {
+      "srcText": 1,
+      "weak": 0
+    },
+    "test-artifacts-tab.mjs": {
+      "srcText": 3,
+      "weak": 0
+    },
+    "test-blank-preset.mjs": {
+      "srcText": 0,
+      "weak": 1
+    },
+    "test-board-clock.mjs": {
+      "srcText": 2,
+      "weak": 0
+    },
+    "test-fullscreen.mjs": {
+      "srcText": 2,
+      "weak": 0
+    },
+    "test-nav-groups.mjs": {
+      "srcText": 7,
+      "weak": 0
+    },
+    "test-panel-error-guard.mjs": {
+      "srcText": 5,
+      "weak": 0
+    },
+    "test-preset-repair.mjs": {
+      "srcText": 4,
+      "weak": 0
+    },
+    "test-prompt-enhance.mjs": {
+      "srcText": 12,
+      "weak": 0
+    },
+    "test-proof-classes.mjs": {
+      "srcText": 3,
+      "weak": 0
+    },
+    "test-r11-fixes.mjs": {
+      "srcText": 8,
+      "weak": 0
+    },
+    "test-r21-features.mjs": {
+      "srcText": 2,
+      "weak": 0
+    },
+    "test-r23-port.mjs": {
+      "srcText": 0,
+      "weak": 2
+    },
+    "test-redteam-origin.mjs": {
+      "srcText": 4,
+      "weak": 0
+    },
+    "test-report-v2-ui.mjs": {
+      "srcText": 2,
+      "weak": 1
+    },
+    "test-runtime-ensure.mjs": {
+      "srcText": 2,
+      "weak": 0
+    },
+    "test-sandbox-net.mjs": {
+      "srcText": 1,
+      "weak": 0
+    },
+    "test-slot-kev.mjs": {
+      "srcText": 7,
+      "weak": 0
+    },
+    "test-status-labels.mjs": {
+      "srcText": 5,
+      "weak": 0
+    },
+    "test-theme-toggle.mjs": {
+      "srcText": 2,
+      "weak": 0
+    },
+    "test-vault-equivalence.mjs": {
+      "srcText": 6,
+      "weak": 0
+    },
+    "test-version-notice.mjs": {
+      "srcText": 9,
+      "weak": 1
+    }
+  }
+}

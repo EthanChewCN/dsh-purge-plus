@@ -43,11 +43,26 @@ if (!fs.existsSync(BASELINE)) {
 }
 const doc = JSON.parse(fs.readFileSync(BASELINE, "utf8"));
 const KEY_RE = /^test-[a-z0-9-]+\.mjs$/;
+
+/* 自指脚本：它自己就在验基线，不能进基线。
+   test-assertion-baseline.mjs 会拿真基线做「自洽」断言（基线 N · 实测 M · skip 差额），
+   基线一过期它就红；而 `--update` 又要求所有脚本先跑绿 —— 两个条件互锁，死结。
+   所以它必须排除，且**只能**排除它：下面那条完整性判据会挡住「顺手多排几个」。 */
+const SELF_TESTS = new Set(["test-assertion-baseline.mjs"]);
+
 const entries = Object.entries(doc.scripts || {}).filter(([k]) => KEY_RE.test(k));
 if (entries.length === 0) {
   console.error("✗ 基线里没有任何 test-*.mjs 条目（门禁会退化成「全部放行」）");
   process.exit(1);
 }
+
+/* 完整性（R26）：磁盘上每一个 test-*.mjs 都必须在基线里。
+   以前只遍历基线自己的键 —— 新建一个 test-*.mjs 就自动逃出这条门禁，
+   而 [60] 只查「条目数 ≥ 40」这个地板，多一个少一个它看不出来。 */
+const onDisk = fs.readdirSync(path.join(ROOT, "scripts"))
+  .filter((n) => KEY_RE.test(n))
+  .filter((n) => !SELF_TESTS.has(n));
+const absentFromBaseline = onDisk.filter((n) => !entries.some(([k]) => k === n));
 
 /** 跑一个脚本，取汇总行。判据与 [50] 一致：退出码 0 且失败数 0。 */
 function run(name) {
@@ -68,7 +83,13 @@ function run(name) {
   return { name, code, passed: Number(m[1]), failed: Number(m[2]), total: Number(m[1]) + Number(m[2]) };
 }
 
-const results = entries.map(([name]) => ({ ...run(name), name, base: doc.scripts[name] }));
+/* 跑的对象是「基线里的 ∪ 磁盘上新出现的」：只跑基线自己的键，新脚本就永远
+   进不来 —— 上面那条完整性判据会一直红，而 `--update` 又只重写它跑过的那批，
+   于是红到永远。这正是 R26 第一版踩的坑（`--update` 跑完仍然报同一个 FAIL）。 */
+const toRun = [...new Set([...entries.map(([k]) => k), ...onDisk])];
+const results = toRun.map((name) => ({
+  ...run(name), name, base: name in (doc.scripts || {}) ? doc.scripts[name] : undefined,
+}));
 const problems = [];
 const raised = [];
 /* 「本副本跑不到的脚本」与「少了断言的脚本」是两件事，必须分开：
@@ -87,6 +108,9 @@ for (const r of results) {
     problems.push(`${r.name}：${r.passed} 通过 / ${r.failed} 失败（exit ${r.code}）—— 脚本本身红了`);
     continue;
   }
+  /* 基线里没有它（新脚本）：不是「少了断言」，是「还没登记」。
+     登记由 --update 做，正常跑的时候由 registryProblems 报红。 */
+  if (r.base === undefined) continue;
   if (r.total < r.base && doc.skipped && doc.skipped[r.name] === true) {
     skippedHere.push(`${r.name}：${r.total} 条（基线 ${r.base}，本副本跳过环境相关的用例）`);
   } else if (r.total < r.base) {
@@ -94,6 +118,17 @@ for (const r of results) {
   } else if (r.total > r.base) {
     raised.push(`${r.name}：${r.total} > 基线 ${r.base}（加断言是好事，但要更新基线）`);
   }
+}
+
+/* 没登记的脚本也算失败：它们的断言数没人看着。
+   但这两条不能挡住 `--update` —— 它们正是 update 要修的东西，挡在一起就死锁了。 */
+const registryProblems = [];
+if (absentFromBaseline.length > 0) {
+  registryProblems.push(`有 ${absentFromBaseline.length} 个 test-*.mjs 不在基线里（新脚本要显式登记）：${absentFromBaseline.join("、")}`);
+}
+const stale = entries.filter(([k]) => !onDisk.includes(k)).map(([k]) => k);
+if (stale.length > 0) {
+  registryProblems.push(`基线里有 ${stale.length} 个脚本已不存在（基线过期）：${stale.join("、")}`);
 }
 
 const current = Object.fromEntries(results.filter((r) => !r.missing && !r.noSummary).map((r) => [r.name, r.total]));
@@ -118,6 +153,7 @@ if (doUpdate) {
 
 const sumBase = results.reduce((a, r) => a + (r.base || 0), 0);
 const sumNow = results.reduce((a, r) => a + (r.total || 0), 0);
+const allProblems = [...problems, ...registryProblems];
 const result = {
   baseline: BASELINE,
   skippedHere,
@@ -125,8 +161,8 @@ const result = {
   baselineTotal: sumBase,
   currentTotal: sumNow,
   raised,
-  problems,
-  ok: problems.length === 0,
+  problems: allProblems,
+  ok: allProblems.length === 0,
 };
 
 if (asJson) {
@@ -137,6 +173,6 @@ if (asJson) {
   for (const r of skippedHere) console.log(`  ○ ${r}`);
 } else {
   console.log(`断言基线：${results.length} 个脚本 · 当前 ${sumNow} 条 / 基线 ${sumBase} 条`);
-  for (const p of problems) console.error(`  FAIL ${p}`);
+  for (const p of allProblems) console.error(`  FAIL ${p}`);
 }
 process.exit(result.ok ? 0 : 1);

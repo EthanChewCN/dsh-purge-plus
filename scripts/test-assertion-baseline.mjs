@@ -25,6 +25,16 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "assert-base-"));
 const SCRIPTS = path.join(tmp, "scripts");
 fs.mkdirSync(SCRIPTS, { recursive: true });
 
+/* R26：每个用例必须先清空合成 scripts/（只留判定器自己）。
+   在此之前所有用例共用一个目录，前面用例留下的**故意弄坏的**脚本会被后面的
+   `--update` 一起跑到 —— 于是「有红时拒绝更新」这条正确行为把 [9] 判成了失败。
+   共享可变夹具制造的失败，读起来像是判定器坏了，实际是夹具脏了。 */
+function resetFixtures() {
+  for (const f of fs.readdirSync(SCRIPTS)) {
+    if (f !== "check-assertion-baseline.mjs") fs.rmSync(path.join(SCRIPTS, f), { force: true });
+  }
+}
+
 /** 造一个「回归脚本」：打 n 条断言，failed 条失败。 */
 function makeTest(name, { n = 10, failed = 0, exitCode } = {}) {
   const lines = [`let bad = 0;`];
@@ -75,6 +85,7 @@ process.on("exit", () => restoreRealBaseline());
 
 console.log("[1] 断言数与基线相同 → 通过");
 {
+  resetFixtures();
   makeTest("test-alpha.mjs", { n: 10 });
   makeTest("test-beta.mjs", { n: 6 });
   const b = writeBaseline({ "test-alpha.mjs": 10, "test-beta.mjs": 6 });
@@ -86,6 +97,7 @@ console.log("[1] 断言数与基线相同 → 通过");
 
 console.log("[2] 删掉一半断言（仍全绿）→ 必须红（这是旧手写常量漏掉的形状）");
 {
+  resetFixtures();
   makeTest("test-alpha.mjs", { n: 5 });
   const b = writeBaseline({ "test-alpha.mjs": 10, "test-beta.mjs": 6 });
   const r = run2(b);
@@ -96,6 +108,7 @@ console.log("[2] 删掉一半断言（仍全绿）→ 必须红（这是旧手�
 
 console.log("[3] 断言变多 → 不判红，但要提示更新基线");
 {
+  resetFixtures();
   makeTest("test-alpha.mjs", { n: 12 });
   makeTest("test-beta.mjs", { n: 6 });
   const b = writeBaseline({ "test-alpha.mjs": 10, "test-beta.mjs": 6 });
@@ -107,6 +120,7 @@ console.log("[3] 断言变多 → 不判红，但要提示更新基线");
 
 console.log("[4] 脚本本身红了 → 必须红（不能只看条数）");
 {
+  resetFixtures();
   makeTest("test-alpha.mjs", { n: 10, failed: 3 });
   const b = writeBaseline({ "test-alpha.mjs": 10 });
   const r = run2(b);
@@ -117,6 +131,7 @@ console.log("[4] 脚本本身红了 → 必须红（不能只看条数）");
 
 console.log("[5] 脚本消失 → 必须红（基线里有它，盘上没有）");
 {
+  resetFixtures();
   fs.rmSync(path.join(SCRIPTS, "test-alpha.mjs"), { force: true });
   makeTest("test-beta.mjs", { n: 6 });
   const b = writeBaseline({ "test-alpha.mjs": 10, "test-beta.mjs": 6 });
@@ -128,6 +143,7 @@ console.log("[5] 脚本消失 → 必须红（基线里有它，盘上没有）"
 
 console.log("[6] 跑到一半崩（没有汇总行）→ 必须红");
 {
+  resetFixtures();
   fs.writeFileSync(path.join(SCRIPTS, "test-crash.mjs"), 'throw new Error("boom");\n', "utf8");
   const b = writeBaseline({ "test-crash.mjs": 3 });
   const r = run2(b);
@@ -138,6 +154,7 @@ console.log("[6] 跑到一半崩（没有汇总行）→ 必须红");
 
 console.log("[7] 基线文件不存在 → 必须红（缺基线就是「全部放行」）");
 {
+  resetFixtures();
   const r = run2(path.join(tmp, "no-such-baseline.json"));
   r.code !== 0 && /基线文件不存在/.test(r.out)
     ? ok("缺基线被拒")
@@ -146,6 +163,7 @@ console.log("[7] 基线文件不存在 → 必须红（缺基线就是「全部�
 
 console.log("[8] 基线为空（没有任何 test-*.mjs 条目）→ 必须红");
 {
+  resetFixtures();
   const b = writeBaseline({ "not-a-test.json": 5 });
   const r = run2(b);
   r.code !== 0 && /没有任何 test-\*\.mjs 条目/.test(r.out)
@@ -155,6 +173,7 @@ console.log("[8] 基线为空（没有任何 test-*.mjs 条目）→ 必须红")
 
 console.log("[9] --update 会把当前实测写回基线，但有红时拒绝");
 {
+  resetFixtures();
   makeTest("test-gamma.mjs", { n: 7 });
   const b = writeBaseline({ "test-gamma.mjs": 5 });
   const r1 = run2(b, ["--update"]);
@@ -172,6 +191,7 @@ console.log("[9] --update 会把当前实测写回基线，但有红时拒绝");
 
 console.log("[10] 真实仓库的基线必须自洽（基线就在本仓库里）");
 {
+  resetFixtures();
   /* 这一条是**棘轮**：当前实测必须等于基线。
      第一版写成「跑一遍判定器，退出码 0 就算绿」—— 那是错的：基线被抬高 1 条时
      判定器判红（少 1 条），但这里只看退出码，所以照样绿。审计的变异 M86

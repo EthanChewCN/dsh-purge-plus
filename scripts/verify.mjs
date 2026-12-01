@@ -13,6 +13,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFileSync, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
+import { pathToFileURL } from "node:url";
 import { resolveRepo } from "../overlay/edits.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -1715,6 +1716,18 @@ console.log("[31] 验收组数口径（文档 vs 自身）");  // 结构
   contiguous && orphan.length === 0
     ? ok(`组号连续 1–${nums.length}，另有 ${suffixed.length} 个子检查（${suffixed.join(" ")}），共 ${total} 组`)
     : bad(`组号不连续或缺基组：数字 ${nums.join(",")} · 子检查 ${suffixed.join(",")} · 无基组 ${orphan.join(",")}`);
+
+  /* R26：这里用的是「宽松」正则（只认 `[N]`），而 check-proof-classes 用的是
+     「严格」正则（还要求标题后面紧跟 `")`）。两套口径曾经算出不同的组数，
+     而没有任何东西比对它们 —— 那正是 R23 审计点过的「同一份文件两套账」。
+     现在把两套都算一遍，集合必须完全相同。 */
+  const strictIds = [...selfSrc.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\][^"]*"\)(.*)$/gm)].map((m) => m[1]);
+  const strictUniq = new Set(strictIds);
+  const onlyLoose = uniq.filter((i) => !strictUniq.has(i));
+  const onlyStrict = [...strictUniq].filter((i) => !uniq.includes(i));
+  onlyLoose.length === 0 && onlyStrict.length === 0
+    ? ok(`两套组号口径一致（宽松 ${total} / 严格 ${strictUniq.size}）`)
+    : bad(`组号口径不一致：只在宽松里 ${onlyLoose.join(",") || "无"} · 只在严格里 ${onlyStrict.join(",") || "无"}`);
   for (const [file, re] of [
     ["README.md", /(\d+) 组只读/g],
     ["README.en.md", /(\d+) read-only checks/g],
@@ -2655,39 +2668,57 @@ console.log("[49] 构建输入受版本控制");  // 回归 test-tracked.mjs
         : bad(`输入集合只有 ${m[1]} 个，枚举口径被改坏了`);
     }
 
-    /* helpers 清单一致性（R25）：build.mjs 里 `const helpers = [...]` 决定哪些
-       非 test-* 的脚本随包分发，check-tracked.mjs 里有一份**手抄的副本**用来枚举
-       构建输入。两份清单一旦漂开，「克隆能重建出包」的枚举就少算了文件，
-       而 check-tracked 自己发现不了（它就是那个枚举）。
-       这里读 build.mjs 现算，两边逐字比对。 */
+    /* 构建输入清单只有一份（R26）：清单住在 scripts/build-inputs.mjs，
+       build.mjs 与 check-tracked.mjs 都 import 它。R25 时是两份手抄的账，
+       漂开时没有任何东西会红 —— 因为 check-tracked 自己就是那个枚举。
+       现在判据反过来：**不许再出现内联字面量清单**，且两个调用方都必须 import。
+       这比「两边逐字比对」强，因为它防的是「再抄一份」这个动作本身。 */
     {
-      /* 只比「随包的辅助脚本」这一件事。两份清单职责不同：
-           build 的 helpers 是「拷进包里的非 test-* 脚本」；
-           check-tracked 的 shippedHelpers 是「构建要读的全部输入」，里面还有
-           build-cve-db.mjs（构建器）与两份基线 json（构建期拷过去）。
-           所以判据是**子集关系**：build 列的每一个都必须在 check-tracked 里。 */
       const buildSrc49 = fs.readFileSync(path.join(ROOT, "scripts", "build.mjs"), "utf8");
-      const hm = buildSrc49.match(/const helpers = \[([\s\S]*?)\];/);
-      const tm = fs.readFileSync(path.join(ROOT, "scripts", "check-tracked.mjs"), "utf8")
-        .match(/const shippedHelpers = \[([\s\S]*?)\];/);
-      if (!hm || !tm) {
-        bad("读不出 helpers / shippedHelpers 清单（形状变了，本组无法核对）");
+      const trackedSrc49 = fs.readFileSync(path.join(ROOT, "scripts", "check-tracked.mjs"), "utf8");
+      const modPath = path.join(ROOT, "scripts", "build-inputs.mjs");
+      if (!fs.existsSync(modPath)) {
+        bad("缺少 scripts/build-inputs.mjs（构建输入的唯一定义处）");
       } else {
-        const list = (src) => [...src.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort();
-        const inBuild = list(hm[1]);
-        const inTracked = list(tm[1]);
-        /* build 会把自己（build.mjs）也读一遍，check-tracked 单独把 build.mjs 和
-           自己加进输入，两者对这两项的处理方式不同 —— 比对时排除。 */
-        const skip = new Set(["build.mjs", "check-tracked.mjs"]);
-        /* 单向判据：build 列的每一个都必须在 check-tracked 里。
-           check-tracked 多出来的是它自己的职责（build-cve-db 构建器、两份基线 json、
-           check-scope.mjs），那些不是「随包辅助脚本」，不该被要求出现在 build 的 helpers 里。
-           反过来（build 有、check-tracked 没有）才是真漂移：包里有这文件，
-           但「克隆能重建」的枚举不认它。 */
-        const onlyBuild = inBuild.filter((n) => !skip.has(n) && !inTracked.includes(n));
-        onlyBuild.length === 0
-          ? ok(`随包辅助脚本 ${inBuild.filter((n) => !skip.has(n)).length} 个都在 check-tracked 的输入枚举里`)
-          : bad(`辅助脚本清单漂了：build 有但 check-tracked 没枚举 [${onlyBuild.join(",")}]`);
+        const mod = await import(pathToFileURL(modPath).href);
+        const sets = { SHIPPED_HELPERS: mod.SHIPPED_HELPERS, SHIPPED_DATA: mod.SHIPPED_DATA, BUILD_INPUTS: mod.BUILD_INPUTS };
+        const shapeBad = Object.entries(sets)
+          .filter(([, v]) => !Array.isArray(v) || v.length === 0)
+          .map(([k]) => k);
+        shapeBad.length === 0
+          ? ok(`构建输入清单集中定义：辅助脚本 ${sets.SHIPPED_HELPERS.length} · 数据 ${sets.SHIPPED_DATA.length} · 输入 ${sets.BUILD_INPUTS.length}`)
+          : bad(`build-inputs.mjs 的清单形状不对：${shapeBad.join("、")}`);
+
+        /* ① 两个调用方都必须 import 这个模块 */
+        for (const [file, text] of [["build.mjs", buildSrc49], ["check-tracked.mjs", trackedSrc49]]) {
+          /from\s+["']\.\/build-inputs\.mjs["']/.test(text)
+            ? ok(`${file} 从 build-inputs.mjs 取清单`)
+            : bad(`${file} 没有 import ./build-inputs.mjs（清单又抄回本地了？）`);
+        }
+        /* ② 不许再出现内联的清单字面量（旧形状：const helpers = [...] / const shippedHelpers = [...]） */
+        const inline = [["build.mjs", buildSrc49, /const\s+helpers\s*=\s*\[/],
+          ["check-tracked.mjs", trackedSrc49, /const\s+shippedHelpers\s*=\s*\[/]]
+          .filter(([, text, re]) => re.test(text)).map(([f]) => f);
+        inline.length === 0
+          ? ok("两处都不再有内联清单字面量（只有一份定义）")
+          : bad(`又出现了内联清单：${inline.join("、")}`);
+
+        /* ③ 清单里的文件必须真的存在 —— 少一个，构建就会少拷一个 */
+        const absent = sets.BUILD_INPUTS.filter((n) => !fs.existsSync(path.join(ROOT, "scripts", n)));
+        absent.length === 0
+          ? ok(`清单里 ${sets.BUILD_INPUTS.length} 个文件全部存在`)
+          : bad(`清单登记了不存在的文件：${absent.join("、")}`);
+
+        /* ④ 交叉核对：清单必须覆盖「包内 scripts/ 下本仓库提供的每一个非 test-* 文件」。
+           这一条不依赖谁记得更新 —— 新增一个文件却没登记，它会红。 */
+        const repoOwn = fs.readdirSync(path.join(ROOT, "scripts"))
+          .filter((n) => !/^test-.*\.mjs$/.test(n));
+        const nonBuild = mod.NON_BUILD_FILES || [];
+        const unlisted = repoOwn
+          .filter((n) => !sets.BUILD_INPUTS.includes(n) && !nonBuild.includes(n));
+        unlisted.length === 0
+          ? ok(`scripts/ 下 ${repoOwn.length} 个非 test-* 文件全部有归属（输入 ${repoOwn.length - nonBuild.length} / 非输入 ${nonBuild.length}）`)
+          : bad(`scripts/ 下有文件既不算构建输入、也没声明为非输入：${unlisted.join("、")}`);
       }
     }
 
@@ -3330,6 +3361,55 @@ console.log("[60] 断言基线（每个回归脚本的断言数只许增不许�
       for (const line of out.split("\n").filter((l) => l.startsWith("  · "))) {
         console.log(`     ${line.trim()}`);
       }
+    }
+  }
+}
+
+// [61] 断言形态（写了断言，但那条断言不测任何东西）
+// [60] 只锁「每个脚本有多少条断言」，[46] 只证明「改坏一处至少有一条断言会响」。
+// 两者之间有一整类东西它们都看不见：断言写了、数量也对，但它永远为真。
+// R11 的 18 条缺陷就是在「44/45 组全绿」下活着的 —— 当时的问题正是断言只证明
+// 「这行字符串还在文件里」。
+//
+// 这一组查两种**硬失败**（语法级、零歧义）与两种**棘轮**：
+//   硬失败：参数倒置（ok(说明, 条件) 调一个 (cond, label) 签名的函数）
+//   硬失败：多余实参（辅助函数只收 1 个，调用给 2 个 —— 多的话被静默丢弃）
+//   棘轮：  弱断言（ok(true, …) 的条数）
+//   棘轮：  源文本断言（<readFileSync 的变量>.includes(…) 的条数）
+console.log("[61] 断言形态（参数倒置 / 多余实参 / 弱断言 / 源文本断言）");  // 回归 test-assertion-intent.mjs
+{
+  const script = path.join(ROOT, "scripts", "check-assertion-intent.mjs");
+  if (!fs.existsSync(script)) {
+    bad("缺少 scripts/check-assertion-intent.mjs，断言形态闸门不存在");
+  } else {
+    let out = "";
+    let code = 0;
+    try {
+      out = execFileSync(process.execPath, [script], {
+        cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 300000,
+      });
+    } catch (e) {
+      out = `${e.stdout || ""}${e.stderr || ""}`;
+      code = e.status ?? 1;
+    }
+    const m = out.match(/断言形态：(\d+) 个脚本 · (\d+) 个调用点 · 倒置 (\d+) \/ 多余实参 (\d+)/);
+    if (code !== 0) {
+      bad(`断言形态不通过：${out.split("\n").filter((l) => l.includes("FAIL")).join(" · ") || out.trim().slice(-200)}`);
+    } else if (!m) {
+      bad("断言形态没有输出计数（脚本可能被改成空壳）");
+    } else {
+      ok(`${m[1]} 个脚本 / ${m[2]} 个调用点：参数倒置 ${m[3]} · 多余实参 ${m[4]}`);
+      const st = out.match(/源文本断言 (\d+)（基线 (\d+)）/);
+      const wk = out.match(/弱断言 (\d+)（基线 (\d+)）/);
+      ok(`源文本断言 ${st ? st[1] : "?"} 处（基线 ${st ? st[2] : "?"}，只许减）`);
+      ok(`弱断言 ${wk ? wk[1] : "?"} 处（基线 ${wk ? wk[2] : "?"}，只许减）`);
+      /* 两头地板：调用点被清空、或基线文件被重写成空表，这一组照样会绿。 */
+      Number(m[2]) >= 1500
+        ? ok(`扫描到 ${m[2]} 个断言调用点（下限 1500）`)
+        : bad(`只扫到 ${m[2]} 个调用点，下限 1500 —— 扫描口径被改坏了`);
+      Number(st && st[2]) >= 80
+        ? ok(`源文本断言基线 ${st[2]} 处（下限 80）`)
+        : bad(`源文本断言基线只有 ${st && st[2]} 处，下限 80 —— 基线被清空了`);
     }
   }
 }

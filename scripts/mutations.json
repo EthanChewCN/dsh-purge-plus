@@ -814,5 +814,49 @@
       60
     ],
     "why": "断言基线被抬高 1 条：同样放行少一条断言 —— 抬高基线就是放宽门禁（第一版 [10] 只看退出码，漏的正是这个方向）"
+  },
+  {
+    "id": "M88-intent-inverted-off",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "      if (sig.length >= 1 && BOOL_PARAM.test(sig[0]) && isPureStringLiteral(args[0]) && args.length >= 2) {",
+    "replace": "      if (false && BOOL_PARAM.test(sig[0]) && isPureStringLiteral(args[0]) && args.length >= 2) {",
+    "test": "test-assertion-intent.mjs",
+    "groups": [
+      61
+    ],
+    "why": "参数倒置判定失效：ok(说明, 条件) 这种调用会被当成正常断言，条件被丢弃、断言恒真"
+  },
+  {
+    "id": "M89-intent-extra-off",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "      if (sig.length === 1 && args.length >= 2) {",
+    "replace": "      if (false) {",
+    "test": "test-assertion-intent.mjs",
+    "groups": [
+      61
+    ],
+    "why": "多余实参判定失效：只声明 1 个形参的辅助函数收 2 个实参时，那句话被静默丢弃却没人报"
+  },
+  {
+    "id": "M90-intent-template-unmasked",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "        blank(segStart, j);\n        i = j + 1; continue;",
+    "replace": "        void segStart;\n        i = j + 1; continue;",
+    "test": "test-assertion-intent.mjs",
+    "groups": [
+      61
+    ],
+    "why": "模板串的字面部分不再被抹掉：夹具字符串里写的 ok(...) 会被当成真实调用，判定器开始误报"
+  },
+  {
+    "id": "M91-intent-ratchet-reversed",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "    if (now > was) grew.push(",
+    "replace": "    if (now < was) grew.push(",
+    "test": "test-assertion-intent.mjs",
+    "groups": [
+      61
+    ],
+    "why": "棘轮方向反过来：断言强度变弱不再报，反而把「减少源文本断言」这个改善判成违规"
   }
 ]

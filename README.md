@@ -54,7 +54,7 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 ```
 基座   dsh-purge Community   MIT         宿主补丁 · 补丁引擎 · 运维层
 移植   dsh-purge safe        Apache-2.0  能力面更宽的一条支线
-结果   dsh-purge-plus        独立变体     96 条补丁 · 63 组只读验收
+结果   dsh-purge-plus        独立变体     96 条补丁 · 64 组只读验收
 ```
 
 本仓库**不是** community 的 fork，也**不是** safe 的 fork。它把两个上游都当作只读输入：
@@ -172,7 +172,7 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ```bash
 node scripts/build.mjs      # → dist/dsh-purge-plus-<ver>.tgz
-node scripts/verify.mjs     # 63 组只读验收，不动宿主
+node scripts/verify.mjs     # 64 组只读验收，不动宿主
 ```
 
 然后同上：面板 → 插件 → 从文件安装 → 选 `dist/dsh-purge-plus-<ver>.tgz` → 重启 DSH。
@@ -258,7 +258,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | 换 vendor | 整目录替换 `vendor/community` | — |
 | 重放 overlay | 345 条锚点编辑逐条插入 | 命中数不符 → **构建中止**，打印文件与锚点 |
 | 重建 | vendor + overlay → `dist/package` → tgz | 断言不符 → 中止 |
-| 验收 | 63 组只读检查 | 任一组红 → 非零退出 |
+| 验收 | 64 组只读检查 | 任一组红 → 非零退出 |
 
 锚点「恰好命中 N 次」是硬约束：命中 0 次 = 宿主升级后锚点烂了；命中 ≥2 次 = 会打歪。两种情况都直接失败。
 
@@ -311,7 +311,7 @@ overlay/snippets/          注入产物的长段代码（页签、图表、报�
 overlay/edits.mjs          345 条锚点编辑清单
 overlay/repo.json          仓库坐标 + 本仓库修订号
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         63 组只读验收
+scripts/verify.mjs         64 组只读验收
 scripts/check-rebuild.mjs  克隆重建一致性（发布前跑一次）
 scripts/test-*.mjs         43 个行为回归（被 verify [33] 汇总执行）
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → 本机 CVE 底库
