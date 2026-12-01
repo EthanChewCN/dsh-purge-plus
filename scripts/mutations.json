@@ -792,5 +792,27 @@
       13
     ],
     "why": "会话关系图不再过滤指向已删靶标的绑定：图上出现连不到根的孤点、count_by_engagement 多算（[13] 声明了 test-p20.mjs，此前一条变异都没有）"
+  },
+  {
+    "id": "M86-assertion-baseline-drop",
+    "file": "scripts/assertion-baseline.json",
+    "find": "\"test-r11-fixes.mjs\": 46,",
+    "replace": "\"test-r11-fixes.mjs\": 45,",
+    "test": "test-assertion-baseline.mjs",
+    "groups": [
+      60
+    ],
+    "why": "断言基线被压低 1 条：脚本少一条断言也放行 —— 手写常量时代漏掉的正是这个方向（基线 = 静止的地板）"
+  },
+  {
+    "id": "M87-assertion-baseline-inflate",
+    "file": "scripts/assertion-baseline.json",
+    "find": "\"test-r11-fixes.mjs\": 46,",
+    "replace": "\"test-r11-fixes.mjs\": 47,",
+    "test": "test-assertion-baseline.mjs",
+    "groups": [
+      60
+    ],
+    "why": "断言基线被抬高 1 条：同样放行少一条断言 —— 抬高基线就是放宽门禁（第一版 [10] 只看退出码，漏的正是这个方向）"
   }
 ]

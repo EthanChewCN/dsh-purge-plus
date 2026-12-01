@@ -3255,6 +3255,49 @@ console.log("[56] 作用域闸门（AST 级：任何引用都必须能在本文�
   }
 }
 
+console.log("[60] 断言基线（每个回归脚本的断言数只许增不许减）");  // 回归 test-assertion-baseline.mjs
+{
+  /* 门禁审计 D §2.5：断言下限以前是手写常量（46/40、29/25、34/30、15/12，
+     余量只有 6/4/4/3），删掉某个脚本一半的断言不会被任何门禁发现 ——
+     常量不会随脚本变化而移动。
+     现在判据是快照棘轮：scripts/assertion-baseline.json 记着每个脚本今天的断言数，
+     少 1 条就红，多了只提示更新基线（加断言是好事，但更新是人的决定）。 */
+  const script = path.join(ROOT, "scripts", "check-assertion-baseline.mjs");
+  if (!fs.existsSync(script)) {
+    bad("缺少 scripts/check-assertion-baseline.mjs，断言基线闸门不存在");
+  } else {
+    let out = "";
+    let code = 0;
+    try {
+      out = execFileSync(process.execPath, [script], {
+        cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 600000,
+      });
+    } catch (e) {
+      out = `${e.stdout || ""}${e.stderr || ""}`;
+      code = e.status ?? 1;
+    }
+    const m = out.match(/断言基线：(\d+) 个脚本 · 当前 (\d+) 条 \/ 基线 (\d+) 条/);
+    if (code !== 0) {
+      bad(`断言基线不通过：${out.split("\n").filter((l) => l.includes("FAIL")).join(" · ") || out.trim().slice(-200)}`);
+    } else if (!m) {
+      bad("断言基线没有输出计数（脚本可能被改成空壳）");
+    } else {
+      ok(`${m[1]} 个回归脚本的断言数都不少于基线（当前 ${m[2]} / 基线 ${m[3]}）`);
+      /* 「只许增不许减」的两头都要有地板：基线文件被清空、或条目数被改成 3 个，
+         这一组照样会绿。 */
+      Number(m[1]) >= 40
+        ? ok(`基线覆盖 ${m[1]} 个脚本（下限 40）`)
+        : bad(`基线只覆盖 ${m[1]} 个脚本，下限 40 —— 枚举口径被改坏了`);
+      Number(m[3]) >= 1600
+        ? ok(`基线合计 ${m[3]} 条断言（下限 1600）`)
+        : bad(`基线合计只有 ${m[3]} 条断言，下限 1600 —— 基线被重写过`);
+      for (const line of out.split("\n").filter((l) => l.startsWith("  · "))) {
+        console.log(`     ${line.trim()}`);
+      }
+    }
+  }
+}
+
 console.log("");
 if (failed) { console.error(`验收失败：${failed} 项`); process.exit(1); }
 console.log("验收通过（本次全程只读，宿主未被修改）。");

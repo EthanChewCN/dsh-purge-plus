@@ -54,7 +54,7 @@ It does not change the model, the cloud account, or upload prompts and configura
 ```
 base    dsh-purge Community   MIT         host patches · patch engine · ops layer
 port    dsh-purge safe        Apache-2.0  a branch with a wider capability surface
-result  dsh-purge-plus        variant     96 patches · 62 read-only checks
+result  dsh-purge-plus        variant     96 patches · 63 read-only checks
 ```
 
 This repo is **not** a fork of community and **not** a fork of safe. It treats both upstreams as read-only inputs:
@@ -166,7 +166,7 @@ The repository root is **not** an installable package (there is no `package.json
 
 ```bash
 node scripts/build.mjs      # → dist/dsh-purge-plus-<ver>.tgz
-node scripts/verify.mjs     # 62 read-only checks, host untouched
+node scripts/verify.mjs     # 63 read-only checks, host untouched
 ```
 
 Then as above: panel → Plugins → Install from file → pick `dist/dsh-purge-plus-<ver>.tgz` → restart DSH.
@@ -251,7 +251,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Swap vendor | replace `vendor/community` wholesale | — |
 | Replay overlay | apply 345 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
-| Verify | 62 read-only checks | any red → non-zero exit |
+| Verify | 63 read-only checks | any red → non-zero exit |
 
 "Exactly N hits" is a hard constraint: 0 hits means the anchor rotted after a host upgrade; ≥2 means it would patch the wrong place. Both fail the build.
 
@@ -304,7 +304,7 @@ overlay/snippets/          long code blocks injected into the product (tabs, cha
 overlay/edits.mjs          345 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         62 read-only checks
+scripts/verify.mjs         63 read-only checks
 scripts/check-rebuild.mjs  clone-rebuild consistency (before release)
 scripts/test-*.mjs         43 behavioural regressions (run by verify [33])
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → local CVE base DB

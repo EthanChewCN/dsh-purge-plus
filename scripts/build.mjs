@@ -73,6 +73,20 @@ log(`✓ overlay/files 覆盖完成`);
   }
 }
 
+/* 断言基线（R25）同理：verify 的 [60] 组要读它判「哪个脚本少了断言」。
+   没有它，装好的包里这一组只能退化成「全部放行」。 */
+{
+  const src = path.join(ROOT, "scripts", "assertion-baseline.json");
+  const dst = path.join(PKG, "scripts", "assertion-baseline.json");
+  if (fs.existsSync(src)) {
+    fs.mkdirSync(path.dirname(dst), { recursive: true });
+    fs.copyFileSync(src, dst);
+    log(`✓ scripts/assertion-baseline.json 已随包分发`);
+  } else {
+    log(`  ⚠ 断言基线不存在，装包后 [60] 组会红`);
+  }
+}
+
 {
   const src = path.join(ROOT, "scripts", "build-cve-db.mjs");
   const dst = path.join(PKG, "scripts", "build-cve-db.mjs");
@@ -106,7 +120,7 @@ log(`✓ overlay/files 覆盖完成`);
      [45] 有一组断言盯着这份依赖清单。 */
   const helpers = ["verify.mjs", "check-op-contract.mjs", "check-proof-classes.mjs",
     "check-mutation-coverage.mjs", "check-vendor-drift.mjs", "check-tracked.mjs",
-    "check-scope.mjs",
+    "check-scope.mjs", "check-assertion-baseline.mjs", "content-digest.mjs",
     "mutate-check.mjs", "mutations.json"];
   const shippedHelpers = [];
   for (const name of helpers) {
