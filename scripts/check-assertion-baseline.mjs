@@ -36,6 +36,11 @@ const ROOT = path.resolve(import.meta.dirname, "..");
 const BASELINE = path.resolve(argOf("baseline", path.join(ROOT, "scripts", "assertion-baseline.json")));
 const asJson = argv.includes("--json");
 const doUpdate = argv.includes("--update");
+/* 「删除 / 减少」是合法动作，但必须是人明确点头的。
+   不加这个口子的话 `--update` 对这两种情形永远拒绝（死锁）：删掉一个脚本、
+   或某个脚本确实该少几条断言时，唯一出路是手改 JSON —— 手改没有记录、也不可审计。
+   R26 审计 §4.3 实测过这个死锁。 */
+const allowShrink = argv.includes("--allow-shrink");
 
 if (!fs.existsSync(BASELINE)) {
   console.error(`✗ 基线文件不存在：${BASELINE}`);
@@ -78,7 +83,12 @@ function run(name) {
     code = e.status === undefined ? 1 : e.status;
     out = `${e.stdout || ""}${e.stderr || ""}`;
   }
-  const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
+  /* 取**最后一处**汇总行，不是第一处。
+     R26 实测：某个测试的标题里写了「打印「1 通过 / 0 失败」骗不过去」，
+     第一处匹配就落在标题上，于是这个脚本的断言数被记成 1（真实 17）。
+     汇总行按约定是最后打印的，取最后一个匹配才对。 */
+  const all = [...out.matchAll(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/g)];
+  const m = all.length ? all[all.length - 1] : null;
   if (!m) return { name, code, noSummary: true, out };
   return { name, code, passed: Number(m[1]), failed: Number(m[2]), total: Number(m[1]) + Number(m[2]) };
 }
@@ -92,6 +102,8 @@ const results = toRun.map((name) => ({
 }));
 const problems = [];
 const raised = [];
+/* 「变少 / 消失」单独一类：正常跑要红，但 `--update --allow-shrink` 允许写回。 */
+const shrunk = [];
 /* 「本副本跑不到的脚本」与「少了断言的脚本」是两件事，必须分开：
    test-anchor-idempotent.mjs 在仓库里跑金丝雀 + 真实锚点（5 条），
    在装好的包里 vendor/ 不随包分发，它只能跑金丝雀（2 条）——
@@ -102,7 +114,7 @@ const raised = [];
 const skippedHere = [];
 
 for (const r of results) {
-  if (r.missing) { problems.push(`${r.name}：脚本不存在（基线里有它）`); continue; }
+  if (r.missing) { shrunk.push(`${r.name}：脚本不存在（基线里有它）`); continue; }
   if (r.noSummary) { problems.push(`${r.name}：没跑到汇总行（exit ${r.code}）`); continue; }
   if (r.code !== 0 || r.failed !== 0) {
     problems.push(`${r.name}：${r.passed} 通过 / ${r.failed} 失败（exit ${r.code}）—— 脚本本身红了`);
@@ -114,7 +126,7 @@ for (const r of results) {
   if (r.total < r.base && doc.skipped && doc.skipped[r.name] === true) {
     skippedHere.push(`${r.name}：${r.total} 条（基线 ${r.base}，本副本跳过环境相关的用例）`);
   } else if (r.total < r.base) {
-    problems.push(`${r.name}：断言 ${r.total} 条 < 基线 ${r.base} 条（少 ${r.base - r.total} 条）`);
+    shrunk.push(`${r.name}：断言 ${r.total} 条 < 基线 ${r.base} 条（少 ${r.base - r.total} 条）`);
   } else if (r.total > r.base) {
     raised.push(`${r.name}：${r.total} > 基线 ${r.base}（加断言是好事，但要更新基线）`);
   }
@@ -126,6 +138,12 @@ const registryProblems = [];
 if (absentFromBaseline.length > 0) {
   registryProblems.push(`有 ${absentFromBaseline.length} 个 test-*.mjs 不在基线里（新脚本要显式登记）：${absentFromBaseline.join("、")}`);
 }
+/* 自指排除名单必须恰好 1 个（R26 审计 §4.2 第 3 条）：
+   注释写着「只能排除它」，但代码里没有这条约束 —— 往 SELF_TESTS 里加第二个名字
+   并从基线删掉对应条目，门禁照样绿。现在把它变成断言。 */
+if (SELF_TESTS.size !== 1) {
+  registryProblems.push(`SELF_TESTS 只能有 1 项（自指脚本），实际 ${SELF_TESTS.size} 项：${[...SELF_TESTS].join("、")}`);
+}
 const stale = entries.filter(([k]) => !onDisk.includes(k)).map(([k]) => k);
 if (stale.length > 0) {
   registryProblems.push(`基线里有 ${stale.length} 个脚本已不存在（基线过期）：${stale.join("、")}`);
@@ -136,10 +154,16 @@ const current = Object.fromEntries(results.filter((r) => !r.missing && !r.noSumm
 
 if (doUpdate) {
   if (problems.length > 0) {
-    console.error("✗ 有脚本没跑绿或少了断言，拒绝更新基线：");
+    console.error("✗ 有脚本没跑绿，拒绝更新基线：");
     for (const p of problems) console.error(`  ${p}`);
     process.exit(1);
   }
+  if (shrunk.length > 0 && !allowShrink) {
+    console.error("✗ 有脚本被删除或断言变少，拒绝更新基线（确认要接受就加 --allow-shrink）：");
+    for (const p of shrunk) console.error(`  ${p}`);
+    process.exit(1);
+  }
+  for (const p of shrunk) console.log(`  · 已接受缩减：${p}`);
   const next = {
     ...doc,
     _about: doc._about,
@@ -153,7 +177,7 @@ if (doUpdate) {
 
 const sumBase = results.reduce((a, r) => a + (r.base || 0), 0);
 const sumNow = results.reduce((a, r) => a + (r.total || 0), 0);
-const allProblems = [...problems, ...registryProblems];
+const allProblems = [...problems, ...shrunk, ...registryProblems];
 const result = {
   baseline: BASELINE,
   skippedHere,
@@ -161,6 +185,7 @@ const result = {
   baselineTotal: sumBase,
   currentTotal: sumNow,
   raised,
+  shrunk,
   problems: allProblems,
   ok: allProblems.length === 0,
 };

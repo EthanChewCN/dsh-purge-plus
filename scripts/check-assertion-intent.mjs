@@ -51,7 +51,10 @@ const asJson = argv.includes("--json");
 const UPDATE = argv.includes("--update");
 
 /** 布尔语义的形参名。命中即认为这个位置应该是条件。 */
-const BOOL_PARAM = /^(cond|conds|condition|ok|okay|c|v|val|value|pass|passed|good|hit|yes)$/i;
+/* 只收「一看就是布尔」的名字。R26 审计实测：把 `value`/`val` 算进来会让
+   `expect(value, expected)` / `check(value, pattern)` 这类「值+期望」签名的辅助函数
+   被误判成参数倒置 —— 误报比漏报更致命，没人会为天天假红的门禁改代码。 */
+const BOOL_PARAM = /^(cond|conds|condition|ok|okay|c|v|pass|passed)$/i;
 /** 断言辅助函数的名字。只认这几个 —— 放宽会把普通函数调用卷进来。 */
 const HELPER_NAMES = ["ok", "eq", "assert", "check", "expect"];
 
@@ -161,6 +164,12 @@ function codeOnly(src) {
 
   const walk = (from, to) => {
     let i = from;
+    /* 正则字面量的判定要靠「前一个有意义字符」：`/` 前面不可能是值的结尾时才是正则，
+       否则是除号。splitArgs 一开始就有这个分支，codeOnly 漏了 —— 后果是**灾难性**的：
+       `test-p20.mjs` 里一个 `/op: ["']sessionGraph["']/` 被当成字符串开头，
+       文件后半截全被抹白，60 个真实调用点凭空消失，而门禁照样全绿。
+       R26 审计（R26-intent.md §2.1）实测：全树被藏 100 个调用点、14 条源文本断言。 */
+    let prevSignificant = "";
     while (i < to) {
       const ch = src[i];
       const next = src[i + 1];
@@ -218,8 +227,27 @@ function codeOnly(src) {
           j += 1;
         }
         blank(segStart, j);
-        i = j + 1; continue;
+        i = j + 1; prevSignificant = "`"; continue;
       }
+      if (ch === "/" && !/[)\]}\w$]/.test(prevSignificant || "")) {
+        /* 正则字面量：整体保留（它是代码），但要跳过它，免得里面的引号/括号
+           被后面的分支当成字符串或配平。 */
+        let j = i + 1;
+        let inClass = false;
+        while (j < to) {
+          const cj = src[j];
+          if (cj === "\\") { j += 2; continue; }
+          if (cj === "[") inClass = true;
+          else if (cj === "]") inClass = false;
+          else if (cj === "/" && !inClass) break;
+          else if (cj === "\n") break;
+          j += 1;
+        }
+        j += 1;
+        while (j < to && /[a-z]/.test(src[j])) j += 1;
+        i = j; prevSignificant = "/"; continue;
+      }
+      if (!/\s/.test(ch)) prevSignificant = ch;
       i += 1;
     }
   };
@@ -239,24 +267,50 @@ function isPureStringLiteral(raw) {
   let i = 1;
   while (i < s.length) {
     if (s[i] === "\\") { i += 2; continue; }
-    if (q === "`" && s[i] === "$" && s[i + 1] === "{") return false;   // 带插值的模板串算表达式
+    /* 模板串的 `${…}`：跳过（括号配平），它仍然是**一个字符串值**，不是布尔表达式。
+       R26 审计 §3.2 把「带插值的模板串首实参」列为最可能的真实漏报形态 ——
+       `ok(`说明 ${x}`, cond)` 这种写法以前直接放过去了。 */
+    if (q === "`" && s[i] === "$" && s[i + 1] === "{") {
+      let depth = 1;
+      let k = i + 2;
+      while (k < s.length && depth > 0) {
+        const ck = s[k];
+        if (ck === "\\") { k += 2; continue; }
+        if (ck === "{") depth += 1;
+        else if (ck === "}") depth -= 1;
+        k += 1;
+      }
+      i = k;
+      continue;
+    }
     if (s[i] === q) return i === s.length - 1;
     i += 1;
   }
   return false;
 }
 
-/** 找出文件里自定义的断言辅助函数：名字 → 形参名数组。 */
-function helperSignatures(src) {
+/** 找出文件里自定义的断言辅助函数：名字 → 形参名数组。
+ *  必须在**只剩代码**的副本上扫：夹具字符串里写的 `const ok = (m) => …` 不是真定义，
+ *  让它们参与签名推断会让同一文件里的真实调用全部误判（R26 审计 §3.1 实测过）。 */
+function helperSignatures(code) {
   const out = new Map();
   const names = HELPER_NAMES.join("|");
-  for (const m of src.matchAll(new RegExp(`(?:const|let|var)\\s+(${names})\\s*=\\s*(?:\\(([^)]*)\\)|([A-Za-z_$][\\w$]*))\\s*=>`, "g"))) {
-    const params = (m[2] !== undefined ? m[2] : m[3] || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (!out.has(m[1])) out.set(m[1], params);
-  }
-  for (const m of src.matchAll(new RegExp(`function\\s+(${names})\\s*\\(([^)]*)\\)`, "g"))) {
-    const params = m[2].split(",").map((s) => s.trim()).filter(Boolean);
-    if (!out.has(m[1])) out.set(m[1], params);
+  /* 形参去掉默认值：`(cond = true, label = "")` 里第一个形参名是 `cond`，
+     不剥的话整条倒置判据都失效（R26 审计 §3.2 漏报第 6 条）。 */
+  const parse = (raw) => raw.split(",").map((s) => s.split("=")[0].trim()).filter(Boolean);
+  const shapes = [
+    /* const ok = (a, b) => … / const ok = a => … / const ok = function (a, b) { */
+    new RegExp(`(?:const|let|var)\\s+(${names})\\s*=\\s*(?:(?:async\\s*)?function\\s*\\(([^)]*)\\)|\\(([^)]*)\\)\\s*=>|([A-Za-z_$][\\w$]*)\\s*=>)`, "g"),
+    /* function ok(a, b) { */
+    new RegExp(`function\\s+(${names})\\s*\\(([^)]*)\\)`, "g"),
+    /* 对象方法简写 / 裸赋值：ok: (a, b) => … 或 ok = (a, b) => … */
+    new RegExp(`(?:^|[^.\\w$])(${names})\\s*[:=]\\s*\\(([^)]*)\\)\\s*=>`, "gm"),
+  ];
+  for (const re of shapes) {
+    for (const m of code.matchAll(re)) {
+      const raw = m[2] !== undefined ? m[2] : (m[3] !== undefined ? m[3] : m[4] || "");
+      if (!out.has(m[1])) out.set(m[1], parse(raw));
+    }
   }
   return out;
 }
@@ -282,7 +336,8 @@ function sourceTextNames(src) {
 // ── 主流程 ────────────────────────────────────────────────────────
 const files = fs.readdirSync(DIR).filter((n) => /^test-.*\.mjs$/.test(n)).sort();
 const findings = [];                 // 硬失败
-const perFile = {};                  // { srcText, weak }
+const perFile = {};                  // { calls, srcText, weak }
+const noCallSites = [];              // 一个断言调用点都没有的脚本（恒绿的空壳）
 let totalAssertions = 0;
 
 for (const file of files) {
@@ -333,7 +388,8 @@ for (const file of files) {
     }
   }
   totalAssertions += calls;
-  if (srcText > 0 || weak > 0) perFile[file] = { srcText, weak };
+  if (calls > 0 || srcText > 0 || weak > 0) perFile[file] = { calls, srcText, weak };
+  if (calls === 0) noCallSites.push(file);
 }
 
 const baseline = fs.existsSync(BASELINE)
@@ -347,14 +403,28 @@ if (UPDATE) {
   const next = { generatedAt: new Date().toISOString(), files: perFile };
   fs.writeFileSync(BASELINE, JSON.stringify(next, null, 2) + "\n", "utf8");
   console.log(`断言形态基线已更新：${Object.keys(perFile).length} 个文件`
-    + ` · 源文本断言 ${curSum("srcText")} · 弱断言 ${curSum("weak")}`);
+    + ` · 调用点 ${curSum("calls")} · 源文本断言 ${curSum("srcText")} · 弱断言 ${curSum("weak")}`);
   process.exit(0);
 }
 
-/* 棘轮：两个方向都只许减。新出现的文件同样算增加（否则新建脚本就能绕过）。 */
+/* 棘轮。三个指标，方向不同：
+     calls    只许**增** —— 它同时是「扫描器还看得见代码」的探针。
+              少了就说明要么有人删了断言，要么判定器自己被改瞎了。
+              这一条是 R26 审计 §2.2 的正面回答：旧版只比 srcText/weak，
+              把 sourceTextNames 改成恒返回空集，计数归零、grew 恒空、
+              `[61]` 全绿 —— 计数器的失效没有任何东西能发现。
+     srcText  只许**减**（源文本断言是弱证据，多了等于没测）
+     weak     只许**减**（ok(true, …) 同上）
+   新出现的文件同样算增加（否则新建一个脚本就能绕过）。 */
 const grew = [];
-for (const [file, cur] of Object.entries(perFile)) {
-  const b = baseFiles[file] || { srcText: 0, weak: 0 };
+const shrank = [];
+const allFiles = new Set([...Object.keys(baseFiles), ...Object.keys(perFile)]);
+for (const file of allFiles) {
+  const b = baseFiles[file] || { calls: 0, srcText: 0, weak: 0 };
+  const cur = perFile[file] || { calls: 0, srcText: 0, weak: 0 };
+  const wasCalls = Number(b.calls) || 0;
+  const nowCalls = Number(cur.calls) || 0;
+  if (nowCalls < wasCalls) shrank.push(`${file}：断言调用点 ${wasCalls} → ${nowCalls}（扫描口径被改坏，或断言被删）`);
   for (const k of ["srcText", "weak"]) {
     const was = Number(b[k]) || 0;
     const now = Number(cur[k]) || 0;
@@ -369,15 +439,19 @@ for (const f of findings) {
   problems.push(`${f.file}:${f.line} ${tag} —— ${f.detail}`);
 }
 if (grew.length > 0) problems.push(`断言强度变弱（只许减不许增）：${grew.join("；")}`);
+if (shrank.length > 0) problems.push(`断言调用点变少（只许增不许减，也说明扫描器可能被改瞎）：${shrank.join("；")}`);
+if (noCallSites.length > 0) problems.push(`这些脚本一个断言调用点都没有（打印「1 通过 / 0 失败」就能骗过验收）：${noCallSites.join("、")}`);
 
 const result = {
   dir: DIR,
   files: files.length,
   assertions: totalAssertions,
   findings,
+  calls: { current: curSum("calls"), baseline: sum("calls") },
   sourceText: { current: curSum("srcText"), baseline: sum("srcText"), byFile: perFile },
   weak: { current: curSum("weak"), baseline: sum("weak") },
   grew,
+  shrank,
   problems,
   ok: problems.length === 0,
 };
@@ -385,7 +459,7 @@ const result = {
 if (asJson) {
   console.log(JSON.stringify(result, null, 2));
 } else if (result.ok) {
-  console.log(`断言形态：${files.length} 个脚本 · ${totalAssertions} 个调用点`
+  console.log(`断言形态：${files.length} 个脚本 · ${totalAssertions} 个调用点（基线 ${result.calls.baseline}）`
     + ` · 倒置 0 / 多余实参 0`
     + ` · 源文本断言 ${result.sourceText.current}（基线 ${result.sourceText.baseline}）`
     + ` · 弱断言 ${result.weak.current}（基线 ${result.weak.baseline}）· OK`);

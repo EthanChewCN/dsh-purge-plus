@@ -1,95 +1,248 @@
 {
-  "generatedAt": "2026-12-01T07:08:00.681Z",
+  "generatedAt": "2026-12-01T07:39:09.254Z",
   "files": {
     "test-anchor-idempotent.mjs": {
+      "calls": 6,
       "srcText": 1,
       "weak": 0
     },
     "test-anchor-mnemon.mjs": {
+      "calls": 47,
       "srcText": 1,
       "weak": 0
     },
     "test-artifacts-tab.mjs": {
+      "calls": 23,
       "srcText": 3,
       "weak": 0
     },
+    "test-assertion-baseline.mjs": {
+      "calls": 11,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-assertion-intent.mjs": {
+      "calls": 15,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-attention-badge.mjs": {
+      "calls": 63,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-attention.mjs": {
+      "calls": 43,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-blank-preset.mjs": {
+      "calls": 31,
       "srcText": 0,
       "weak": 1
     },
     "test-board-clock.mjs": {
+      "calls": 28,
       "srcText": 2,
+      "weak": 0
+    },
+    "test-cleanup.mjs": {
+      "calls": 41,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-composite-tools.mjs": {
+      "calls": 28,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-coverage.mjs": {
+      "calls": 65,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-engagement-delete.mjs": {
+      "calls": 39,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-evidence-ledger.mjs": {
+      "calls": 31,
+      "srcText": 0,
       "weak": 0
     },
     "test-fullscreen.mjs": {
+      "calls": 49,
       "srcText": 2,
       "weak": 0
     },
+    "test-intel-cve-sync.mjs": {
+      "calls": 35,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-intel-net.mjs": {
+      "calls": 14,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-mutation-coverage.mjs": {
+      "calls": 16,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-nav-groups.mjs": {
+      "calls": 17,
       "srcText": 7,
       "weak": 0
     },
+    "test-p20.mjs": {
+      "calls": 96,
+      "srcText": 1,
+      "weak": 0
+    },
     "test-panel-error-guard.mjs": {
+      "calls": 18,
       "srcText": 5,
       "weak": 0
     },
+    "test-patch-rollup.mjs": {
+      "calls": 14,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-preset-repair.mjs": {
-      "srcText": 4,
+      "calls": 18,
+      "srcText": 15,
       "weak": 0
     },
     "test-prompt-enhance.mjs": {
+      "calls": 40,
       "srcText": 12,
       "weak": 0
     },
     "test-proof-classes.mjs": {
+      "calls": 16,
       "srcText": 3,
       "weak": 0
     },
+    "test-proxy-pool.mjs": {
+      "calls": 67,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-r11-fixes.mjs": {
+      "calls": 44,
       "srcText": 8,
       "weak": 0
     },
+    "test-r13-fixes.mjs": {
+      "calls": 30,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-r14-fixes.mjs": {
+      "calls": 35,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-r15-tools.mjs": {
+      "calls": 14,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-r19-fixes.mjs": {
+      "calls": 58,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-r20-fixes.mjs": {
+      "calls": 58,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-r21-features.mjs": {
+      "calls": 56,
       "srcText": 2,
       "weak": 0
     },
+    "test-r22-alias.mjs": {
+      "calls": 39,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-r23-audit.mjs": {
+      "calls": 39,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-r23-port.mjs": {
+      "calls": 46,
       "srcText": 0,
       "weak": 2
     },
     "test-redteam-origin.mjs": {
+      "calls": 4,
       "srcText": 4,
       "weak": 0
     },
     "test-report-v2-ui.mjs": {
+      "calls": 24,
       "srcText": 2,
       "weak": 1
     },
+    "test-report-v2.mjs": {
+      "calls": 42,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-runtime-ensure.mjs": {
+      "calls": 27,
       "srcText": 2,
       "weak": 0
     },
     "test-sandbox-net.mjs": {
+      "calls": 64,
       "srcText": 1,
       "weak": 0
     },
+    "test-session-binding.mjs": {
+      "calls": 46,
+      "srcText": 0,
+      "weak": 0
+    },
+    "test-silent-failures.mjs": {
+      "calls": 48,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-slot-kev.mjs": {
+      "calls": 26,
       "srcText": 7,
       "weak": 0
     },
     "test-status-labels.mjs": {
-      "srcText": 5,
+      "calls": 24,
+      "srcText": 7,
       "weak": 0
     },
     "test-theme-toggle.mjs": {
+      "calls": 45,
       "srcText": 2,
       "weak": 0
     },
+    "test-tracked.mjs": {
+      "calls": 23,
+      "srcText": 0,
+      "weak": 0
+    },
     "test-vault-equivalence.mjs": {
+      "calls": 23,
       "srcText": 6,
       "weak": 0
     },
     "test-version-notice.mjs": {
+      "calls": 20,
       "srcText": 9,
       "weak": 1
     }

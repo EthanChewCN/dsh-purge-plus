@@ -142,6 +142,7 @@ function run(dir, extra = []) {
 }
 
 // ── [8] 本仓库自检（真跑一次，只读）──────────────────────────────
+// ── [9] 子目录不是独立仓库（R26）──────────────────────────────────
 // 这一条不看 ok：提交之前本仓库本来就不通过（那正是这个门禁存在的理由）。
 // 它守的是**枚举口径**——输入集合突然缩到几十个，说明有人把枚举改坏了。
 {
@@ -163,6 +164,18 @@ function run(dir, extra = []) {
       ? ok("本仓库自检给出了明确判定（ok 为布尔）")
       : bad("本仓库自检没有给出判定");
   }
+}
+
+console.log("[9] 仓库的**子目录**不是独立仓库 → 必须报不适用，不能把外层仓库的跟踪状态当自己的");
+{
+  /* R26 审计实测：`dist/build/package` 在仓库里面，`git rev-parse --is-inside-work-tree`
+     对它返回 true，于是 check-tracked 把「本仓库的 149 个文件在包里全都没跟踪」
+     当成失败报出来、退出 1 —— 一个纯粹的假故障。 */
+  const dir = fixture("subdir");
+  init(dir);
+  const r = run(path.join(dir, "scripts"));
+  eq(r.code, 3, "子目录：退出码 3（不适用）");
+  eq(r.json && r.json.reason, "nested-in-other-repo", "子目录：理由写明「在别的仓库里面」");
 }
 
 fs.rmSync(tmpRoot, { recursive: true, force: true });

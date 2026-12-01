@@ -47,15 +47,30 @@ function git(args) {
   return execFileSync("git", args, { cwd: REPO, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
+/* 探测：既要求「在某个工作树里」，还要求**工作树根就是 REPO 本身**。
+   只判前者会出一个很难看的假故障（R26 审计 §6）：`dist/build/package` 在仓库
+   里面，`git rev-parse --is-inside-work-tree` 对它返回 true，于是 check-tracked
+   把「本仓库的 149 个文件在包里全都没跟踪」当成失败报出来、退出 1。
+   包目录不是它自己的仓库 —— 正确回答是「不适用」。 */
+let topLevel = "";
 try {
   /* 探测时把 git 自己的 stderr 吞掉：非仓库是很正常的一种输入
      （已安装的包里就没有 .git），不该在验收输出里留一行 fatal。 */
-  execFileSync("git", ["rev-parse", "--is-inside-work-tree"],
-    { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  topLevel = execFileSync("git", ["rev-parse", "--show-toplevel"],
+    { cwd: REPO, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 } catch {
   if (asJson) console.log(JSON.stringify({ ok: null, reason: "not-a-git-repo", repo: REPO }));
   else console.log(`不适用：${REPO} 不是 git 仓库（已安装的包没有 .git）`);
   process.exit(3);
+}
+{
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return p; } };
+  if (real(topLevel) !== real(REPO)) {
+    const reason = "nested-in-other-repo";
+    if (asJson) console.log(JSON.stringify({ ok: null, reason, repo: REPO, topLevel }));
+    else console.log(`不适用：${REPO} 不是独立仓库（它在外层仓库 ${topLevel} 里面）`);
+    process.exit(3);
+  }
 }
 
 // ── 枚举构建输入 ────────────────────────────────────────────────

@@ -17,10 +17,6 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
-/* 构建输入的唯一定义处（R26）：拷什么进包、哪些算输入，都从这一处来。
-   在此之前同一份清单在 build.mjs 与 check-tracked.mjs 各存一份，R25 已经因为
-   两边漂开而漏算过三个输入。 */
-import { SHIPPED_HELPERS, SHIPPED_DATA } from "./build-inputs.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -30,6 +26,39 @@ const PKG = path.join(BUILD, "package");
 
 const log = (s) => console.log(s);
 const die = (s) => { console.error("✗ " + s); process.exit(1); };
+
+/* 构建输入的唯一定义处（R26）：拷什么进包、哪些算输入，都从这一处来。
+   在此之前同一份清单在 build.mjs 与 check-tracked.mjs 各存一份，R25 已经因为
+   两边漂开而漏算过三个输入。
+
+   用动态 import 而不是静态的：静态 import 在文件缺失时抛的是
+   `ERR_MODULE_NOT_FOUND` + 一坨栈，看不出「该建哪个文件」。R26 审计把那条
+   die 判成「不可达」—— 它确实永远走不到，因为模块加载先炸了。 */
+let SHIPPED_HELPERS = [];
+let SHIPPED_DATA = [];
+let BUILD_INPUTS = [];
+let NON_BUILD_FILES = [];
+try {
+  const mod = await import("./build-inputs.mjs");
+  SHIPPED_HELPERS = mod.SHIPPED_HELPERS || [];
+  SHIPPED_DATA = mod.SHIPPED_DATA || [];
+  BUILD_INPUTS = mod.BUILD_INPUTS || [];
+  NON_BUILD_FILES = mod.NON_BUILD_FILES || [];
+} catch (e) {
+  die(`scripts/build-inputs.mjs 读不出来（构建输入的唯一定义处）：${e.message}`);
+}
+
+/* 先把「清单里的文件都在不在」查完，**再动 dist/**。
+   R26 审计实测：旧顺序是先 rmSync(BUILD) 再逐个 die，失败时留下一个
+   半成品 dist/build/package（125 个文件 + package.json 齐全），而 verify.mjs:44
+   只查 package.json 就照跑 —— 后续验收对着半成品跑，红得莫名其妙。 */
+{
+  const missing = [...SHIPPED_HELPERS, ...SHIPPED_DATA]
+    .filter((n) => !fs.existsSync(path.join(ROOT, "scripts", n)));
+  if (missing.length > 0) {
+    die(`build-inputs.mjs 登记了不存在的文件：${missing.join("、")}（还没动 dist/，可以安全重试）`);
+  }
+}
 
 // ── 0. 前置检查 ────────────────────────────────────────────────────
 if (!fs.existsSync(path.join(VENDOR, "package.json"))) die(`vendor/community 不完整: ${VENDOR}`);
@@ -140,6 +169,21 @@ log(`✓ overlay/files 覆盖完成`);
     if (!fs.existsSync(src)) continue;
     fs.cpSync(src, path.join(overlayDir, dir), { recursive: true });
     overlayShipped += 1;
+  }
+  /* 反向守卫（R26 审计 §1.2）：上面那条 die 只防「清单里有、磁盘没有」。
+     反过来（磁盘上有、清单里没有）以前完全不拦 —— 删掉清单里的一项，构建
+     退出 0、tgz 照打，只是包里少了一个辅助脚本，唯一会响的是另一个脚本的
+     第 ④ 条断言。构建自己就该拦住它：新增一个 scripts/ 文件必须二选一，
+     进 BUILD_INPUTS（构建会读）或进 NON_BUILD_FILES（不会读）。 */
+  {
+    const declared = new Set([...BUILD_INPUTS, ...NON_BUILD_FILES]);
+    const stray = fs.readdirSync(testDir)
+      .filter((n) => !/^test-.*\.mjs$/.test(n))
+      .filter((n) => !declared.has(n));
+    if (stray.length > 0) {
+      die(`scripts/ 下有文件既不算构建输入、也没声明为非输入：${stray.join("、")}\n`
+        + `    改 scripts/build-inputs.mjs：构建要读它 → 加进 SHIPPED_*；不读 → 加进 NON_BUILD_FILES`);
+    }
   }
   log(`✓ 验收脚本随包分发（${tests.length} 个 test-*.mjs + ${shippedHelpers.length} 个辅助脚本 + ${overlayShipped} 个 overlay 文件 + 1 个 fixture）`);
 }

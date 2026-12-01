@@ -179,6 +179,34 @@ console.log("[10] 真实仓库必须通过（用它自己的目录与基线，�
   m && Number(m[1]) === Number(m[2]) ? ok(`源文本断言与基线一致（${m[1]}）`) : bad(`源文本断言与基线不一致：${r.out.trim()}`);
 }
 
+console.log("[11] 棘轮：断言调用点变少 → 必须红（这是「扫描器被改瞎」的探针）");
+{
+  /* R26 审计 §2.2：旧版只比 srcText/weak，把 sourceTextNames 改成恒返回空集，
+     计数归零、grew 恒空、判定器全绿。加上 calls 这条反向棘轮之后，
+     「看不见代码」本身就会让 calls 掉下来。 */
+  const dir = dirWith("calls-drop", { "test-cd.mjs": CLEAN });
+  const base = { files: { "test-cd.mjs": { calls: 99, srcText: 0, weak: 0 } } };
+  fs.writeFileSync(BASE, JSON.stringify(base), "utf8");
+  const r = run(dir);
+  r.code !== 0 && /断言调用点变少/.test(r.out)
+    ? ok("调用点从 99 掉到真实值 → 判红")
+    : bad(`调用点变少没被抓：${r.out.trim()}`);
+}
+
+console.log("[12] 一个断言调用点都没有的脚本 → 必须红（打印「1 通过 / 0 失败」骗不过去）");
+{
+  /* R26 审计 §4.2 第 1 条：一个只打印 `1 通过 / 0 失败`、一条断言都没有的测试，
+     同时通过 [60]（1/1 OK）和 [61]（0 调用点 OK），[33] 也接受。 */
+  const dir = dirWith("vacuous", {
+    "test-v.mjs": 'console.log("1 通过 / 0 失败");\nprocess.exit(0);\n',
+  });
+  fs.writeFileSync(BASE, JSON.stringify({ files: {} }), "utf8");
+  const r = run(dir);
+  r.code !== 0 && /一个断言调用点都没有/.test(r.out)
+    ? ok("空壳脚本被拒")
+    : bad(`空壳脚本通过了：${r.out.trim()}`);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(`${pass} 通过 / ${fail} 失败`);

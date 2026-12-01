@@ -255,7 +255,9 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 
 "Exactly N hits" is a hard constraint: 0 hits means the anchor rotted after a host upgrade; ≥2 means it would patch the wrong place. Both fail the build.
 
-The 3 edits marked `required: false` only warn instead of aborting — they are wiring where host-version differences are acceptable: a missing one degrades a feature but does not stop the package from working.
+`required: false` count: **0** — since R24 every anchor is hard. There used to be 3 (two user-visible
+strings plus the update request's user-agent); a miss only printed a ⚠ and continued, while the user
+was told to install the wrong package. The build now fails on `warned > 0`, so the category is empty.
 
 ---
 
@@ -265,7 +267,7 @@ The 3 edits marked `required: false` only warn instead of aborting — they are 
 node scripts/verify.mjs
 ```
 
-All 58 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
+All 64 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
 
 | # | Check | A failure means |
 | :--- | :--- | :--- |
@@ -277,10 +279,10 @@ All 58 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (t
 | 6 | Entry loads under DSH's resolution context | export shape changed |
 | 7 | Update channel (tag whitelist / version compare / asset name / coordinate leftovers) | in-app upgrade would break |
 | 8 | `cordis.patch.yml` plugin name matches the package name | bundle would be silently skipped |
-| 26 | Doc numbers vs recomputed code counts (298 / 96 / 74 / 14 / 8) | the docs started lying |
+| 26 | Doc numbers vs recomputed code counts (345 / 96 / 74 / 14 / 8) | the docs started lying |
 | 28 | Op contract (upstream union 84 vs product 112) | an upstream capability is missing, or the UI names a wrong op |
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
-| 33 | Regression roll-up (all 43 `test-*.mjs` run together) | behaviour is broken while verification stays green |
+| 33 | Regression roll-up (all 49 `test-*.mjs` run together) | behaviour is broken while verification stays green |
 | 34 | `engines.node` aligned with the `node:sqlite` import in the code | the declared Node version crashes on install |
 
 **Why [33] exists**: the first 32 groups only inspect structure; none of them runs the `test-*.mjs` behavioural scripts. So "verify is green" and "nothing is broken" were two different claims — break `dispatch` and everything stays green as long as you avoid the verification assertions. The full run takes a few seconds, so there is no reason to skip it.

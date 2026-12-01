@@ -1420,12 +1420,43 @@ if (!IN_REPO) {
         ? ok(`${file} 锚点编辑条数一致（${seen.length} 处均为 ${edits.length}）`)
         : bad(`${file} 锚点编辑条数不一致：${wrong.join("、")} ≠ ${edits.length}`);
   }
+  /* 散文里的数字（R26 审计 §3.3）：[31] 只扫「N 组只读」，[32] 只校验表格行号存在，
+     于是 README 正文里另外 5 处数字长期没人管 —— 实测 59/58/3/298/43 全部与代码不符。
+     这里按**同一套口径**把散文里的数字也钉死：每一处出现都必须等于现算值，
+     少一处出现也算失败（防止有人删掉句子来绕过）。 */
+  {
+    const selfSrc26 = fs.readFileSync(path.join(ROOT, "scripts", "verify.mjs"), "utf8");
+    const groupTotal = new Set([...selfSrc26.matchAll(/console\.log\("(?:\\n)?\[(\d+[a-z]?)\]/g)].map((m) => m[1])).size;
+    const testCount = fs.readdirSync(path.join(ROOT, "scripts")).filter((n) => /^test-.*\.mjs$/.test(n)).length;
+    const probes = [
+      ["README.md", /全部\s*(\d+)\s*组都写在/g, groupTotal, "「全部 N 组都写在」"],
+      ["README.en.md", /All\s*(\d+)\s*groups live in/g, groupTotal, "「All N groups live in」"],
+      ["README.md", /(\d+)\s*个\s*`?test-\*\.mjs`?/g, testCount, "「N 个 test-*.mjs」"],
+      ["README.en.md", /(\d+)\s*`?test-\*\.mjs`?/g, testCount, "「N test-*.mjs」"],
+      ["README.md", /`required: false`\s*的\s*\*\*(\d+)\*\*\s*条/g, reqFalse, "「required: false 的 N 条」"],
+      ["README.en.md", /`required: false`\s*count:\s*\*\*(\d+)\*\*/g, reqFalse, "「required: false count: N」"],
+      ["README.md", /（(\d+) \/ (\d+) \/ (\d+) \/ (\d+) \/ (\d+)）/g, null, "「[26] 五元组」"],
+      ["README.en.md", /\((\d+) \/ (\d+) \/ (\d+) \/ (\d+) \/ (\d+)\)/g, null, "「[26] tuple」"],
+    ];
+    for (const [file, re, want, label] of probes) {
+      const text = fs.readFileSync(path.join(ROOT, file), "utf8");
+      const hits = [...text.matchAll(re)];
+      if (hits.length === 0) { bad(`${file} 里找不到${label}（被删掉就没人核对了）`); continue; }
+      let bad5 = null;
+      for (const h of hits) {
+        if (want === null) {
+          const got = [Number(h[1]), Number(h[2]), Number(h[3]), Number(h[4]), Number(h[5])];
+          const exp = [edits.length, allIds.length, upIds.length, retainedIds.length, ownIds.length];
+          if (got.join("/") !== exp.join("/")) bad5 = `${got.join("/")} ≠ ${exp.join("/")}`;
+        } else if (Number(h[1]) !== want) {
+          bad5 = `${h[1]} ≠ ${want}`;
+        }
+      }
+      bad5 ? bad(`${file} 的${label}不对：${bad5}`) : ok(`${file} 的${label}一致（${hits.length} 处）`);
+    }
+  }
 }
 
-// ── 27. 装配包 scripts 路径存在 ────────────────────────────────────
-// 与 build §4 的剔除规则同一条：装配包 package.json 里每个 script 引用
-// 的相对路径都必须在装配目录真实存在。build 漏剔或基座将来新增死脚本，
-// 都会在这里红 —— 装到用户机器上「点哪条炸哪条」属于交付事故。
 console.log("[27] 装配包 scripts 路径存在");  // 结构
 {
   const pkgJson = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
@@ -2587,17 +2618,9 @@ console.log("[47] 行为归属（每个验收组都要说明凭什么算数）")
       : ok("断言下限按默认值判定（没有走元测试口子）");
     console.log(`     结构 ${m[2]} · 回归 ${m[3]} · 内联 ${m[4]}`);
   }
-  /* 「不适用」是唯一能让一组不产出判定的口子，所以它必须被计数并设上限。
-     上限 2 = 已知的两处（[7] 整组 + [10] 的基座版本比对），都在仓库侧。 */
-  /* 上限 7 = 目前全部「只能仓库侧做」的位置，逐个点名（多一个就说明有人在加口子）：
-       [7] 在线更新通道 / [10] 基座版本比对 / [22] 构建摘要守卫 /
-       [24] 维护文档不进包 / [26] 计数复算 / [28] op 契约 /
-       [49] 构建输入受版本控制（已安装的包里没有 .git）。 */
-  const SKIP_CAP = 7;
-  skipped <= SKIP_CAP
-    ? ok(`不适用 ${skipped} 组（上限 ${SKIP_CAP}）`)
-    : bad(`不适用 ${skipped} 组，超过上限 ${SKIP_CAP} —— 「不适用」正在被当挡箭牌`);
-  if (skipped > 0) console.log(`     本次在${IN_REPO ? "仓库" : "包内"}模式运行，${skipped} 处只能报不适用`);
+  /* 「不适用」的总额度不在这里判 —— [49] 的 na 发生在本组之后，放在这里会漏数一个
+     （R26 审计实测：上限报 6、真实 7）。判定统一挪到文件末尾。 */
+  if (skipped > 0) console.log(`     本次在${IN_REPO ? "仓库" : "包内"}模式运行，累计 ${skipped} 处只能报不适用（末尾统一核对上限）`);
 }
 
 // [48] 变异覆盖（R17：声明了回归脚本 ≠ 那条回归真的会红）
@@ -2671,8 +2694,16 @@ console.log("[49] 构建输入受版本控制");  // 回归 test-tracked.mjs
     /* 构建输入清单只有一份（R26）：清单住在 scripts/build-inputs.mjs，
        build.mjs 与 check-tracked.mjs 都 import 它。R25 时是两份手抄的账，
        漂开时没有任何东西会红 —— 因为 check-tracked 自己就是那个枚举。
-       现在判据反过来：**不许再出现内联字面量清单**，且两个调用方都必须 import。
-       这比「两边逐字比对」强，因为它防的是「再抄一份」这个动作本身。 */
+
+       R26 审计实测过第一版判据的三个洞，现在逐个堵：
+         · 旧②是**变量名黑名单**（只认 `const helpers = [`）：把 build.mjs 里的
+           清单改名成 `helperList` 并把模块 import 成别名，R25 的故障完整复活，
+           而门禁打印「只有一份定义」。现在改成**按内容**判：任何数组字面量里
+           出现我们自己的辅助脚本名 ≥2 个，就是内联清单。
+         · 旧④用 `repoOwn.length - nonBuild.length` 算「输入数」，同一个文件同时
+           出现在两份清单里也照样绿。现在用集合运算，并显式报「同时登记」。
+         · 旧代码在清单形状坏掉时直接 TypeError 崩掉整条验收（[50]–[61] 全不跑、
+           汇总丢失）。现在形状坏只红不崩。 */
     {
       const buildSrc49 = fs.readFileSync(path.join(ROOT, "scripts", "build.mjs"), "utf8");
       const trackedSrc49 = fs.readFileSync(path.join(ROOT, "scripts", "check-tracked.mjs"), "utf8");
@@ -2680,45 +2711,77 @@ console.log("[49] 构建输入受版本控制");  // 回归 test-tracked.mjs
       if (!fs.existsSync(modPath)) {
         bad("缺少 scripts/build-inputs.mjs（构建输入的唯一定义处）");
       } else {
-        const mod = await import(pathToFileURL(modPath).href);
-        const sets = { SHIPPED_HELPERS: mod.SHIPPED_HELPERS, SHIPPED_DATA: mod.SHIPPED_DATA, BUILD_INPUTS: mod.BUILD_INPUTS };
-        const shapeBad = Object.entries(sets)
-          .filter(([, v]) => !Array.isArray(v) || v.length === 0)
-          .map(([k]) => k);
-        shapeBad.length === 0
-          ? ok(`构建输入清单集中定义：辅助脚本 ${sets.SHIPPED_HELPERS.length} · 数据 ${sets.SHIPPED_DATA.length} · 输入 ${sets.BUILD_INPUTS.length}`)
-          : bad(`build-inputs.mjs 的清单形状不对：${shapeBad.join("、")}`);
+        let mod = {};
+        try {
+          mod = await import(pathToFileURL(modPath).href);
+        } catch (e) {
+          bad(`build-inputs.mjs 加载失败：${String(e.message || e).slice(0, 200)}`);
+        }
+        /* 形状坏掉时一律当空数组：后面每条断言各自红，但绝不崩。 */
+        const asList = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === "string") : []);
+        const HELPERS = asList(mod.SHIPPED_HELPERS);
+        const DATA = asList(mod.SHIPPED_DATA);
+        const INPUTS = asList(mod.BUILD_INPUTS);
+        const NONBUILD = asList(mod.NON_BUILD_FILES);
 
-        /* ① 两个调用方都必须 import 这个模块 */
+        const shapeBad = [["SHIPPED_HELPERS", HELPERS], ["SHIPPED_DATA", DATA],
+          ["BUILD_INPUTS", INPUTS], ["NON_BUILD_FILES", NONBUILD]]
+          .filter(([, v]) => v.length === 0).map(([k]) => k);
+        shapeBad.length === 0
+          ? ok(`构建输入清单集中定义：辅助脚本 ${HELPERS.length} · 数据 ${DATA.length} · 输入 ${INPUTS.length} · 非输入 ${NONBUILD.length}`)
+          : bad(`build-inputs.mjs 的清单形状不对（空数组或不是字符串数组）：${shapeBad.join("、")}`);
+
+        /* ① 两个调用方都必须 import 这个模块。
+           两种形态都认：静态 `from "./build-inputs.mjs"`，以及动态
+           `await import("./build-inputs.mjs")`。build.mjs 用动态那种 ——
+           静态 import 在文件缺失时抛的是 ERR_MODULE_NOT_FOUND 加一坨栈，
+           看不出该建哪个文件（R26 审计把那条 die 判成「不可达」，就是因为它）。 */
+        const IMPORTS_MODULE = /(?:from\s+|import\s*\(\s*)["']\.\/build-inputs\.mjs["']/;
         for (const [file, text] of [["build.mjs", buildSrc49], ["check-tracked.mjs", trackedSrc49]]) {
-          /from\s+["']\.\/build-inputs\.mjs["']/.test(text)
+          IMPORTS_MODULE.test(text)
             ? ok(`${file} 从 build-inputs.mjs 取清单`)
             : bad(`${file} 没有 import ./build-inputs.mjs（清单又抄回本地了？）`);
         }
-        /* ② 不许再出现内联的清单字面量（旧形状：const helpers = [...] / const shippedHelpers = [...]） */
-        const inline = [["build.mjs", buildSrc49, /const\s+helpers\s*=\s*\[/],
-          ["check-tracked.mjs", trackedSrc49, /const\s+shippedHelpers\s*=\s*\[/]]
-          .filter(([, text, re]) => re.test(text)).map(([f]) => f);
+
+        /* ② 按**内容**判内联清单：数组字面量里出现 ≥2 个本仓库辅助脚本名。
+           变量叫什么都无所谓 —— 复制一份清单这个动作本身就会被抓。 */
+        const ownNames = new Set([...HELPERS, ...DATA].filter((n) => n !== "build-inputs.mjs"));
+        const inline = [];
+        for (const [file, text] of [["build.mjs", buildSrc49], ["check-tracked.mjs", trackedSrc49]]) {
+          for (const m of text.matchAll(/\[([^\[\]]*)\]/g)) {
+            const hits = [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]).filter((n) => ownNames.has(n));
+            if (hits.length >= 2) inline.push(`${file}（${hits.length} 项：${hits.slice(0, 3).join(",")}…）`);
+          }
+        }
         inline.length === 0
-          ? ok("两处都不再有内联清单字面量（只有一份定义）")
+          ? ok("两处都没有内联的辅助脚本清单（按内容判，与变量名无关）")
           : bad(`又出现了内联清单：${inline.join("、")}`);
 
+        /* ②b build.mjs 必须**消费**导入的绑定，而不是只 import 了放着 */
+        const consumes = [/for\s*\(\s*const\s+\w+\s+of\s+SHIPPED_HELPERS\s*\)/, /for\s*\(\s*const\s+\w+\s+of\s+SHIPPED_DATA\s*\)/];
+        const notConsumed = consumes.filter((re) => !re.test(buildSrc49));
+        notConsumed.length === 0
+          ? ok("build.mjs 的拷贝循环遍历的是导入的 SHIPPED_HELPERS / SHIPPED_DATA")
+          : bad(`build.mjs 导入了清单却没有用它驱动拷贝循环（import 了放着等于没接）`);
+
         /* ③ 清单里的文件必须真的存在 —— 少一个，构建就会少拷一个 */
-        const absent = sets.BUILD_INPUTS.filter((n) => !fs.existsSync(path.join(ROOT, "scripts", n)));
+        const absent = INPUTS.filter((n) => !fs.existsSync(path.join(ROOT, "scripts", n)));
         absent.length === 0
-          ? ok(`清单里 ${sets.BUILD_INPUTS.length} 个文件全部存在`)
+          ? ok(`清单里 ${INPUTS.length} 个文件全部存在`)
           : bad(`清单登记了不存在的文件：${absent.join("、")}`);
 
-        /* ④ 交叉核对：清单必须覆盖「包内 scripts/ 下本仓库提供的每一个非 test-* 文件」。
-           这一条不依赖谁记得更新 —— 新增一个文件却没登记，它会红。 */
+        /* ④ 交叉核对：scripts/ 下每个非 test-* 文件必须**恰好**属于一侧。
+           用集合运算而不是减法：同时登记在两份清单里是自相矛盾，要单独报。 */
         const repoOwn = fs.readdirSync(path.join(ROOT, "scripts"))
           .filter((n) => !/^test-.*\.mjs$/.test(n));
-        const nonBuild = mod.NON_BUILD_FILES || [];
-        const unlisted = repoOwn
-          .filter((n) => !sets.BUILD_INPUTS.includes(n) && !nonBuild.includes(n));
-        unlisted.length === 0
-          ? ok(`scripts/ 下 ${repoOwn.length} 个非 test-* 文件全部有归属（输入 ${repoOwn.length - nonBuild.length} / 非输入 ${nonBuild.length}）`)
-          : bad(`scripts/ 下有文件既不算构建输入、也没声明为非输入：${unlisted.join("、")}`);
+        const inInputs = new Set(INPUTS);
+        const inNonBuild = new Set(NONBUILD);
+        const unlisted = repoOwn.filter((n) => !inInputs.has(n) && !inNonBuild.has(n));
+        const both = repoOwn.filter((n) => inInputs.has(n) && inNonBuild.has(n));
+        const listed = repoOwn.filter((n) => inInputs.has(n)).length;
+        unlisted.length === 0 && both.length === 0
+          ? ok(`scripts/ 下 ${repoOwn.length} 个非 test-* 文件全部有且只有一个归属（输入 ${listed} / 非输入 ${repoOwn.length - listed}）`)
+          : bad(`构建输入归属有问题：${unlisted.length ? `未归类 ${unlisted.join("、")}` : ""}${unlisted.length && both.length ? "；" : ""}${both.length ? `同时登记在两份清单 ${both.join("、")}` : ""}`);
       }
     }
 
@@ -3392,7 +3455,9 @@ console.log("[61] 断言形态（参数倒置 / 多余实参 / 弱断言 / 源�
       out = `${e.stdout || ""}${e.stderr || ""}`;
       code = e.status ?? 1;
     }
-    const m = out.match(/断言形态：(\d+) 个脚本 · (\d+) 个调用点 · 倒置 (\d+) \/ 多余实参 (\d+)/);
+    /* 调用点后面现在跟着「（基线 N）」—— 正则要容忍这一段，否则整组报
+       「没有输出计数」，把一条正常的输出判成空壳。 */
+    const m = out.match(/断言形态：(\d+) 个脚本 · (\d+) 个调用点(?:（基线 \d+）)? · 倒置 (\d+) \/ 多余实参 (\d+)/);
     if (code !== 0) {
       bad(`断言形态不通过：${out.split("\n").filter((l) => l.includes("FAIL")).join(" · ") || out.trim().slice(-200)}`);
     } else if (!m) {
@@ -3401,22 +3466,28 @@ console.log("[61] 断言形态（参数倒置 / 多余实参 / 弱断言 / 源�
       ok(`${m[1]} 个脚本 / ${m[2]} 个调用点：参数倒置 ${m[3]} · 多余实参 ${m[4]}`);
       const st = out.match(/源文本断言 (\d+)（基线 (\d+)）/);
       const wk = out.match(/弱断言 (\d+)（基线 (\d+)）/);
+      const cl = out.match(/个调用点（基线 (\d+)）/);
       ok(`源文本断言 ${st ? st[1] : "?"} 处（基线 ${st ? st[2] : "?"}，只许减）`);
       ok(`弱断言 ${wk ? wk[1] : "?"} 处（基线 ${wk ? wk[2] : "?"}，只许减）`);
-      /* 两头地板：调用点被清空、或基线文件被重写成空表，这一组照样会绿。 */
-      Number(m[2]) >= 1500
-        ? ok(`扫描到 ${m[2]} 个断言调用点（下限 1500）`)
-        : bad(`只扫到 ${m[2]} 个调用点，下限 1500 —— 扫描口径被改坏了`);
-      Number(st && st[2]) >= 80
-        ? ok(`源文本断言基线 ${st[2]} 处（下限 80）`)
-        : bad(`源文本断言基线只有 ${st && st[2]} 处，下限 80 —— 基线被清空了`);
+      /* 调用点是「扫描器还看得见代码」的探针：只许增。少一个就说明要么删了断言，
+         要么判定器被改瞎了（R26 审计 §2.2：旧版把计数归零后 [61] 全绿）。 */
+      const callsNow = Number(m[2]);
+      const callsBase = cl ? Number(cl[1]) : NaN;
+      Number.isFinite(callsBase) && callsNow >= callsBase
+        ? ok(`断言调用点 ${callsNow} 个（基线 ${callsBase}，只许增）`)
+        : bad(`断言调用点 ${callsNow} 个 < 基线 ${callsBase} —— 扫描口径被改坏了，或断言被删了`);
+      /* 两条地板比对的是**当前值**，不是基线值。
+         R26 审计实测：旧写法比的是 `st[2]`（基线里的常量），把判定器改成恒返回
+         空集之后它永远成立 —— 那条断言是恒真的。 */
+      callsNow >= 1650
+        ? ok(`当前扫描到 ${callsNow} 个调用点（下限 1650）`)
+        : bad(`只扫到 ${callsNow} 个调用点，下限 1650 —— 有文件整段失明`);
+      Number(st && st[1]) >= 95
+        ? ok(`当前源文本断言 ${st[1]} 处（下限 95）`)
+        : bad(`当前源文本断言只有 ${st && st[1]} 处，下限 95 —— 扫描口径被改坏了`);
     }
   }
 }
-
-console.log("");
-if (failed) { console.error(`验收失败：${failed} 项`); process.exit(1); }
-console.log("验收通过（本次全程只读，宿主未被修改）。");
 
 // ── helpers ────────────────────────────────────────────────────
 /** 按大括号配平取出 `sig` 之后的方法/函数体（含首尾大括号）。
@@ -3586,3 +3657,19 @@ console.log("[59] R23 审计修复（写侧静默失败 / 只读侧静默漂移�
   }
 }
 
+console.log("");
+/* 收尾判定必须在**最后**。
+   R26 审计实测：这一块原本在 [57]/[58]/[59] 之前（那三组是后来追加到文件末尾的），
+   于是它们红了也照样打印「验收通过」并 exit 0 —— README 写的「任一组红 → 非零退出」
+   在 [57]–[59] 上是假的。把判定挪到文件末尾，顺序问题从根上消失。 */
+
+/* 「不适用」的总额度也在这里判，不放在 [47] 里：
+   [49] 的 na（已安装的包没有 .git）发生在 [47] 之后，放在 [47] 里会漏数一个。 */
+const SKIP_CAP = 7;
+skipped <= SKIP_CAP
+  ? console.log(`  ✓ 全程不适用 ${skipped} 组（上限 ${SKIP_CAP}）`)
+  : bad(`不适用 ${skipped} 组，超过上限 ${SKIP_CAP} —— 「不适用」正在被当挡箭牌`);
+
+console.log("");
+if (failed) { console.error(`验收失败：${failed} 项`); process.exit(1); }
+console.log("验收通过（本次全程只读，宿主未被修改）。");

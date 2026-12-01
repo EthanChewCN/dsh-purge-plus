@@ -230,6 +230,31 @@ console.log("[10] 真实仓库的基线必须自洽（基线就在本仓库里�
   }
 }
 
+console.log("[11] 缩减必须有明确的出口：--update 拒绝，--update --allow-shrink 接受");
+{
+  /* R26 审计 §4.3：不加这个口子的话，删掉一个脚本或某个脚本确实该少几条断言时，
+     `--update` 永远拒绝，唯一出路是手改 JSON —— 手改没有记录、也不可审计。 */
+  resetFixtures();
+  makeTest("test-shrink.mjs", { n: 10 });
+  const b = writeBaseline({ "test-shrink.mjs": 10 });
+  makeTest("test-shrink.mjs", { n: 5 });
+  const r1 = run2(b, ["--update"]);
+  r1.code !== 0 && /allow-shrink/.test(r1.out)
+    ? ok("--update 在断言变少时拒绝，并提示 --allow-shrink")
+    : bad(`--update 没有拒绝或没给出口：${r1.out.trim()}`);
+  const r2 = run2(b, ["--update", "--allow-shrink"]);
+  const written = JSON.parse(fs.readFileSync(b, "utf8"));
+  r2.code === 0 && written.scripts["test-shrink.mjs"] === 5
+    ? ok("--allow-shrink 之后写回缩减后的值（5）")
+    : bad(`--allow-shrink 没生效：${r2.out.trim()} / ${JSON.stringify(written.scripts)}`);
+  /* 缩减出口只对「变少 / 消失」开放；脚本自己红了仍然必须拒绝。 */
+  makeTest("test-shrink.mjs", { n: 5, failed: 2 });
+  const r3 = run2(b, ["--update", "--allow-shrink"]);
+  r3.code !== 0 && /拒绝更新基线/.test(r3.out)
+    ? ok("脚本本身红了时，--allow-shrink 也不放行")
+    : bad(`--allow-shrink 放行了红脚本：${r3.out.trim()}`);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(`${pass} 通过 / ${fail} 失败`);

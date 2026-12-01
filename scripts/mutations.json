@@ -840,8 +840,8 @@
   {
     "id": "M90-intent-template-unmasked",
     "file": "scripts/check-assertion-intent.mjs",
-    "find": "        blank(segStart, j);\n        i = j + 1; continue;",
-    "replace": "        void segStart;\n        i = j + 1; continue;",
+    "find": "        blank(segStart, j);\n        i = j + 1; prevSignificant = \"`\"; continue;",
+    "replace": "        void segStart;\n        i = j + 1; prevSignificant = \"`\"; continue;",
     "test": "test-assertion-intent.mjs",
     "groups": [
       61
@@ -858,5 +858,49 @@
       61
     ],
     "why": "棘轮方向反过来：断言强度变弱不再报，反而把「减少源文本断言」这个改善判成违规"
+  },
+  {
+    "id": "M92-intent-regex-blind",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "      if (ch === \"/\" && !/[)\\]}\\w$]/.test(prevSignificant || \"\")) {",
+    "replace": "      if (false) {",
+    "test": "test-assertion-intent.mjs",
+    "groups": [
+      61
+    ],
+    "why": "codeOnly 不认正则字面量：一个含引号的正则（test-p20 里就有）被当成字符串开头，文件后半截全被抹白，60 个真实调用点凭空消失而门禁全绿"
+  },
+  {
+    "id": "M93-intent-calls-ratchet-off",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "  if (nowCalls < wasCalls) shrank.push(",
+    "replace": "  if (false) shrank.push(",
+    "test": "test-assertion-intent.mjs",
+    "groups": [
+      61
+    ],
+    "why": "调用点棘轮失效：把判定器改成看不见代码（计数归零）也不会红，[61] 退化成恒绿"
+  },
+  {
+    "id": "M94-intent-vacuous-pass",
+    "file": "scripts/check-assertion-intent.mjs",
+    "find": "  if (calls === 0) noCallSites.push(file);",
+    "replace": "  if (false) noCallSites.push(file);",
+    "test": "test-assertion-intent.mjs",
+    "groups": [
+      61
+    ],
+    "why": "空壳脚本放行：只打印「N 通过 / 0 失败」、一条断言都没有的测试能同时骗过 [33]/[60]/[61]"
+  },
+  {
+    "id": "M95-baseline-no-shrink-exit",
+    "file": "scripts/check-assertion-baseline.mjs",
+    "find": "  if (shrunk.length > 0 && !allowShrink) {",
+    "replace": "  if (false) {",
+    "test": "test-assertion-baseline.mjs",
+    "groups": [
+      60
+    ],
+    "why": "缩减出口失效：删脚本或合法减断言时 --update 永远拒绝（死锁），而 --allow-shrink 形同虚设"
   }
 ]

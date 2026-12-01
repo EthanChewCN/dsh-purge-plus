@@ -86,9 +86,18 @@ const SUMMARY_B = /✗\s*test-[a-z0-9-]+：(\d+)\s*条失败\s*\/\s*(\d+)\s*条/
 
 /** 解析汇总行 → { total, failed } | null。 */
 function summary(out) {
-  const a = out.match(SUMMARY_A);
+  /* 取最后一处，不是第一处 —— 标题或中间输出里出现「N 通过 / M 失败」这种字样时，
+     取第一处会把标题当成汇总（R26 实测过：某个测试的标题里就写着这句话）。 */
+  const last = (re) => {
+    /* SUMMARY_A/B 没有 g 标志（它们原本是给 String#match 用的），
+       matchAll 要求全局正则 —— 这里补一个 g 副本，不动原常量。 */
+    const g = re.flags.includes("g") ? re : new RegExp(re.source, re.flags + "g");
+    const all = [...out.matchAll(g)];
+    return all.length ? all[all.length - 1] : null;
+  };
+  const a = last(SUMMARY_A);
   if (a) return { total: Number(a[1]) + Number(a[2]), failed: Number(a[2]) };
-  const b = out.match(SUMMARY_B);
+  const b = last(SUMMARY_B);
   if (b) return { total: Number(b[2]), failed: Number(b[1]) };
   return null;
 }
