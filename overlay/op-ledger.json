@@ -150,6 +150,18 @@
       "summary": "读/写 mnemon 开关（keepMnemon）：true 时 identity 的 prompt 改写保留宿主的 mnemon（记忆层）段。",
       "why": "safe 2.0.2 mnemon-settings.js。基座 identity.js 无条件摘掉 mnemon 段，safe 给了个开关；本包把开关接出来，不用手改 JSON。",
       "guard": "test-anchor-mnemon.mjs"
+    },
+    "orchestratorSettings": {
+      "kind": "read(async)",
+      "summary": "读观察时钟设置：返回 clockMinutes（0=关闭）与 enabled。阈值来自 settings.json 的 stallMinutes，默认 20 分钟。",
+      "why": "safe 2.0.2 的 handleOrchestratorOp。本包此前只有读路径（ui.js 的 teamBoard 快照带 clock），没有任何写入口，阈值只能手改文件；R31 审计记为真实缺口。",
+      "guard": "test-r29-runtime.mjs"
+    },
+    "setOrchestratorSettings": {
+      "kind": "write(async)",
+      "summary": "写观察时钟阈值：stallMinutes 0=关闭，1–240 夹紧，非法值按关闭处理；只改 settings.json 的一个字段。",
+      "why": "同上。任务板工具栏的「停滞阈值」输入框调它；面板与 redteam_attention 的 stall 判定都读同一份设置。",
+      "guard": "test-r29-runtime.mjs"
     }
   },
   "_aliases_note": "safe 2.0.2 里另有 4 个 op 名，本包把它们实现成**同名别名**而不是新能力：底层函数一直在（cve-db.js / intel-sync.js），缺的只是名字。check-op-contract.mjs 把这里登记的名字算作「已认领」，不要求它们出现在 vendor 的并集里。",

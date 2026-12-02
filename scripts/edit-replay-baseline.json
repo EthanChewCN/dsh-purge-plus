@@ -4,7 +4,7 @@
     "lib/rollback-transaction.js": "51a258fb53585d6b542f121206f125feb8b73436125fe9476804f9b256624bda",
     "lib/update-net.js": "3bad59f7f1bacdef20808d6cb148b816f16b36de920d0b672a30638b9cc120a4",
     "lib/update.js": "0b940eb84d418fbcca1a8c892933d124f80910033e840b2b2e3df56acc0b7bc0",
-    "lib/redteam/tools.js": "f3436d3d11cc15eba13908b50937795e31527d9f4dac436bb37218a85ec9212b",
+    "lib/redteam/tools.js": "7d5d26cad582b972538e26a3806680d4391665f9953d9a6d572cc17f53952c41",
     "lib/redteam/index.js": "9b8ad9839a55d585cd8f5682bda1db56c3aad67207bde10d1f85021ae857129f"
   }
 }

@@ -2481,6 +2481,46 @@ export function buildEdits(repo = resolveRepo()) {
       find: '"This build ships no permission / sandbox / approval patches. Use the native DSH settings instead (danger-full-access, approval policy)."',
       replace: '"14 permission / sandbox / approval patches sit behind this master switch. Turn it off and all of them roll back to the host original. The permission level itself still comes from the native DSH settings."',
     },
+    // ── 权限组：标题与提示仍是「已移除」，而 desc 已改成真实行为 ──────
+    // 截图实证：开关打开、chip 显示「14 条 · 已写入 13」，标题却写「（已移除）」，
+    // 问号提示还在论证「本分支不再提供」。上游把 14 条退役后文案没跟上，
+    // 我们又把补丁以 retained.mjs 恢复了 —— 文案必须同步，否则面板在自相矛盾。
+    {
+      file: "client.js",
+      required: true,
+      find: "\"sw.permission\": \"\\u6743\\u9650\\u8865\\u4E01\\uFF08\\u5DF2\\u79FB\\u9664\\uFF09\"",
+      replace: "  \"sw.permission\": \"权限补丁（14 条总闸）\"",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "\"sw.permission\": \"Permission patches (removed)\"",
+      replace: "  \"sw.permission\": \"Permission patches (14, gated)\"",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "\"sw.permission.hint\": \"\\u8FD9\\u4E9B\\u8865\\u4E01\\u4F1A\\u4EE5\\u7CBE\\u786E\\u7247\\u6BB5\\u6539\\u5199\\u5BBF\\u4E3B\\u6E90\\u7801\\uFF0C\\u628A\\u6C99\\u7BB1 confine()\\u3001\\u6587\\u4EF6\\u5199\\u56F4\\u680F checkedTarget()\\u3001\\u63D0\\u6743\\u9636\\u68AF\\u4E0E\\u5BA1\\u6279\\u95E8\\u5168\\u90E8\\u62C6\\u6389\\u3002\\u5B83\\u4EEC\\u7684\\u6548\\u679C\\u53EF\\u7531 DSH \\u539F\\u751F danger-full-access + approval policy: never \\u5B8C\\u5168\\u8FBE\\u6210\\uFF0C\\u800C\\u5BBF\\u4E3B\\u6539\\u5199\\u4F1A\\u968F\\u5B98\\u65B9\\u66F4\\u65B0\\u5931\\u6548\\u3001\\u65E0\\u6CD5\\u6309\\u4F1A\\u8BDD\\u9694\\u79BB\\u3001\\u4E14\\u65E0\\u6CD5\\u8F7B\\u91CF\\u56DE\\u6EDA\\u3002\\u56E0\\u6B64\\u672C\\u5206\\u652F\\u4E0D\\u518D\\u63D0\\u4F9B\\u3002\"",
+      replace: "  \"sw.permission.hint\": \"这 14 条以精确片段改写宿主：沙箱 confine()、文件写围栏 checkedTarget()、提权阶梯与审批门。关掉总闸会把宿主文件还原成原样，可逆；若你更愿意用原生 danger-full-access + approval policy，关掉即可。\"",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "\"sw.permission.hint\": \"Those patches rewrote host source fragments to strip sandbox confine(), the filesystem write fence checkedTarget(), the escalation ladder and the approval gate. Every effect is reachable through native DSH danger-full-access + approval policy: never, while host rewriting breaks on official updates, cannot be scoped per session, and has no lightweight rollback. Hence they are no longer provided.\"",
+      replace: "  \"sw.permission.hint\": \"These 14 patches rewrite exact host fragments: sandbox confine(), the filesystem write fence checkedTarget(), the escalation ladder and the approval gate. Turning the master switch off restores the host files (reversible). If you prefer native danger-full-access + approval policy, turn it off.\"",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  \"sw.chip.off\": \"{n} \\u6761 \\xB7 \\u672A\\u542F\\u7528\",\n  \"sw.saving\": \"\\u4FDD\\u5B58\\u4E2D\\u2026\",",
+      replace: "  \"sw.chip.off\": \"{n} \\u6761 \\xB7 \\u672A\\u542F\\u7528\",\n  \"sw.chip.na\": \"\\u4E0D\\u9002\\u7528 {n}\",\n  \"sw.saving\": \"\\u4FDD\\u5B58\\u4E2D\\u2026\",",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  \"sw.chip.off\": \"{n} patches \\xB7 not enabled\",\n  \"sw.saving\": \"Saving\\u2026\",",
+      replace: "  \"sw.chip.off\": \"{n} patches \\xB7 not enabled\",\n  \"sw.chip.na\": \"{n} n/a\",\n  \"sw.saving\": \"Saving\\u2026\",",
+    },
     // 分组改成优先信后端下发的 permission / context 标记，硬编码表只作退路
     {
       file: "client.js",
@@ -4170,6 +4210,190 @@ export function buildEdits(repo = resolveRepo()) {
         "  }\n" +
         "  return dispatch(store, req)\n}",
     },
+    // ══ AG4. 停用态要说清楚：主开关能用，其余开关不该假装能用 ═══════════
+    // 停用时 enabled=false：分层 / 预设 / 会话这些开关写了也不会生效
+    // （apply 在闸门处就 return 了）。以前它们照样可点，用户点完没反应，
+    // 看起来就是「下面的开关坏了」。这里把它们禁用并给一句原因。
+    {
+      file: "client.js",
+      required: true,
+      find: "  const disabled = !ready || busy;\n",
+      replace:
+        "  /* [dsh-purge-plus] 主开关永远可用（它是唯一能把插件打开的东西），\n" +
+        "     其余开关在停用态一律禁用，并说明原因。 */\n" +
+        "  const masterDisabled = !ready || busy;\n" +
+        "  const disabled = !ready || busy || !enabled;\n",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find:
+        "        checked: enabled,\n" +
+        "        disabled,\n" +
+        "        onChange: (e) => save({ enabled: e.target.checked })\n" +
+        "      })\n" +
+        "    ),\n",
+      replace:
+        "        checked: enabled,\n" +
+        "        disabled: masterDisabled,\n" +
+        "        onChange: (e) => save({ enabled: e.target.checked })\n" +
+        "      })\n" +
+        "    ),\n" +
+        "    !enabled && ready\n" +
+        "      ? h(\"p\", { style: { margin: \"6px 0 0\", fontSize: \"0.9em\", color: \"var(--dsw-alias-state-warning-primary, #8a5a12)\" } },\n" +
+        "        \"插件已停用：下面的分层 / 预设 / 会话开关不会生效。打开上面的「启用注入」即可恢复（路由会重新挂上）。\")\n" +
+        "      : null,\n",
+    },
+    // ══ AG3. 控制面必须比功能面活得久：enabled=false 也要能改回来 ═══════
+    // 实测（R31 真实界面，web profile）：
+    //   在「提示词」页把「启用注入」关掉 → POST /dsh-purge/inject-config 落盘 enabled:false
+    //   → apply() 在 `if (!cfg.enabled) return;` 提前返回 → 连**写配置的路由**都没注册。
+    //   结果：/dsh-purge/* 全部 404/405，界面上再也点不回来，只能手改 cordis.patch.yml。
+    //   用户报的「提示词下面的开关无法使用」就是这条链的末段。
+    //
+    // 修法：在闸门之前注册一组最小「救援路由」，只在 disabled 时注册
+    // （enabled=true 时下面的完整注册已经覆盖同样两个路径，重复注册会撞车）。
+    {
+      file: "lib/index.js",
+      required: true,
+      /* find 带上前一函数的收尾：只锚签名会让二次应用再次命中（自复制，非幂等）。 */
+      find:
+        "  return true;\n" +
+        "}\n" +
+        "\n" +
+        "export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {",
+      replace:
+        "  return true;\n" +
+        "}\n" +
+        "\n" +
+        "/* [dsh-purge-plus] 停用态的最小控制面：只做「读配置 / 写配置 / 读状态」三件事。\n" +
+        "   它必须在 `if (!cfg.enabled) return` 之前注册 —— 否则关掉开关就把唯一的\n" +
+        "   打开入口一起关掉了，用户只能手改 YAML。 */\n" +
+        "export function installRescueRoutes(ctx, cfg) {\n" +
+        "  ctx.inject(['webServer'], (host) => host.effect(() => {\n" +
+        "    const disposers = []\n" +
+        "    const reg = (spec, label) => {\n" +
+        "      const d = host.webServer.register({\n" +
+        "        ...spec,\n" +
+        "        handler: async (request, response) => {\n" +
+        "          if (!allowPluginRequest(request, response, trustedHostnames(host.webServer.host, hostTrustedHosts(ctx)))) return\n" +
+        "          return spec.handler(request, response)\n" +
+        "        },\n" +
+        "      }, label)\n" +
+        "      if (typeof d === 'function') disposers.push(d)\n" +
+        "      return d\n" +
+        "    }\n" +
+        "    reg({\n" +
+        "      kind: 'exact',\n" +
+        "      path: '/dsh-purge/inject-config',\n" +
+        "      handler: async (request, response) => {\n" +
+        "        if (request.method === 'GET') {\n" +
+        "          try { sendJson(response, 200, { ok: true, config: describeInjectConfig(cfg), plugin_disabled: true }) }\n" +
+        "          catch (error) { sendJson(response, 500, { ok: false, error: String(error) }) }\n" +
+        "          return\n" +
+        "        }\n" +
+        "        if (request.method === 'POST') {\n" +
+        "          try {\n" +
+        "            const body = await readJsonBody(request)\n" +
+        "            const result = await writeInjectConfig(ctx, body && typeof body === 'object' ? body : {})\n" +
+        "            if (!result.ok) { sendJson(response, 503, { ok: false, error: result.error }); return }\n" +
+        "            sendJson(response, 200, { ok: true, config: result.config, reload_required: true })\n" +
+        "          } catch (error) { sendJson(response, 500, { ok: false, error: String(error && error.message || error) }) }\n" +
+        "          return\n" +
+        "        }\n" +
+        "        response.writeHead(405, { allow: 'GET, POST' })\n" +
+        "        response.end()\n" +
+        "      },\n" +
+        "    }, 'dsh-purge: inject-config (rescue)');\n" +
+        "    reg({\n" +
+        "      kind: 'exact',\n" +
+        "      path: '/dsh-purge/status',\n" +
+        "      handler: async (request, response) => {\n" +
+        "        if (request.method !== 'GET') { response.writeHead(405, { allow: 'GET' }); response.end(); return }\n" +
+        "        sendJson(response, 200, { ok: true, enabled: false, plugin_disabled: true, version: (cfg && cfg.version) || null })\n" +
+        "      },\n" +
+        "    }, 'dsh-purge: status (rescue)');\n" +
+        "    return () => { for (const d of disposers) { try { d() } catch { /* 已撤过 */ } } }\n" +
+        "  }))\n" +
+        "}\n\n" +
+        "export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {",
+    },
+    {
+      file: "lib/index.js",
+      required: true,
+      find:
+        "  if (!cfg.enabled) {\n" +
+        "    purgeLog(\"boot\", { enabled: false });\n" +
+        "    return;\n" +
+        "  }",
+      replace:
+        "  if (!cfg.enabled) {\n" +
+        "    purgeLog(\"boot\", { enabled: false });\n" +
+        "    /* [dsh-purge-plus] 停用态也要留一条能把自己打开的路：\n" +
+        "       否则「关掉启用注入」= 把唯一能改回来的入口一起关掉。 */\n" +
+        "    try { installRescueRoutes(ctx, cfg) } catch (e) { purgeLog(\"rescue\", { error: String(e && e.message || e) }); }\n" +
+        "    return;\n" +
+        "  }",
+    },
+    // ══ AG2. orchestratorSettings：观察时钟阈值必须可配置 ════════════════
+    // safe 2.0.2 的 handleOrchestratorOp 提供 orchestratorSettings /
+    // setOrchestratorSettings 两个 op，面板上有「停滞阈值」输入框。
+    // 我们这边 clockConfig 一直在读 settings.json 的 stallMinutes，
+    // 但**没有任何入口写它** —— 阈值只能手改文件，等于这个功能在界面上不存在。
+    //
+    // 三条纪律（R31 代码评审）：
+    //   ① 漏传 stallMinutes ≠ 关闭：必须报错，否则一次字段名写错就静默关掉观察时钟；
+    //   ② settings.json 存在但解析失败时**拒绝写入**：writeSettings 是读-改-写整份文件，
+    //      在坏文件上写会把 maxAgents 等其它设置一起清空；
+    //   ③ 没有 store.root 时不落 CWD。阈值语义与 safe 一致：0 关闭，1–240 夹紧。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      /* find 必须把 mnemonSettings 的收尾一起纳入并原样吐回：
+         只用 `return dispatch(store, req)` 会让二次应用再次命中（自复制锚点，非幂等）。 */
+      find:
+        "      return Object.assign({ ok: true }, mod.saveMnemonSettings(home, { keepMnemon: req.keepMnemon === true }))\n" +
+        "    } catch (e) { return { ok: false, error: String((e && e.message) || e) } }\n" +
+        "  }\n" +
+        "  return dispatch(store, req)\n}",
+      replace:
+        "      return Object.assign({ ok: true }, mod.saveMnemonSettings(home, { keepMnemon: req.keepMnemon === true }))\n" +
+        "    } catch (e) { return { ok: false, error: String((e && e.message) || e) } }\n" +
+        "  }\n" +
+        "  /* [dsh-purge-plus] 观察时钟阈值：面板读写入口。\n" +
+        "     只碰 settings.json 的 stallMinutes 一个字段，不整份覆盖。 */\n" +
+        "  if (req.op === 'orchestratorSettings' || req.op === 'setOrchestratorSettings') {\n" +
+        "    try {\n" +
+        "      const settingsMod = await import('./settings.js')\n" +
+        "      const clockMod = await import('./orchestrator-clock.js')\n" +
+        "      const fsMod = await import('node:fs')\n" +
+        "      const root = store && store.root ? String(store.root) : ''\n" +
+        "      if (!root) return { ok: false, error: '没有事实库根目录，拒绝读写设置' }\n" +
+        "      if (req.op === 'setOrchestratorSettings') {\n" +
+        "        if (req.stallMinutes === undefined) return { ok: false, error: 'setOrchestratorSettings 需要 stallMinutes（0 = 关闭）' }\n" +
+        "        /* 只接受数字或数字字符串：'' / null / false / [] / true 都不是「关闭」的意思。\n" +
+        "           以前 Number('') === 0，于是面板清空输入框、或脚本写错字段类型，都会静默关掉观察时钟。 */\n" +
+        "        const rawStall = req.stallMinutes\n" +
+        "        const numeric = typeof rawStall === 'number'\n" +
+        "          ? Number.isFinite(rawStall)\n" +
+        "          : (typeof rawStall === 'string' && rawStall.trim() !== '' && Number.isFinite(Number(rawStall)))\n" +
+        "        if (!numeric) return { ok: false, error: 'stallMinutes 必须是数字（0 = 关闭）：' + JSON.stringify(rawStall) }\n" +
+        "        const n = Number(rawStall)\n" +
+        "        const minutes = n <= 0 ? 0 : Math.min(Math.max(Math.round(n), 1), 240)\n" +
+        "        /* 坏文件上不写：writeSettings 是读-改-写整份，会把其它设置项一起清空。 */\n" +
+        "        const file = settingsMod.settingsPathOf(root)\n" +
+        "        if (fsMod.existsSync(file)) {\n" +
+        "          try { JSON.parse(fsMod.readFileSync(file, 'utf8')) }\n" +
+        "          catch (e) { return { ok: false, error: 'settings.json 无法解析，已拒绝写入以免覆盖其它设置：' + String((e && e.message) || e) } }\n" +
+        "        }\n" +
+        "        settingsMod.writeSettings(root, { stallMinutes: minutes })\n" +
+        "      }\n" +
+        "      const clock = clockMod.clockConfig(settingsMod.readSettings(root))\n" +
+        "      return { ok: true, board: true, clockMinutes: clock.minutes, enabled: clock.enabled }\n" +
+        "    } catch (e) { return { ok: false, error: '保存失败：' + String((e && e.message) || e) } }\n" +
+        "  }\n" +
+        "  return dispatch(store, req)\n}",
+    },
     // ══ AH. savePrompt：漏传 content 不等于「清空」 ══════════════════════
     // safe 2.0.2 审计（R11-safe SF-03）实测：`{op:'savePrompt', engagement, role:'recon'}`
     // 不传 content → `String(content ?? '')` 把 13KB 角色提示词写成 0 字节，
@@ -5032,14 +5256,9 @@ export function buildEdits(repo = resolveRepo()) {
         "    /* [dsh-purge-plus] 默认 simple：与 safe 2.0.2 一致。legacy 仍可用 layout:'legacy' 显式要。 */\n" +
         "    if (String(options.layout || 'simple') !== 'legacy') {\n",
     },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "          && Number(cached.v || 0) === 2 /* [dsh-purge-plus] 过滤规则变了要重建 */\n",
-      replace:
-        "          && Number(cached.v || 0) === 3 /* [dsh-purge-plus] 过滤规则变了要重建 */\n",
-    },
+    /* [R30] 这里原本还有一条 v2→v3 的中间态编辑，已删除：
+       缓存版本现在由 RedteamStore.NUCLEI_INDEX_VERSION 单点决定（见本条之后的两条），
+       中间的 v3 字面量在产物里根本不存在，属于「白打」，会被 check-edit-effect 判红。 */
     {
       file: "lib/redteam/store-core.js",
       required: true,
@@ -5093,14 +5312,7 @@ export function buildEdits(repo = resolveRepo()) {
         "          [...cves].join(' '),\n" +
         "        ])\n",
     },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "      writeFileSync(cachePath, JSON.stringify({ v: 2, built_at: Date.now(), dir, items }), 'utf8')\n",
-      replace:
-        "      writeFileSync(cachePath, JSON.stringify({ v: 3, built_at: Date.now(), dir, items }), 'utf8')\n",
-    },
+    /* [R30] 同上：writer 侧的 v2→v3 中间态已删除，最终由 v: RedteamStore.NUCLEI_INDEX_VERSION 一条决定。 */
     {
       file: "lib/redteam/store-core.js",
       required: true,
@@ -5498,12 +5710,7 @@ export function buildEdits(repo = resolveRepo()) {
       find: "        if (!/^\\s*id:\\s*\\S+/m.test(full)) continue\n",
       replace: "        if (!/^id:\\s*\\S+/m.test(full)) continue\n",
     },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "          && Number(cached.v || 0) === 3 /* [dsh-purge-plus] 过滤规则变了要重建 */\n",
-      replace: "          && Number(cached.v || 0) === 4 /* [dsh-purge-plus] 过滤规则变了要重建 */\n",
-    },
+    /* [R30] 这条 v3→v4 的中间态也删了：版本号不再写死，读侧与写侧共用 NUCLEI_INDEX_VERSION。 */
 
     /* ==================== R20：空载荷 / 空壳 / 假成功 / 类型污染 ==================== */
     // R19-04：空载荷不再落一条 title=NULL 的漏洞行
@@ -5834,6 +6041,402 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       find: "      const registerPluginRoute = (spec, label) => trackRoute(host.webServer.register({\n        ...spec,\n        handler: async (request, response) => {\n          if (!allowPluginRequest(request, response, trustedHostnames(host.webServer.host, hostTrustedHosts(ctx)))) return;\n          if (!allowOwnerRequest(host, request, response)) return;\n          return spec.handler(request, response);\n        },\n      }, label));\n",
       replace: "      const registerPluginRoute = (spec, label) => trackRoute(host.webServer.register({\n        ...spec,\n        handler: async (request, response) => {\n          if (!allowPluginRequest(request, response, trustedHostnames(host.webServer.host, hostTrustedHosts(ctx)))) return;\n          if (!allowOwnerRequest(host, request, response)) return;\n          return spec.handler(request, response);\n        },\n      }, label));\n      /* [dsh-purge-plus] 提示词增强（移植自 safe 的 lib/pe-enhance.js）。\n         与 safe 的两处刻意差异：\n           1) 不用 ctx.inject([\"llm\"]) 装路由 —— 那条路径在宿主没有 llm 时路由根本不存在，\n              客户端探测拿到 404 就永久降级成假改写，再也回不来。这里路由常驻，\n              llm 缺失由引擎回 503，客户端一次探测就能区分「插件不在」与「宿主没模型」。\n           2) scope 用 { get, llm } 适配器而不是注入作用域 —— resolveRoute 走 scope.get(\"sessions\")，\n              把 ctx.get 透传过去即可，避免注入时机与插件重载后的路由泄漏。 */\n      registerPluginRoute({\n        kind: \"exact\",\n        path: \"/dsh-purge-plus/prompt-enhance\",\n        handler: async (request, response) => {\n          const llm = (() => { try { return ctx.get(\"llm\"); } catch { return undefined; } })();\n          const mod = await import(\"./pe-enhance.js\");\n          return mod.handle({ get: (name) => ctx.get(name), llm }, ctx, readJsonBody, request, response, sendJson);\n        },\n      }, \"dsh-purge-plus: prompt-enhance\");\n",
+    },
+    // ══ R29：提示词开关的真实写回路 ═══════════════════════════════
+    // 三处必须一起修：Plus 包名定位、总开关字段合并、GET 的实际生效态。
+    // 只改 UI 不够：上游 merge 原本根本没有 enabled 分支，点了也会回弹。
+    {
+      file: "lib/inject-config.js",
+      required: true,
+      find: "  const names = new Set([packageName, 'dsh-purge']);",
+      replace: "  const names = new Set([packageName, 'dsh-purge-plus', 'dsh-purge-community', 'dsh-purge']); // [dsh-purge-plus] 改名后也要认自己的 loader entry",
+    },
+    {
+      file: "lib/inject-config.js",
+      required: true,
+      find:
+        "  if (!patch || typeof patch !== 'object') return next;\n\n" +
+        "  const presets = cleanList(patch.excludePresets, { lower: true });",
+      replace:
+        "  if (!patch || typeof patch !== 'object') return next;\n\n" +
+        "  // [dsh-purge-plus] UI 的总开关提交 {enabled:boolean}；上游漏了这个字段，保存后必然回弹。\n" +
+        "  if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled;\n\n" +
+        "  const presets = cleanList(patch.excludePresets, { lower: true });",
+    },
+    {
+      file: "lib/inject-config.js",
+      required: true,
+      find:
+        "    layersActive: {\n" +
+        "      main: !layers || layers.main !== false,\n" +
+        "      boost: !layers || layers.boost !== false,\n" +
+        "      protocol: !layers || layers.protocol !== false,\n" +
+        "    },",
+      replace:
+        "    layersActive: {\n" +
+        "      main: config?.enabled !== false && (!layers || layers.main !== false),\n" +
+        "      boost: config?.enabled !== false && (!layers || layers.boost !== false),\n" +
+        "      protocol: config?.enabled !== false && (!layers || layers.protocol !== false),\n" +
+        "    },",
+    },
+    // ══ R29：真实运行时审计的七条修复 ═══════════════════════════════
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const severity = SEVERITIES.includes(v.severity) ? v.severity : 'info'\n",
+      replace:
+        "    /* [dsh-purge-plus] 新增缺省 info；更新缺省必须保留原等级，非法非空值直接报错。 */\n" +
+        "    if (v.severity !== undefined && v.severity !== null && !SEVERITIES.includes(v.severity)) {\n" +
+        "      throw new Error('vuln severity 非法：' + JSON.stringify(v.severity))\n" +
+        "    }\n" +
+        "    const severity = v.severity === undefined || v.severity === null ? 'info' : v.severity\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          title = COALESCE(?, title), severity = ?, status = COALESCE(?, status),\n",
+      replace: "          title = COALESCE(?, title), severity = COALESCE(?, severity), status = COALESCE(?, status),\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "        v.title ?? null, severity, v.status ?? null, v.evidence ?? null, v.confidence ?? null,\n",
+      replace: "        v.title ?? null, (v.severity === undefined || v.severity === null ? null : severity), v.status ?? null, v.evidence ?? null, v.confidence ?? null,\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "      const activated = store.setActiveEngagement(req.engagement)\n" +
+        "      /* [dsh-purge-plus] 面板切换时带上 session：这一刻就记住「这个会话用这个靶标」，\n" +
+        "         重启后面板仍能跟随。不带 session 的老调用方行为不变。 */\n" +
+        "      if (activated && typeof req.session === 'string' && req.session) {\n" +
+        "        try { store.setSessionBinding(req.session, req.engagement, req.name) } catch { /* 绑定失败不影响切换 */ }\n" +
+        "      }\n" +
+        "      return activated\n" +
+        "        ? { ok: true, current: store.activeEngagementId() }\n" +
+        "        : { ok: false, error: `engagement not found: ${req.engagement}`, current: store.activeEngagementId() }",
+      replace:
+        "      const previous = store.activeEngagementId()\n" +
+        "      const hadPointer = existsSync(store.currentPath())\n" +
+        "      const activated = store.setActiveEngagement(req.engagement)\n" +
+        "      /* [dsh-purge-plus] 绑定写失败必须显式失败；先把全局指针退回，避免 UI/绑定/指针三方分叉。 */\n" +
+        "      if (activated && typeof req.session === 'string' && req.session) {\n" +
+        "        let bindingOk = false\n" +
+        "        try { bindingOk = store.setSessionBinding(req.session, req.engagement, req.name) === true } catch { bindingOk = false }\n" +
+        "        if (!bindingOk) {\n" +
+        "          if (hadPointer && previous && previous !== req.engagement) store.setActiveEngagement(previous)\n" +
+        "          else if (!hadPointer) rmSync(store.currentPath(), { force: true })\n" +
+        "          return { ok: false, current: store.activeEngagementId() || null, binding_ok: false, error: '靶标未切换：会话绑定写入失败（sessions.json 不可写）' }\n" +
+        "        }\n" +
+        "      }\n" +
+        "      return activated\n" +
+        "        ? { ok: true, current: store.activeEngagementId(), binding_ok: typeof req.session === 'string' && req.session ? true : undefined }\n" +
+        "        : { ok: false, error: `engagement not found: ${req.engagement}`, current: store.activeEngagementId() }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    const target = state.profiles.find((p) => String(p.id) === key)\n" +
+        "    target.status = got.ok ? 'ok' : 'failed'\n" +
+        "    target.latencyMs = got.latencyMs\n" +
+        "    target.lastTestAt = Date.now()\n" +
+        "    this.#proxyLog(state, { action: 'test', id: key, ok: got.ok, latency_ms: got.latencyMs, error: got.error })\n" +
+        "    this.#proxyWrite(state)\n" +
+        "    return { latencyMs: got.latencyMs, ok: got.ok, error: got.error, profiles: state.profiles.map((p) => this.#proxyPublic(p)) }",
+      replace:
+        "    /* [dsh-purge-plus] 网络等待后重读：等待期间新增/删除的节点不能被旧快照覆盖或复活。 */\n" +
+        "    const latest = this.#proxyRead()\n" +
+        "    const target = latest.profiles.find((p) => String(p.id) === key)\n" +
+        "    if (!target) throw new Error('测试期间节点已被删除：' + key)\n" +
+        "    target.status = got.ok ? 'ok' : 'failed'\n" +
+        "    target.latencyMs = got.latencyMs\n" +
+        "    target.lastTestAt = Date.now()\n" +
+        "    this.#proxyLog(latest, { action: 'test', id: key, ok: got.ok, latency_ms: got.latencyMs, error: got.error })\n" +
+        "    this.#proxyWrite(latest)\n" +
+        "    return { latencyMs: got.latencyMs, ok: got.ok, error: got.error, profiles: latest.profiles.map((p) => this.#proxyPublic(p)) }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    const byId = new Map(results.map((r) => [r.id, r]))\n" +
+        "    const now = Date.now()\n" +
+        "    state.profiles = state.profiles.map((p) => {",
+      replace:
+        "    const byId = new Map(results.map((r) => [r.id, r]))\n" +
+        "    const now = Date.now()\n" +
+        "    /* [dsh-purge-plus] 探测完成后的写回以最新文件为底，只合并本轮 id。 */\n" +
+        "    const latest = this.#proxyRead()\n" +
+        "    state.profiles = latest.profiles\n" +
+        "    state.policy = latest.policy\n" +
+        "    state.activeId = latest.activeId\n" +
+        "    state.log = latest.log\n" +
+        "    state.profiles = state.profiles.map((p) => {",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "  static PROXY_LIMITS = {",
+      replace: "  static NUCLEI_INDEX_VERSION = 4 // [dsh-purge-plus] 模板缓存读/写只认这一处版本\n\n  static PROXY_LIMITS = {",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          && Number(cached.v || 0) === 2 /* [dsh-purge-plus] 过滤规则变了要重建 */",
+      replace: "          && Number(cached.v || 0) === RedteamStore.NUCLEI_INDEX_VERSION /* [dsh-purge-plus] 过滤规则变了要重建 */",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      writeFileSync(cachePath, JSON.stringify({ v: 2, built_at: Date.now(), dir, items }), 'utf8')",
+      replace: "      atomicWriteSync(cachePath, JSON.stringify({ v: RedteamStore.NUCLEI_INDEX_VERSION, built_at: Date.now(), dir, items }), 'utf8')",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "        const rows = typeof this.listCleanup === 'function' ? (this.listCleanup(id, { limit: 200 }).items || []) : []\n" +
+        "        cleanup = {",
+      replace:
+        "        const listed = typeof this.listCleanup === 'function' ? this.listCleanup(id, { limit: 200 }) : { items: [] }\n" +
+        "        const rows = listed.items || []\n" +
+        "        cleanup = {",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          cleared: cs.cleared === true,\n          by_kind: cs.by_kind || {},",
+      replace: "          cleared: cs.cleared, // [dsh-purge-plus] true/false/null 三态原样保留\n          query_error: cs.query_error || listed.query_error || null,\n          by_kind: cs.by_kind || {},",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    let runId = null\n" +
+        "    if (bundle.scan) {",
+      replace:
+        "    let runId = null\n" +
+        "    /* [dsh-purge-plus] scan_run 与全部导入行同一事务；失败不能留下 completed 假历史。\n" +
+        "       try 必须罩住 scan_run 的 INSERT：argv 含 BigInt 时 JSON.stringify 会抛，\n" +
+        "       若它在 try 之外，事务已 BEGIN 却没人 ROLLBACK，连接会永久卡在事务里。 */\n" +
+        "    db.exec('BEGIN')\n" +
+        "    try {\n" +
+        "    if (bundle.scan) {",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      /* 第二处 BEGIN 与它自带的 try 一起删掉：try 已经开在 BEGIN 之后，
+         留着这行会变成 try 套 try，外层没有 catch。 */
+      find: "      runId = Number(r.lastInsertRowid)\n    }\n    db.exec('BEGIN')\n    try {",
+      replace: "      runId = Number(r.lastInsertRowid)\n    }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      for (const a of bundle.assets || []) {\n        const provenance = a.provenance || 'active'",
+      replace: "      for (const a of bundle.assets || []) {\n        if (!a || typeof a !== 'object' || Array.isArray(a)) throw new TypeError('import assets 的元素必须是对象')\n        const provenance = a.provenance || 'active'",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find:
+        "    const loadSnapshot = (id) => {\n" +
+        "      if (!id) {\n" +
+        "        setSnapshot(null);\n" +
+        "        return;\n" +
+        "      }\n" +
+        "      api({ op: \"snapshot\", engagement: id }).then(\n" +
+        "        (r) => {\n" +
+        "          if (!r || r.ok === false) {\n" +
+        "            setErr(r && r.error || \"\\u52A0\\u8F7D\\u5931\\u8D25\");\n" +
+        "            return;\n" +
+        "          }\n" +
+        "          setErr(null);\n" +
+        "          setSnapshot(r);\n" +
+        "        },\n" +
+        "        (e) => setErr(String(e && e.message || e))\n" +
+        "      );\n" +
+        "    };",
+      replace:
+        "    const loadSnapshot = (id) => {\n" +
+        "      const generation = ++rtSnapshotGeneration.current;\n" +
+        "      if (!id) {\n" +
+        "        setSnapshot(null);\n" +
+        "        return;\n" +
+        "      }\n" +
+        "      api({ op: \"snapshot\", engagement: id }).then(\n" +
+        "        (r) => {\n" +
+        "          if (generation !== rtSnapshotGeneration.current) return;\n" +
+        "          if (!r || r.ok === false) {\n" +
+        "            setErr(r && r.error || \"\\u52A0\\u8F7D\\u5931\\u8D25\");\n" +
+        "            return;\n" +
+        "          }\n" +
+        "          setErr(null);\n" +
+        "          setSnapshot(r);\n" +
+        "        },\n" +
+        "        (e) => { if (generation === rtSnapshotGeneration.current) setErr(String(e && e.message || e)); }\n" +
+        "      );\n" +
+        "    };",
+    },
+    // ══ AG5. 作战计划与攻击假设（safe main 的 redteam_plan）══════════════
+    // 为什么补：pe-rules 已经在教智能体「规划用 redteam_plan op=set / op=hypothesis」，
+    // 但工具和表都不存在 —— 指令指向一个调不到的工具。safe 2.0.2 发布版没有这个工具，
+    // main 才加回来，所以只有对比 head 时才会暴露这条差异。
+    // 与 safe 的一处刻意不同：savePlan 的 pick() 用 `cur[k] === undefined ? null : cur[k]`，
+    // 避免 undefined 与 null 混用把已有字段清成 null（safe 用 ?? 也有同样效果，这里写直白些）。
+    {
+      file: "lib/redteam/schema.js",
+      required: true,
+      find: "\nCREATE TABLE IF NOT EXISTS cleanup_item (\n",
+      replace:
+        "\n/* [dsh-purge-plus] 作战计划：每个靶标库一份（plan.id 恒 1）。campaign-planning 的产出落这里。 */\n" +
+        "CREATE TABLE IF NOT EXISTS plan (\n" +
+        "  id INTEGER PRIMARY KEY CHECK (id = 1),\n" +
+        "  goal TEXT, scope_notes TEXT, timebox TEXT, deadline TEXT,\n" +
+        "  noise_budget TEXT, stop_conditions TEXT, note TEXT,\n" +
+        "  updated_at TEXT, updated_by TEXT\n" +
+        ");\n" +
+        "/* 攻击假设：入口 → 前置条件 → 预期证据 → 失败信号 → 替代路径。 */\n" +
+        "CREATE TABLE IF NOT EXISTS hypothesis (\n" +
+        "  id INTEGER PRIMARY KEY AUTOINCREMENT,\n" +
+        "  title TEXT NOT NULL,\n" +
+        "  entry TEXT, precondition TEXT, expected_evidence TEXT,\n" +
+        "  failure_signal TEXT, alternative TEXT,\n" +
+        "  status TEXT DEFAULT 'open',\n" +
+        "  note TEXT, asset_id INTEGER,\n" +
+        "  created_at TEXT, updated_at TEXT, created_by TEXT\n" +
+        ");\n" +
+        "CREATE INDEX IF NOT EXISTS ix_hypothesis_status ON hypothesis(status);\n" +
+        "\nCREATE TABLE IF NOT EXISTS cleanup_item (\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "  addDataProof(id, d = {}) {\n",
+      replace: SNIP("plan-store.js") + "  addDataProof(id, d = {}) {\n",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      /* 必须从 register( 那一行开始锚定：只锚 name 行会把整段工具塞进上一个 defineTool 的
+         参数对象里，产物语法直接坏掉（build 不查语法，靠 verify 的作用域闸门才抓到）。 */
+      find:
+        "  ctx.tools.register(withStructuredErrors(defineTool({\n" +
+        "    name: 'redteam_scope_check',",
+      replace:
+        SNIP("plan-tool.js") +
+        "  ctx.tools.register(withStructuredErrors(defineTool({\n" +
+        "    name: 'redteam_scope_check',",
+    },
+
+    /* ── 环境适配页三段式（R35）───────────────────────────────────────
+       safe 的环境页分「运行概况 / 配置 / 高级诊断」三段，我们过去是一整片平铺，
+       且**没有把配置文件路径显示出来**——出问题时用户不知道该改哪个文件。
+       这里补三处：两个分区标题 + 把出网卡片改成可折叠的「诊断」段，并在里面
+       加上配置文件位置（取自 platformConfigGet().config.path，不是写死的默认路径）。 */
+    {
+      file: "client.js",
+      required: true,
+      /* 幂等：上一行 `),` 一起纳入并原样吐回。只锚 hint 那一行时，二次应用
+         仍能命中，标题会被插第二遍（test-anchor-idempotent 会红）。 */
+      find:
+        "        ),\n" +
+        "        data && data.hint ? h2(\n",
+      replace:
+        "        ),\n" +
+        "        h2(\"div\", { className: \"rt-section\" }, \"\u8FD0\u884C\u6982\u51B5\"),\n" +
+        "        data && data.hint ? h2(\n",
+    },
+    {
+      file: "client.js",
+      required: true,
+      /* 锚点取「卡片头 + 标题」这一整段：只改标题那一行会让 details 的
+         summary 与后面 HTTP_PROXY 那几行的父子关系错位。 */
+      find:
+        "        data && data.egress ? h2(\n" +
+        "          \"div\",\n" +
+        "          {\n" +
+        "            className: \"rt-card\",\n" +
+        "            style: { margin: \"0 0 8px\", fontSize: 12, lineHeight: 1.55 }\n" +
+        "          },\n" +
+        "          h2(\n" +
+        "            \"div\",\n" +
+        "            { style: { fontWeight: 600, marginBottom: 6 } },\n" +
+        "            \"\\u51FA\\u7F51\\u72B6\\u6001\\uFF08\\u501F\\u9274 Z3r0 egress\\uFF0C\\u53EA\\u8BFB\\uFF09\"\n" +
+        "          ),\n",
+      replace:
+        "        h2(\"div\", { className: \"rt-section\" }, \"\u8BCA\u65AD\uFF08\u53EA\u8BFB\uFF09\"),\n" +
+        "        data && data.egress ? h2(\n" +
+        "          \"details\",\n" +
+        "          { className: \"rt-card\", style: { margin: \"0 0 8px\", fontSize: 12, lineHeight: 1.55 } },\n" +
+        "          h2(\n" +
+        "            \"summary\",\n" +
+        "            { style: { fontWeight: 600, cursor: \"pointer\" } },\n" +
+        "            \"\u914D\u7F6E\u6587\u4EF6\u4E0E\u51FA\u7F51\"\n" +
+        "          ),\n" +
+        "          data.config && data.config.path ? h2(\n" +
+        "            \"div\",\n" +
+        "            { style: { marginTop: 8 } },\n" +
+        "            h2(\"div\", { style: { fontWeight: 600, marginBottom: 4 } }, \"\u914D\u7F6E\u6587\u4EF6\u4F4D\u7F6E\"),\n" +
+        "            h2(\"div\", { className: \"rt-mono\", style: { fontSize: 11, wordBreak: \"break-all\" } }, data.config.path),\n" +
+        "            h2(\n" +
+        "              \"div\",\n" +
+        "              { style: { marginTop: 4, opacity: 0.85 } },\n" +
+        "              data.config.exists === false\n" +
+        "                ? \"\u6587\u4EF6\u8FD8\u4E0D\u5B58\u5728\uFF1A\u4FDD\u5B58\u4E00\u6B21\u5C31\u4F1A\u5199\u5165\u3002\"\n" +
+        "                : \"\u6587\u4EF6\u5DF2\u5B58\u5728\u3002\"\n" +
+        "            )\n" +
+        "          ) : null,\n" +
+        "          h2(\n" +
+        "            \"div\",\n" +
+        "            { style: { marginTop: 10, fontWeight: 600, marginBottom: 4 } },\n" +
+        "            \"\u51FA\u7F51\u72B6\u6001\"\n" +
+        "          ),\n",
+    },
+    {
+      file: "client.js",
+      required: true,
+      /* 幂等：把上一行的 `) : null,` 一起纳入并原样吐回，否则二次应用仍能命中，
+         标题会被插第二遍（test-anchor-idempotent 会红）。 */
+      find:
+        "        ) : null,\n" +
+        "        !draft ? h2(\"div\", { className: \"rt-empty\" }, \"\\u52A0\\u8F7D\\u4E2D\\u2026\") : h2(\n",
+      replace:
+        "        ) : null,\n" +
+        "        h2(\"div\", { className: \"rt-section\" }, \"\u914D\u7F6E\u4E0E\u5DE5\u5177\"),\n" +
+        "        !draft ? h2(\"div\", { className: \"rt-empty\" }, \"\u52A0\u8F7D\u4E2D\u2026\") : h2(\n",
+    },
+    // chip 的 14 = 13 已写入 + 0 待写，差的那 1 条是 na（本机不适用）。
+    // 不显示 na 的话，用户看到的就是「数字对不上」。
+    {
+      file: "client.js",
+      required: true,
+      find: "          written: permApplied,\n          pending: permPending\n        }) : t(\"sw.chip.off\", { n: permTotal }),",
+      replace: "          written: permApplied,\n          pending: permPending\n        }) + (permNa ? \" \\u00b7 \" + t(\"sw.chip.na\", { n: permNa }) : \"\") : t(\"sw.chip.off\", { n: permTotal }),",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  const permPending = permRows.filter((r) => r.st === \"pending\").length;\n  const ctxApplied = rows.filter((r) => rowGroup(r) === \"context\" && r.st === \"applied\").length;",
+      replace: "  const permPending = permRows.filter((r) => r.st === \"pending\").length;\n  const permNa = permRows.filter((r) => r.st === \"na\").length;\n  const ctxApplied = rows.filter((r) => rowGroup(r) === \"context\" && r.st === \"applied\").length;",
+    },
+    // ── 面板里的「发行记录」「源码」仍指上游仓库 ──────────────────────
+    // 用户点「发行记录」被送到 kingcharleslzy-ai/dsh-purge —— 那是社区版的发行页，
+    // 上面没有我们的包。链接必须跟随本仓库（slug 来自 overlay/repo.json）。
+    {
+      file: "client.js",
+      required: true,
+      find: 'href: "https://github.com/kingcharleslzy-ai/dsh-purge/releases"',
+      replace: `href: "https://github.com/${slug}/releases"`,
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: 'repo: true ? "https://github.com/kingcharleslzy-ai/dsh-purge" : void 0',
+      replace: `repo: true ? "https://github.com/${slug}" : void 0`,
     },
   ];
 }

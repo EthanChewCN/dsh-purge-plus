@@ -15,6 +15,14 @@ import { execFileSync } from "node:child_process";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const CHECKER = path.join(ROOT, "scripts", "check-assertion-baseline.mjs");
+const testArgs = process.argv.slice(2);
+const REAL_ONLY = testArgs.includes("--real-only");
+const SYNTHETIC_ONLY = testArgs.includes("--synthetic-only");
+if ((REAL_ONLY && SYNTHETIC_ONLY)
+  || testArgs.some((a) => a !== "--real-only" && a !== "--synthetic-only")) {
+  console.error("用法：node scripts/test-assertion-baseline.mjs [--real-only | --synthetic-only]");
+  process.exit(2);
+}
 
 let pass = 0;
 let fail = 0;
@@ -84,6 +92,9 @@ function run2(baselinePath, extra = []) {
 let restoreRealBaseline = () => {};
 process.on("exit", () => restoreRealBaseline());
 
+/* 默认仍跑完整 18 条。变异清单可只跑与该变异有关的子集，避免每条合成变异
+   都重复真实仓库的 51 脚本全量；真实基线变异则反向只跑 [10]。 */
+if (!REAL_ONLY) {
 console.log("[1] 断言数与基线相同 → 通过");
 {
   resetFixtures();
@@ -189,7 +200,9 @@ console.log("[9] --update 会把当前实测写回基线，但有红时拒绝");
     ? ok("断言变少时 --update 拒绝（不能拿更新抹掉删除）")
     : bad(`--update 在断言变少时也更新了：${r2.out.trim()}`);
 }
+}
 
+if (!SYNTHETIC_ONLY) {
 console.log("[10] 真实仓库的基线必须自洽（基线就在本仓库里）");
 {
   resetFixtures();
@@ -200,37 +213,32 @@ console.log("[10] 真实仓库的基线必须自洽（基线就在本仓库里�
   restoreRealBaseline();
   const doc = JSON.parse(fs.readFileSync(path.join(ROOT, "scripts", "assertion-baseline.json"), "utf8"));
   const baseTotal = Object.values(doc.scripts || {}).reduce((a, b) => a + Number(b || 0), 0);
-  let cur = null;
+  let report = null;
+  let runError = "";
   try {
-    const out = execFileSync(process.execPath, [CHECKER], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    cur = Number((out.match(/当前 (\d+) 条/) || [])[1]);
+    const out = execFileSync(process.execPath, [CHECKER, "--json"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    report = JSON.parse(out);
   } catch (e) {
-    bad(`真实基线被判红：${`${e.stdout || ""}${e.stderr || ""}`.trim()}`);
+    runError = `${e.stdout || ""}${e.stderr || ""}`.trim();
+    try { report = JSON.parse(e.stdout || ""); } catch { /* 保留原始错误 */ }
   }
-  if (cur !== null) {
-    /* 「本副本跑不到的脚本」（skip）会把实测拉低，那部分差额是环境性的；
-       除它之外，基线总数必须等于「实测 + skip 脚本在本副本上的条数」：
-         · 基线被抬高 → 差额对不上 → 红（M87 就是这么漏过一次）
-         · 基线被压低 → 判定器那一侧已经逐脚本判红（< 基线）
-       不去算「skip 脚本在仓库里有多少条」，只算它**在本副本**跑出多少条，
-       因为差额恰恰就是它在本副本少跑的那部分。 */
+  if (!report) {
+    bad(`真实基线判定器没有返回 JSON：${runError}`);
+  } else {
+    /* 一次 --json 同时给出判定状态、总数与逐脚本数；不再为同一批 51 个脚本
+       先跑普通汇总、再跑 JSON 汇总（R29 性能审计：重复全量约占此元测试一半）。 */
+    const cur = Number(report.currentTotal);
+    const curPer = report.scripts || {};
     const skipNames = Object.keys(doc.skipped || {});
-    const curPer = {};
-    let out2 = "";
-    try {
-      out2 = execFileSync(process.execPath, [CHECKER, "--json"], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-    } catch (e) {
-      out2 = `${e.stdout || ""}`;
-    }
-    try { Object.assign(curPer, JSON.parse(out2).scripts || {}); } catch { /* 解析失败就退化成总数判据 */ }
-    const skipHere = skipNames.reduce((a, n) => a + Number(curPer[n] || 0), 0);
     const expect = baseTotal - skipNames.reduce((a, n) => a + (Number(doc.scripts?.[n] || 0) - Number(curPer[n] || 0)), 0);
-    expect === cur
+    report.ok === true && expect === cur
       ? ok(`真实基线自洽（基线 ${baseTotal} · 实测 ${cur} · skip 差额 ${baseTotal - expect}）`)
-      : bad(`真实基线对不上：基线 ${baseTotal} 条，实测 ${cur} 条，按 skip 扣除应为 ${expect} 条`);
+      : bad(`真实基线对不上：基线 ${baseTotal} 条，实测 ${cur} 条，按 skip 扣除应为 ${expect} 条；${(report.problems || []).join(" | ") || runError}`);
   }
 }
+}
 
+if (!REAL_ONLY) {
 console.log("[11] 缩减必须有明确的出口：--update 拒绝，--update --allow-shrink 接受");
 {
   /* R26 审计 §4.3：不加这个口子的话，删掉一个脚本或某个脚本确实该少几条断言时，
@@ -289,6 +297,7 @@ console.log("[13] 环境跳过只能等于登记的精确条数，不能任意�
   exact.code === 0 && /本环境登记值 2/.test(exact.out)
     ? ok("精确跑出登记的 2 条时才按环境差异放行")
     : bad(`精确环境条数未通过：${exact.out.trim()}`);
+}
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

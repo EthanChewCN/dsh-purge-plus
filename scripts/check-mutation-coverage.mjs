@@ -70,6 +70,10 @@ const dupIds = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
 const badShape = mutations
   .filter((mu) => !mu.id || !mu.file || !mu.find || mu.replace === undefined || !mu.test || !mu.why)
   .map((mu) => mu.id || "(无 id)");
+const badArgs = mutations
+  .filter((mu) => mu.args !== undefined
+    && (!Array.isArray(mu.args) || mu.args.some((a) => typeof a !== "string" || a.includes("\0"))))
+  .map((mu) => mu.id || "(无 id)");
 /* 空转变异：find 与 replace 相同 = 改坏前后字节一样，「检出」就成了必然。
    R23 审计用合成输入实测过：这种条目在 [48] 里判绿，只能指望 [46] 兜底。 */
 const noop = mutations.filter((mu) => mu.find === mu.replace).map((mu) => mu.id);
@@ -125,6 +129,7 @@ if (unattached.length > 0) problems.push(`有 ${unattached.length} 条孤儿变�
 if (invalid.length > 0) problems.push(...invalid.map((x) => `无效认领：${x}`));
 if (dupIds.length > 0) problems.push(`变异 id 重复：${dupIds.join(", ")}`);
 if (badShape.length > 0) problems.push(`变异条目缺字段：${badShape.join(", ")}`);
+if (badArgs.length > 0) problems.push(`变异 args 必须是字符串数组且不含 NUL：${badArgs.join(", ")}`);
 if (noop.length > 0) problems.push(`变异的 find 与 replace 相同（空转，改坏前后字节一样）：${noop.join("、")}`);
 if (ghost.length > 0) problems.push(`变异的目标文件在包里不存在：${ghost.join("、")}`);
 

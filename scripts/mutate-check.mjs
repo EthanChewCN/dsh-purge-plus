@@ -66,9 +66,9 @@ function rmTemp(dir) {
 }
 
 /** 在副本里跑一个回归脚本，返回 { code, out }。 */
-function runTest(dir, script) {
+function runTest(dir, script, args = []) {
   try {
-    const out = execFileSync(process.execPath, [path.join("scripts", script)], {
+    const out = execFileSync(process.execPath, [path.join("scripts", script), ...args], {
       cwd: dir, encoding: "utf8", timeout: 180000, stdio: ["ignore", "pipe", "pipe"],
     });
     return { code: 0, out };
@@ -127,6 +127,11 @@ const baselineCache = new Map();
 for (const m of picked) {
   const dir = clonePackage();
   try {
+    const testArgs = m.args === undefined ? [] : m.args;
+    if (!Array.isArray(testArgs) || testArgs.some((a) => typeof a !== "string" || a.includes("\0"))) {
+      missed.push({ id: m.id, why: "args 必须是字符串数组（且不能包含 NUL）" });
+      continue;
+    }
     const file = path.join(dir, m.file);
     if (!fs.existsSync(file)) { missed.push({ id: m.id, why: "目标文件不存在：" + m.file }); continue; }
     const src = fs.readFileSync(file, "utf8");
@@ -134,10 +139,11 @@ for (const m of picked) {
     if (hits !== 1) { missed.push({ id: m.id, why: `锚点在 ${m.file} 里命中 ${hits} 次（要求恰好 1 次）` }); continue; }
 
     /* 基线：同一份副本、未改动 → 必须绿且真的有断言 */
-    let base = baselineCache.get(m.test);
+    const baselineKey = `${m.test}\0${JSON.stringify(testArgs)}`;
+    let base = baselineCache.get(baselineKey);
     if (base === undefined) {
-      base = runTest(dir, m.test);
-      baselineCache.set(m.test, base);
+      base = runTest(dir, m.test, testArgs);
+      baselineCache.set(baselineKey, base);
     }
     if (base.code !== 0 || !hasAssertions(base.out)) {
       missed.push({ id: m.id, why: `基线不健康（${m.test} 在未改动副本上 ${base.code === 0 ? "没有断言" : "exit " + base.code}）` });
@@ -145,7 +151,7 @@ for (const m of picked) {
     }
 
     fs.writeFileSync(file, src.replace(m.find, m.replace), "utf8");
-    const res = runTest(dir, m.test);
+    const res = runTest(dir, m.test, testArgs);
     /* 「检出」= 断言级变红。三种不算：
        - 语法/模块解析崩（改坏的方式不合法）
        - 退出码 0（测试对这次改坏无感）

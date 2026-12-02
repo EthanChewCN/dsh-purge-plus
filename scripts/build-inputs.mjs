@@ -34,6 +34,7 @@ export const SHIPPED_HELPERS = [
   "check-edit-effect.mjs",
   "check-single-source.mjs",
   "verify-groups.mjs",
+  "syntax-gate.mjs",
   "content-digest.mjs",
   "mutate-check.mjs",
   "mutations.json",

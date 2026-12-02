@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **391 条**（required 391 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **427 条**（required 427 / required:false 0）
 //       - snippet 注入点：§3c **55 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -18,6 +18,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
 import { isTestScript, listTestScripts } from "./verify-groups.mjs";
+import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -86,8 +87,22 @@ fs.mkdirSync(PKG, { recursive: true });
 fs.cpSync(VENDOR, PKG, { recursive: true });
 log(`✓ vendor/community → dist/build/package（${countFiles(PKG)} 个文件）`);
 
+/* 本轮被写过的产物文件（相对路径）。语法闸门只查这个集合：
+   风险集中在「我们改过的地方」，而逐文件起 node 进程在整包上要几十秒。 */
+const touched = new Set();
+
 // ── 2. 覆盖新增文件 ───────────────────────────────────────────────
 fs.cpSync(OVERLAY_FILES, PKG, { recursive: true });
+{
+  const walk = (dir, prefix) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) walk(path.join(dir, entry.name), rel);
+      else touched.add(rel);
+    }
+  };
+  walk(OVERLAY_FILES, "");
+}
 log(`✓ overlay/files 覆盖完成`);
 
 /* 随包的数据文件与独立构建器：清单同样来自 build-inputs.mjs 的 SHIPPED_DATA。
@@ -246,6 +261,7 @@ for (const [i, e] of EDITS.entries()) {
   // 用函数形式做替换：replace 字符串里可能出现 $ 序列（如正则字面量的 $/），
   // 直接传字符串会被 String.replace 当成替换模式解释。
   fs.writeFileSync(fp, next());
+  touched.add(e.file);
   applied++;
   log(`  ✓ ${tag}`);
 }
@@ -373,7 +389,9 @@ const SNIPPETS = [
       "      }\n" +
       "    };\n" +
       "    const [boundEng, setBoundEng] = import_react2.default.useState(null);\n" +
-      "    const [following, setFollowing] = import_react2.default.useState(false);\n",
+      "    const [following, setFollowing] = import_react2.default.useState(false);\n" +
+      "    const rtSnapshotGeneration = import_react2.default.useRef(0);\n" +
+      "    const rtActivationGeneration = import_react2.default.useRef(0);\n",
   },
   {
     file: "client.js", dialect: "panel", what: "会话跟随：启动时优先用绑定",
@@ -416,18 +434,29 @@ const SNIPPETS = [
       "              });\n",
     mode: "replace",
     text:
-      "              /* [dsh-purge-plus] 带上 session：后端顺手写 sessions.json，\n" +
-      "                 重启后面板仍知道「这个会话用的是哪个靶标」。 */\n" +
+      "              /* [dsh-purge-plus] 先等后端确认再改 UI；失败保留原靶标并显示原因。 */\n" +
+      "              const nextEng = e.target.value;\n" +
       "              const sid1 = rtSessionId();\n" +
-      "              const picked = (engagements.find((x) => x.id === e.target.value) || {}).name;\n" +
-      "              setFollowing(Boolean(sid1));\n" +
-      "              setBoundEng(sid1 ? e.target.value : null);\n" +
+      "              const picked = (engagements.find((x) => x.id === nextEng) || {}).name;\n" +
+      "              const activation = ++rtActivationGeneration.current;\n" +
       "              api({\n" +
       "                op: \"activateEngagement\",\n" +
-      "                engagement: e.target.value,\n" +
+      "                engagement: nextEng,\n" +
       "                session: sid1 || void 0,\n" +
       "                name: picked\n" +
-      "              }).catch(() => {\n" +
+      "              }).then((r) => {\n" +
+      "                if (activation !== rtActivationGeneration.current) return;\n" +
+      "                if (!r || r.ok === false) {\n" +
+      "                  setErr(\"切换靶标失败：\" + ((r && r.error) || \"服务端未确认\"));\n" +
+      "                  return;\n" +
+      "                }\n" +
+      "                setEng(nextEng);\n" +
+      "                setFollowing(Boolean(sid1));\n" +
+      "                setBoundEng(sid1 ? nextEng : null);\n" +
+      "                setErr(null);\n" +
+      "                loadSnapshot(nextEng);\n" +
+      "              }, (error) => {\n" +
+      "                if (activation === rtActivationGeneration.current) setErr(\"切换靶标失败：\" + String((error && error.message) || error));\n" +
       "              });\n",
   },
   {
@@ -956,6 +985,7 @@ for (const sn of SNIPPETS) {
     : sn.mode === "replace" ? src.replace(sn.anchor, () => body)
     : src.replace(sn.anchor, () => sn.anchor + body);
   fs.writeFileSync(fp, next);
+  touched.add(sn.file);
 }
 log(`✓ 演练台「凭据与文件」页已并入（${SNIPPETS.length} 处，只注入 client.js；方言 IIFE 内 ${scopeCount.drill || 0} / 顶层 ${scopeCount.top || 0}）`);
 
@@ -968,6 +998,7 @@ log(`✓ 演练台「凭据与文件」页已并入（${SNIPPETS.length} 处，�
   const hits = src.split('tab: "clean"').length - 1;
   if (hits !== 2) die(`tab:"clean" 命中 ${hits} 次（要求 2 次）`);
   fs.writeFileSync(fp, src.split('tab: "clean"').join('tab: "status"'));
+  touched.add("client.js");
   log('✓ 非法页签 "clean" → "status"（2 处）');
 }
 
@@ -1199,6 +1230,23 @@ if (r.upstream !== 74) die(`上游补丁数应为 74（1.7.24 起，1.7.25 未�
 if (r.total !== 74 + 14 + 8) die(`补丁总数应为 96，实际 ${r.total}`);
 if (r.upstreamMax !== 96) die(`上游补丁最大 id 应为 96，实际 ${r.upstreamMax}（基座可能变了，需复核 PORT-MATRIX）`);
 log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.retained} + 自有 ${r.ours} 条 ≥201，最大 id ${r.upstreamMax}），id 无重复`);
+
+// ── 5b. 产物语法闸门 ──────────────────────────────────────────────
+/* 构建的最后一步、打包之前：把本轮写过的每个 JS 文件交给 `node --check`。
+   R34 的真实故障是「编辑合法、产物不可解析」，而构建全程没有任何一步读 JS 语法，
+   于是打出了装不上的包，靠下游验收才发现。这里让构建自己当场失败。
+   DSH_PURGE_SYNTAX_SELFTEST=1 用于自证闸门本身有效（故意写坏一个文件）。 */
+{
+  if (process.env.DSH_PURGE_SYNTAX_SELFTEST === "1") {
+    const victim = [...touched].filter((f) => /\.(mjs|cjs|js)$/.test(f)).sort()[0];
+    if (!victim) die("语法闸门自检失败：本轮没有任何可检查的 JS 文件");
+    fs.appendFileSync(path.join(PKG, victim), "\nconst __syntax_selftest = ;\n");
+    log(`  ⚠ 自检：已故意写坏 ${victim}（DSH_PURGE_SYNTAX_SELFTEST=1）`);
+  }
+  const bad = findSyntaxErrors(touched, PKG);
+  if (bad.length) die(formatSyntaxErrors(bad));
+  log(`✓ 产物语法：本轮改动 ${touched.size} 个文件，全部可被 JS 解析`);
+}
 
 // ── 6. 打包 ───────────────────────────────────────────────────────
 // 守卫（账本 T4/T6 的教训）：同名 tgz 已存在、内容却不同 → 拒绝覆盖。

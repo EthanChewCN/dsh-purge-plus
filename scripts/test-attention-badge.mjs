@@ -110,8 +110,10 @@ ok(rt.includes("addEventListener('dsh-purge-plus:goto-tab'"), "演练台（独�
 ok(panel.includes("addEventListener('dsh-purge-plus:goto-tab'"), "演练台（面板内嵌）监听跳页事件");
 
 // ── 4. attnPromptText 真值 ─────────────────────────────────────────
-const promptSrc = sliceArrow(panel, "attnPromptText");
-ok(promptSrc !== null, "能从产物里切出 attnPromptText");
+const promptAt = panel.indexOf("const attnPromptText = ");
+const helperAt = panel.lastIndexOf("const attnNeedText = ", promptAt);
+const promptSrc = promptAt >= 0 && helperAt >= 0 ? panel.slice(helperAt, promptAt) + sliceArrow(panel, "attnPromptText") : null;
+ok(promptSrc !== null, "能从产物里切出 needs helper 与 attnPromptText");
 if (promptSrc) {
   const ATTN_STATUS = { waiting: "等解答", ready: "等验收", blocked: "受阻", failed: "失败", progress: "在跑" };
   const attnName = (it) => it.label || it.role || String(it.session_id || "");

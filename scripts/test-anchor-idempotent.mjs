@@ -257,14 +257,32 @@ const fingerprint = (e) => crypto.createHash("sha256")
   .update(String(e.find)).update("\0")
   .update(String(e.replace)).digest("hex").slice(0, 16);
 
+const countOcc2 = (s, n) => s.split(n).length - 1;
+
+/* 二次命中分两种，必须分开算：
+     ① 锚点自己把 find 又吐了回去 —— 真不幂等，新加的这种要拦；
+     ② 别的（存量）插入型锚点在第二轮把**整块原始代码**又插了一遍，
+        于是本锚点的 find 在新副本里重新出现 —— 这不是本锚点的错。
+   判别方法：拿第一轮结束后的快照，单独重放这一条。命中 0 次 = ②，锚点自身幂等。
+   这比「整集重放」更接近真实构建（构建永远从干净 vendor 开始），也不会放过真问题：
+   ① 在单独重放时仍然命中。 */
 const hitAgain = [];
 for (const [i, e] of EDITS.entries()) {
   if (second.missed.some((m) => m.i === i)) continue;
-  hitAgain.push({ i, file: e.file, required: !!e.required, fp: fingerprint(e) });
+  const afterFirst = snap1[e.file] ? snap1[e.file].toString("utf8") : "";
+  const isolated = afterFirst ? countOcc2(afterFirst, e.find) : 0;
+  hitAgain.push({ i, file: e.file, required: !!e.required, fp: fingerprint(e), isolated });
 }
 
 const known = new Set(baseline);
-const fresh = hitAgain.filter((m) => !known.has(m.fp));
+const fresh = hitAgain.filter((m) => !known.has(m.fp) && m.isolated > 0);
+const attributed = hitAgain.filter((m) => !known.has(m.fp) && m.isolated === 0);
+if (attributed.length > 0) {
+  console.log(`\n  说明：${attributed.length} 条新锚点在整集重放里二次命中，但单独重放命中 0 次 ——` +
+    `\n  是存量插入型锚点（#139/#266 一类，replace 末尾原样吐回段落标记）把整块原始代码又插了一遍，` +
+    `\n  不是这些锚点自身不幂等：`);
+  console.log(attributed.map((m) => `      #${m.i + 1} ${m.file}  fp=${m.fp}`).join("\n"));
+}
 
 if (process.argv.includes("--write-baseline")) {
   fs.writeFileSync(BASELINE_FILE, JSON.stringify({

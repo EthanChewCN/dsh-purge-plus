@@ -176,7 +176,9 @@
       const cleanup = d.cleanup || { total: 0, open: 0, items: [] }
       const cleanupSec = h('div', { className: 'rt-r2-sec' },
         h('h4', { className: 'rt-r2-h4' }, '四、交付清单（我们留下了什么）'),
-        cleanup.total === 0
+        cleanup.cleared === null || cleanup.query_error
+          ? h('div', { className: 'rt-err' }, '清理状态未知：' + (cleanup.query_error || '查询没有返回确定结论'))
+          : cleanup.total === 0
           ? h('div', { className: 'rt-empty' }, '没有登记清理项。如果确实留了 webshell / 账号 / 隧道，这一栏是空的就等于没交代。')
           : h('div', null,
             h('div', { className: 'rt-mono rt-r2-clean-sum' }, '共 ' + cleanup.total + ' 项：未处理 ' + cleanup.open

@@ -1,58 +1,54 @@
-/* [dsh-purge-plus] 主题开关：dusk（暗） / white（亮） / system（跟随系统）。
+/* [dsh-purge-plus] 演练台主题：完全镜像宿主，没有自己的开关。
  *
- * 为什么现在才有：皮肤层（rt-skin.css，safe 的 --ui-* → --rt-* token 链）装上之后，
- * `ui-theme.css` 里那套 `:is(.rt-dock,.rt-full):is([data-theme=white],[data-theme=light])`
- * 才真正有消费者。在那之前设 data-theme 是一个没人读的属性 —— 死代码。
+ * 为什么不再有按钮：宿主已经有「设置 → 外观」，演练台再放一个三态开关就是同一件事的
+ * 第二套控制面 —— 两处不一致时没人说得清哪个在生效。所以这里只做镜像：
+ * 宿主深色，演练台就深色；宿主浅色，演练台就浅色。没有「覆盖」入口。
  *
- * 三条刻意的约束：
- *   1. **只改自己的容器**：属性写在 `.rt-dock` / `.rt-full` 上，不碰 <html> / <body>。
- *      宿主自己的明暗由宿主管，插件改它等于替用户做全局决定。
- *   2. **失败一律静默**：localStorage 被禁、matchMedia 不存在、容器还没挂载 ——
- *      任何一种都不能让面板崩。取不到就按默认档走。
- *   3. **不猜容器**：只在 `.rt-dock` / `.rt-full` 出现时挂按钮；面板还没打开时
- *      不往 body 上塞一个悬空胶囊。
+ * 数据源只有宿主自己写的两个标记（dsh-client-ui-theme/lib/index.js:157-158）：
+ *   document.body[data-ds-dark-theme]              存在 = 宿主当前是深色
+ *   document.documentElement[data-ds-theme-source] light|dark|system = 宿主已初始化
+ *
+ * 关键：宿主选「system」时，是**它**去解析 prefers-color-scheme，再把结果写成上面那个
+ * 布尔属性。我们跟的是解析后的结果，不是偏好值 —— 所以「宿主深色 + 系统浅色」这种
+ * 组合下两边也不会分叉。只有宿主还没初始化（两个标记都没有）时才回落到系统偏好。
+ *
+ * 三条硬约束：
+ *   1. 只写 .rt-dock / .rt-full 的 data-theme，绝不碰 <html> / <body>；
+ *   2. 不写 localStorage、不建 DOM 节点、不注入样式 —— 没有可持久化的状态；
+ *   3. 任何失败都静默：主题是装饰，不能把面板搞崩。
  */
 
 (function () {
-  var KEY = 'dsh-purge-plus:ui-theme';
-  var MODES = ['dusk', 'white', 'system'];
-  var DEFAULT_MODE = 'dusk';
-  var LABEL = { dusk: '暗', white: '亮', system: '跟随' };
   var CONTAINERS = '.rt-dock,.rt-full';
-  var MOUNT_ID = 'dshpp-theme-pill';
+  var HOST_ATTR = 'data-ds-dark-theme';
+  var SOURCE_ATTR = 'data-ds-theme-source';
+  var DARK = 'dusk';
+  var LIGHT = 'white';
 
-  function storage() {
-    try { return window.localStorage || null; } catch (e) { return null; }
-  }
-
-  /** 存着的模式；没有/坏了/不认识都当「没存」。 */
-  function storedMode() {
-    var st = storage();
-    if (!st) return '';
-    try {
-      var v = st.getItem(KEY);
-      return MODES.indexOf(v) >= 0 ? v : '';
-    } catch (e) { return ''; }
-  }
-
-  function systemMode() {
+  /** 宿主还没初始化时的兜底：跟系统偏好。取不到就当深色（与历史默认一致）。 */
+  function systemDark() {
     try {
       var mm = window.matchMedia;
-      if (typeof mm !== 'function') return DEFAULT_MODE;
-      return mm('(prefers-color-scheme: light)').matches ? 'white' : 'dusk';
-    } catch (e) { return DEFAULT_MODE; }
+      if (typeof mm !== 'function') return true;
+      return mm('(prefers-color-scheme: light)').matches ? false : true;
+    } catch (e) { return true; }
   }
 
-  function currentMode() {
-    var stored = storedMode();
-    return stored || DEFAULT_MODE;
+  /** 宿主当前是不是深色。宿主未初始化时回落到系统偏好。 */
+  function hostDark() {
+    try {
+      var body = document.body;
+      if (body && typeof body.hasAttribute === 'function' && body.hasAttribute(HOST_ATTR)) return true;
+      var root = document.documentElement;
+      var source = root && typeof root.getAttribute === 'function' ? root.getAttribute(SOURCE_ATTR) : '';
+      /* 宿主初始化过（source 有值）却没打深色标记 → 浅色。
+         两个标记都没有 → 宿主还没起来，按系统猜，等它的 mutation 纠正。 */
+      if (!source) return systemDark();
+      return false;
+    } catch (e) { return systemDark(); }
   }
 
-  /** 选中档 → 实际档（system 要问系统）。 */
-  function resolveMode(mode) {
-    if (mode === 'system') return systemMode();
-    return MODES.indexOf(mode) >= 0 ? mode : DEFAULT_MODE;
-  }
+  function mode() { return hostDark() ? DARK : LIGHT; }
 
   function containers() {
     try {
@@ -63,127 +59,68 @@
     } catch (e) { return []; }
   }
 
-  /** 把解析后的档写到容器上。返回写了几处。 */
-  function applyMode(mode) {
-    var resolved = resolveMode(mode === undefined ? currentMode() : mode);
+  /** 把宿主当前的明暗写到演练台容器上。只改变化的那一处，避免每次 mutation 都重排。 */
+  function apply() {
+    var next = mode();
     var list = containers();
+    var wrote = 0;
     for (var i = 0; i < list.length; i += 1) {
-      try { list[i].setAttribute('data-theme', resolved); } catch (e) { /* 单个容器失败不影响其它 */ }
+      try {
+        if (list[i].getAttribute('data-theme') !== next) {
+          list[i].setAttribute('data-theme', next);
+          wrote += 1;
+        }
+      } catch (e) { /* 单个容器失败不影响其它 */ }
     }
-    return { resolved: resolved, count: list.length };
+    return { theme: next, containers: list.length, wrote: wrote };
   }
 
-  function persist(mode) {
-    var st = storage();
-    if (!st) return false;
-    try { st.setItem(KEY, mode); return true; } catch (e) { return false; }
-  }
-
-  function refreshPill() {
-    try {
-      var el = document.getElementById(MOUNT_ID);
-      if (!el) return;
-      var mode = currentMode();
-      el.textContent = LABEL[mode] || LABEL[DEFAULT_MODE];
-      el.setAttribute('data-mode', mode);
-      el.setAttribute('title', '界面主题：' + (LABEL[mode] || '') + '（点击切换：暗 → 亮 → 跟随系统）');
-      el.setAttribute('aria-label', '界面主题：' + (LABEL[mode] || '') + '，点击切换');
-    } catch (e) { /* 按钮不在就算了 */ }
-  }
-
-  function setMode(mode) {
-    var next = MODES.indexOf(mode) >= 0 ? mode : DEFAULT_MODE;
-    persist(next);
-    applyMode(next);
-    refreshPill();
-    return next;
-  }
-
-  function cycle() {
-    var cur = currentMode();
-    var idx = MODES.indexOf(cur);
-    return setMode(MODES[(idx + 1) % MODES.length]);
-  }
-
-  var PILL_CSS = '.dshpp-theme-pill{position:fixed;top:10px;right:10px;z-index:12030;' +
-    'display:inline-flex;align-items:center;justify-content:center;min-width:34px;height:26px;' +
-    'padding:0 8px;border-radius:999px;cursor:pointer;font:inherit;font-size:12px;line-height:1;' +
-    'border:1px solid var(--dsw-alias-border-l1,#ddd);background:var(--dsw-alias-bg-layer-1,#fff);' +
-    'color:var(--dsw-alias-label-primary,#171717);box-shadow:0 4px 12px rgb(0 0 0 / 14%);opacity:.86}' +
-    '.dshpp-theme-pill:hover{opacity:1;border-color:var(--dsw-alias-border-l2,#bbb)}' +
-    '.dshpp-theme-pill:focus-visible{outline:2px solid var(--dsw-alias-brand-primary,#4775ed);outline-offset:2px}' +
-    '.dshpp-theme-pill[data-mode=white]{opacity:.92}';
-
-  function ensureStyle() {
-    try {
-      if (document.getElementById(MOUNT_ID + '-style')) return;
-      var st = document.createElement('style');
-      st.id = MOUNT_ID + '-style';
-      st.textContent = PILL_CSS;
-      (document.head || document.documentElement).appendChild(st);
-    } catch (e) { /* 样式进不去也不影响切换 */ }
-  }
-
-  function mount() {
-    try {
-      if (!document || typeof document.createElement !== 'function') return false;
-      if (document.getElementById(MOUNT_ID)) return true;
-      if (containers().length === 0) return false;
-      ensureStyle();
-      var btn = document.createElement('button');
-      btn.id = MOUNT_ID;
-      btn.type = 'button';
-      btn.className = 'dshpp-theme-pill';
-      btn.addEventListener('click', function () { cycle(); });
-      (document.body || document.documentElement).appendChild(btn);
-      refreshPill();
-      return true;
-    } catch (e) { return false; }
-  }
-
-  /** 容器是后挂的：观察 DOM，出现就补一次属性并挂按钮。 */
+  /** 宿主切主题 / 容器后挂载：都靠这一个观察器。 */
   function observe() {
     try {
       if (typeof window.MutationObserver !== 'function') return;
+      var timer = null;
       var mo = new window.MutationObserver(function () {
-        applyMode();
-        mount();
+        if (timer) return;
+        /* 流式输出时 subtree mutation 每秒几十次；去抖后每次只跑一次 apply，
+           属性没变时 apply 内部也不会重复写。 */
+        timer = setTimeout(function () { timer = null; apply(); }, 120);
       });
-      mo.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      var target = document.documentElement || document.body;
+      if (!target) return;
+      mo.observe(target, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: [HOST_ATTR, SOURCE_ATTR],
+      });
     } catch (e) { /* 没有 MutationObserver 就只在启动时应用一次 */ }
   }
 
-  /** system 档要跟着系统变。 */
+  /** 宿主没初始化时我们跟系统偏好走，那条路径要自己听系统变化。 */
   function watchSystem() {
     try {
       var mm = window.matchMedia;
       if (typeof mm !== 'function') return;
       var q = mm('(prefers-color-scheme: light)');
-      var onChange = function () { if (currentMode() === 'system') applyMode('system'); };
+      var onChange = function () { apply(); };
       if (typeof q.addEventListener === 'function') q.addEventListener('change', onChange);
       else if (typeof q.addListener === 'function') q.addListener(onChange);
     } catch (e) { /* 老浏览器没有 addEventListener 就算了 */ }
   }
 
   function boot() {
-    applyMode();
-    if (!mount()) {
-      /* 容器还没出现：交给观察器，别在这里轮询。 */
-      observe();
-    } else {
-      observe();
-    }
+    apply();
+    observe();
     watchSystem();
   }
 
   try {
     window.__dshPurgeTheme = {
-      modes: MODES.slice(),
-      get: currentMode,
-      resolved: function () { return resolveMode(currentMode()); },
-      set: setMode,
-      cycle: cycle,
-      apply: applyMode,
+      mode: mode,
+      hostDark: hostDark,
+      apply: apply,
+      count: function () { return containers().length; },
     };
     if (document && document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', boot);

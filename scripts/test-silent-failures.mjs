@@ -134,7 +134,13 @@ ok(/if \(!\/\^id:\\s\*\\S\+\/m\.test\(full\)\) continue/.test(storeSrc),
   "walk() 只认**顶层** id:（正则不能再带 \\s* 前缀）");
 /* 索引版本升到 4 的原因：过滤规则从「任意缩进的 id:」收紧成「顶层 id:」，
    旧缓存里的 4 个 .github 条目必须作废重算。 */
-ok(/Number\(cached\.v \|\| 0\) === 4/.test(storeSrc), "旧索引缓存会作废重算（否则新规则不生效）");
+ok(/Number\(cached\.v \|\| 0\) === RedteamStore\.NUCLEI_INDEX_VERSION/.test(storeSrc)
+  && /static NUCLEI_INDEX_VERSION = 4/.test(storeSrc),
+  "旧索引缓存会作废重算（读写共用 NUCLEI_INDEX_VERSION=4，v 不等于 4 一律重建）");
+/* R30：版本号从两处字面量收敛成一处常量后，写侧必须写同一个常量。
+   只断言读侧会让「读侧 4、写侧 3」这种分叉永远重建、缓存永不命中，也是静默故障。 */
+ok(/v: RedteamStore\.NUCLEI_INDEX_VERSION/.test(storeSrc),
+  "写侧写的是同一个版本常量（读写口径不分叉）");
 {
   /* 判据必须和产物用同一条正则 —— 之前这里写的是 /^\s*id:/，
      于是「缩进的 step id」在断言里也被当成顶层 id，4 个 CI 文件在门禁眼皮底下混进索引。 */

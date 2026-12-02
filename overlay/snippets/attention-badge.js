@@ -78,7 +78,27 @@
     const t = String(s || "")
     return t.length > 14 ? t.slice(0, 8) + "…" + t.slice(-4) : t
   }
-  const attnName = (it) => it.label || it.role || attnShort(it.session_id)
+  /* React 不接受对象作为子节点：label/role 万一不是字符串，
+     整个 overlay 子树会抛「Objects are not valid as a React child」。统一转字符串。 */
+  const attnText = (v) => {
+    if (v === undefined || v === null) return ""
+    if (typeof v === "string") return v.trim()
+    if (typeof v === "number" || typeof v === "boolean") return String(v)
+    if (typeof v === "object") {
+      try { return JSON.stringify(v) } catch { return "" }
+    }
+    return ""
+  }
+  const attnName = (it) => attnText(it.label) || attnText(it.role) || attnShort(it.session_id)
+  const attnNeedText = (need) => {
+    if (typeof need === "string") return need.trim()
+    if (need && typeof need === "object") {
+      /* detail 本身可能是对象（结构化凭据/问题描述），不能再套 String()。 */
+      return attnText(need.detail) || attnText(need.text) || attnText(need.question) || attnText(need.kind)
+    }
+    return attnText(need)
+  }
+  const attnNeedsText = (items) => (Array.isArray(items) ? items : []).map(attnNeedText).filter(Boolean).join("、")
   /* 整理成一段能直接发给主会话的话：只说事实（谁、什么状态、缺什么），
      不替人写结论 —— 「该怎么答」是人的判断，不是角标该替他想的事。 */
   const attnPromptText = (items, pending) => {
@@ -87,7 +107,7 @@
       const it = items[i]
       const head = (i + 1) + ". [" + (ATTN_STATUS[it.status] || it.status) + "] " + attnName(it)
       const why = it.reason ? "：" + it.reason : ""
-      const need = Array.isArray(it.needs) && it.needs.length ? "；需要：" + it.needs.join("、") : ""
+      const need = Array.isArray(it.needs) && it.needs.length ? "；需要：" + attnNeedsText(it.needs) : ""
       lines.push(head + why + need)
     }
     if (pending > 0) lines.push("另有 " + pending + " 个覆盖度缺口待派单。")
@@ -154,6 +174,13 @@
     const pending = data ? Number(data.pending_coverage || 0) : 0
     const urgent = items.some((it) => it.status === "blocked" || it.status === "failed")
     const snoozed = snoozeUntil > nowMs
+    /* 焦点进到卡片里的按钮后，胶囊的 onKeyDown 收不到 Esc；挂到 document 才关得掉。 */
+    React.useEffect(() => {
+      if (!open) return undefined
+      const onDocKey = (ev) => { if (ev.key === "Escape") setOpen(false) }
+      document.addEventListener("keydown", onDocKey)
+      return () => document.removeEventListener("keydown", onDocKey)
+    }, [open])
     if (!total && !pending) return null
 
     const goAgents = () => {
@@ -173,8 +200,10 @@
       let ok = false
       try { ok = hostSetDraft(sid, text) } catch { ok = false }
       if (ok) {
+        /* 提示只在卡片内部渲染，立刻 setOpen(false) 等于让用户永远看不到它。
+           留 1.2s 再收起；期间点别处仍可手动关。 */
         setMsg("已填入输入框（没有发出去）")
-        setOpen(false)
+        setTimeout(() => { try { setOpen(false) } catch { /* 组件已卸载 */ } }, 1200)
         return
       }
       /* 拿不到会话写入口时退到剪贴板 —— 不是「失败」，是换一条路把同一段话交到人手上。 */
@@ -246,7 +275,18 @@
     const label = total > 0
       ? (snoozed ? String(total) : total + " 人在等")
       : (pending + " 缺口待派")
-    const anchor = pos ? { left: pos.x + "px", top: pos.y + "px" } : { right: 16, bottom: 16 }
+    const clampPos = (p) => {
+      if (!p) return null
+      try {
+        const w = (typeof window !== "undefined" && window.innerWidth) || 0
+        const hgt = (typeof window !== "undefined" && window.innerHeight) || 0
+        const x = Math.min(Math.max(4, Number(p.x) || 0), Math.max(4, w - 56))
+        const y = Math.min(Math.max(4, Number(p.y) || 0), Math.max(4, hgt - 56))
+        return { x, y }
+      } catch { return p }
+    }
+    const safePos = clampPos(pos)
+    const anchor = safePos ? { left: safePos.x + "px", top: safePos.y + "px" } : { right: 16, bottom: 16 }
 
     return h(React.Fragment, null,
       h("style", null, ATTN_CSS),
@@ -261,8 +301,8 @@
             h("span", { className: "dshpp-attn-tag" + (it.status === "blocked" || it.status === "failed" ? " bad" : "") },
               ATTN_STATUS[it.status] || it.status),
             h("span", { className: "dshpp-attn-who" }, attnName(it)),
-            it.reason || (Array.isArray(it.needs) && it.needs.length)
-              ? h("span", { className: "dshpp-attn-why" }, it.reason || it.needs.join("、"))
+            (attnText(it.reason) || attnNeedsText(it.needs))
+              ? h("span", { className: "dshpp-attn-why" }, attnText(it.reason) || attnNeedsText(it.needs))
               : null)),
           pending > 0
             ? h("p", { className: "dshpp-attn-note", style: { marginTop: 8 } },

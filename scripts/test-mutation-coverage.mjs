@@ -216,6 +216,17 @@ console.log("[14] 模板字面量组头与 [47] 同口径，不能逃出变异�
   covered.code === 0 ? ok("认领后模板组正常通过") : bad(`模板组认领后仍红：${covered.out.trim()}`);
 }
 
+console.log("[15] 变异测试参数必须是字符串数组，防止模式被拼成对象或 NUL");
+{
+  const r = run({ name: "bad-args", items: [
+    mutation({ args: "--synthetic-only" }),
+    mutation({ id: "M-y", test: "test-beta.mjs", groups: [2] }),
+  ] }, GOOD);
+  r.code !== 0 && /args 必须是字符串数组/.test(r.out)
+    ? ok("非法 args 被明确拒绝")
+    : bad(`非法 args 未被抓：${r.out.trim()}`);
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 console.log(`${pass} 通过 / ${fail} 失败`);

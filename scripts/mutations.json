@@ -376,8 +376,8 @@
   {
     "id": "M48-theme-global-scope",
     "file": "overlay/snippets/theme-toggle.js",
-    "find": "    var list = containers();\n    for (var i = 0; i < list.length; i += 1) {\n      try { list[i].setAttribute('data-theme', resolved); } catch (e) { /* 单个容器失败不影响其它 */ }\n    }\n",
-    "replace": "    var list = containers();\n    try { document.documentElement.setAttribute('data-theme', resolved); } catch (e) { /* 全局生效 */ }\n",
+    "find": "    var list = containers();\n    var wrote = 0;\n    for (var i = 0; i < list.length; i += 1) {\n      try {\n        if (list[i].getAttribute('data-theme') !== next) {\n          list[i].setAttribute('data-theme', next);\n          wrote += 1;\n        }\n      } catch (e) { /* 单个容器失败不影响其它 */ }\n    }\n",
+    "replace": "    var list = containers();\n    var wrote = 0;\n    try { document.documentElement.setAttribute('data-theme', next); wrote += 1; } catch (e) { /* 全局生效 */ }\n",
     "test": "test-theme-toggle.mjs",
     "groups": [
       44
@@ -799,6 +799,7 @@
     "find": "\"test-r11-fixes.mjs\": 46,",
     "replace": "\"test-r11-fixes.mjs\": 45,",
     "test": "test-assertion-baseline.mjs",
+    "args": ["--real-only"],
     "groups": [
       60
     ],
@@ -810,6 +811,7 @@
     "find": "\"test-r11-fixes.mjs\": 46,",
     "replace": "\"test-r11-fixes.mjs\": 47,",
     "test": "test-assertion-baseline.mjs",
+    "args": ["--real-only"],
     "groups": [
       60
     ],
@@ -898,6 +900,7 @@
     "find": "  if (shrunk.length > 0 && !allowShrink) {",
     "replace": "  if (false) {",
     "test": "test-assertion-baseline.mjs",
+    "args": ["--synthetic-only"],
     "groups": [
       60
     ],
@@ -949,6 +952,7 @@
     "find": "const onDisk = listTestScripts(path.join(ROOT, \"scripts\"))",
     "replace": "const onDisk = fs.readdirSync(path.join(ROOT, \"scripts\")).filter((n) => /^test-[a-z0-9-]+\\.mjs$/.test(n))",
     "test": "test-assertion-baseline.mjs",
+    "args": ["--synthetic-only"],
     "groups": [60],
     "why": "[60] 恢复严格小写枚举，test-Weak.mjs 被构建和执行却不进断言基线"
   },
@@ -1012,6 +1016,7 @@
     "find": "r.total === skipExpected",
     "replace": "r.total > 0",
     "test": "test-assertion-baseline.mjs",
+    "args": ["--synthetic-only"],
     "groups": [60],
     "why": "环境跳过重新接受任意非零缩减，而不是登记的精确 package 条数"
   },

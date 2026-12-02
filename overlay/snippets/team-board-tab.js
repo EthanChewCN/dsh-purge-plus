@@ -31,13 +31,18 @@
       idle: 'rt-ev-mute',
     }
 
+    /* 任务行有两个数据源：宿主投影与会话日志投影，后者字段更少。
+       直接读 .length 会在缺字段时抛 TypeError，把整块任务板打成空白
+       —— 一条数据不完整的任务不该让其它任务都看不见。 */
+    const asArr = (v) => (Array.isArray(v) ? v : [])
+
     function TeamTaskRow(props) {
       const t = props.task
       const [open, setOpen] = React.useState(false)
       const tone = TEAM_STAGE_CLASS[t.stage] || 'rt-ev-mute'
       const meta = [
-        t.blockedBy.length > 0 ? '前置 ' + t.blockedBy.join(' ') : null,
-        t.writeScopes.length > 0 ? '写域 ' + t.writeScopes.join(' ') : null,
+        asArr(t.blockedBy).length > 0 ? '前置 ' + asArr(t.blockedBy).join(' ') : null,
+        asArr(t.writeScopes).length > 0 ? '写域 ' + asArr(t.writeScopes).join(' ') : null,
         t.reason ? t.reason : null,
       ].filter(Boolean).join(' · ')
       return h('div', { className: 'rt-card' },
@@ -66,9 +71,14 @@
         open
           ? h('div', null,
             h('pre', { className: 'rt-ev-pre', style: { whiteSpace: 'pre-wrap' } }, t.description || '（没有描述）'),
-            t.needs.length > 0
+            asArr(t.needs).length > 0
               ? h('div', { className: 'rt-mono' },
-                '需要：' + t.needs.map((n) => ((n.kind ? n.kind + ' ' : '') + (n.detail || '')).trim())
+                '需要：' + asArr(t.needs).map((n) => {
+                  const kind = n && n.kind ? String(n.kind) : ''
+                  const d = n && n.detail
+                  const detail = typeof d === 'string' ? d : (d === undefined || d === null ? '' : (() => { try { return JSON.stringify(d) } catch { return '' } })())
+                  return (kind + ' ' + detail).trim()
+                })
                   .filter(Boolean).join('；'))
               : null,
             t.report_status
@@ -85,6 +95,11 @@
       const [err, setErr] = React.useState('')
       const [busy, setBusy] = React.useState(false)
       const [picked, setPicked] = React.useState('')
+      /* [dsh-purge-plus] 停滞阈值：0 = 关闭观察时钟。默认值来自 teamBoard 快照的 clock.minutes。
+         dirty 用来挡住「加载回来又把手输的值冲掉」；saved 是保存后的可见回执。 */
+      const [stall, setStall] = React.useState('')
+      const [stallDirty, setStallDirty] = React.useState(false)
+      const [saved, setSaved] = React.useState('')
 
       const load = (sid) => {
         setBusy(true)
@@ -96,6 +111,9 @@
           setBusy(false)
           if (!r || r.ok === false) { setErr((r && r.error) || '读取失败'); return }
           setData(r)
+          const m = r && r.clock && r.clock.minutes
+          /* 只在用户没动过输入框时回填，否则每次刷新都把手输的值冲掉。 */
+          setStall((prev) => (stallDirty ? prev : (m === undefined || m === null ? '' : String(m))))
         }, (e) => {
           setBusy(false)
           setErr(String((e && e.message) || e))
@@ -119,6 +137,28 @@
         })
       }
 
+      const saveStall = () => {
+        /* 空 = 显式关闭（0）；非数字/负数/超上限在前端先拦一次，
+           不让用户以为「保存成功了」而实际被后端夹紧。 */
+        const raw = String(stall === undefined || stall === null ? '' : stall).trim()
+        if (raw !== '' && !/^\d+$/.test(raw)) { setErr('停滞阈值只能填 0–240 的整数'); return }
+        const n = raw === '' ? 0 : Number(raw)
+        if (n > 240) { setErr('停滞阈值最多 240 分钟'); return }
+        setBusy(true)
+        setErr('')
+        setSaved('')
+        api({ op: 'setOrchestratorSettings', stallMinutes: n }).then((r) => {
+          setBusy(false)
+          if (!r || r.ok === false) { setErr((r && r.error) || '保存失败'); return }
+          setStallDirty(false)
+          setSaved(r.enabled ? '已保存：' + r.clockMinutes + ' 分钟' : '已关闭观察时钟')
+          load(picked)
+        }, (e) => {
+          setBusy(false)
+          setErr(String((e && e.message) || e))
+        })
+      }
+
       const boards = (data && data.boards) || []
       const tasks = (data && data.tasks) || []
       const stats = (data && data.stats) || { total: 0, done: 0 }
@@ -133,12 +173,28 @@
           h('div', { className: 'rt-spacer' }),
           boards.length > 0
             ? h('select', {
-              className: 'rt-input', value: picked || (data && data.session ? data.session.id : ''),
+              className: 'rt-input',
+              style: { maxWidth: '100%', flex: '1 1 180px', minWidth: 0 },
+              value: picked || (data && data.session ? data.session.id : ''),
               onChange: (ev) => setPicked(ev.target.value),
               title: '本进程里有任务板或开着团队模式的会话',
             }, boards.map((b) => h('option', { key: b.id, value: b.id },
               b.short + ' · ' + (b.preset || '无预设') + ' · ' + b.done + '/' + b.total)))
             : null,
+          h('span', { className: 'rt-mono', style: { display: 'inline-flex', alignItems: 'center', gap: 6 } },
+            h('label', { htmlFor: 'rt-stall-minutes' }, '停滞阈值'),
+            h('input', {
+              id: 'rt-stall-minutes', className: 'rt-input', type: 'number', min: 0, max: 240, step: 1,
+              style: { width: 72, minWidth: 56, fontVariantNumeric: 'tabular-nums' },
+              value: stall,
+              'aria-label': '停滞阈值（分钟，0 = 关闭）',
+              title: '0 = 关闭观察时钟；1–240 分钟。超时未回报的任务在任务板上标成停滞。',
+              onChange: (ev) => { setStallDirty(true); setSaved(''); setStall(ev.target.value) },
+            }),
+            h('span', { style: { opacity: 0.6 } }, '分'),
+            h('button', { className: 'rt-btn', type: 'button', disabled: busy, onClick: saveStall }, '保存'),
+          ),
+          saved ? h('span', { className: 'rt-mono', style: { color: 'var(--dsw-alias-state-success-primary)' } }, saved) : null,
           h('button', { className: 'rt-btn', type: 'button', disabled: busy, onClick: () => load(picked) },
             busy ? '读取中…' : '刷新'),
           data && data.session

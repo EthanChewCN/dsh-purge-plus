@@ -353,6 +353,22 @@ if (!IN_REPO) {
       : bad(`旧仓库坐标残留: ${leftovers.join(", ")}`);
   }
 
+  /* 面板上的「发行记录」「源码」也是发行通道的一部分：指错仓库，用户点过去
+     看到的是社区版的发行页，上面没有我们的包（R37 用户实测）。 */
+  {
+    const client = read("client.js");
+    const relHref = `${slug}/releases`;
+    client.includes(relHref)
+      ? ok(`面板「发行记录」指向 ${relHref}`)
+      : bad(`面板「发行记录」没有指向 ${relHref}`);
+    client.includes(`"https://github.com/${slug}"`)
+      ? ok("面板「源码」指向本仓库")
+      : bad("面板「源码」没有指向本仓库");
+    !client.includes(upstreamSlug)
+      ? ok("client.js 无上游仓库链接残留")
+      : bad(`client.js 仍链到 ${upstreamSlug}`);
+  }
+
   // 资产名必须与 build 产出的 tgz 前缀一致，否则 releases 里永远匹配不到。
   const pkgJson = JSON.parse(read("package.json"));
   const asset = `${pkgJson.name}-${pkgJson.version}.tgz`;
@@ -1339,6 +1355,19 @@ if (!IN_REPO) {
   const edits = buildEdits(resolveRepo());
   const reqFalse = edits.filter((e) => e.required === false).length;
   const buildSrc = fs.readFileSync(path.join(ROOT, "scripts", "build.mjs"), "utf8");
+  /* R35：产物语法闸门必须真的接在构建里，且排在打包之前 —— 否则「构建成功」
+     只代表锚点都命中了，不代表打出来的包能被 JS 解析（R34 的 client.js 故障）。 */
+  buildSrc.includes('from "./syntax-gate.mjs"')
+    ? ok("构建 import 了产物语法闸门")
+    : bad("构建没有 import ./syntax-gate.mjs —— 产物语法无人检查");
+  const gateAt = buildSrc.indexOf("findSyntaxErrors(touched, PKG)");
+  const packAt = buildSrc.indexOf("// ── 6. 打包");
+  gateAt > 0 && packAt > gateAt
+    ? ok("语法闸门在打包之前（失败不会留下 tgz）")
+    : bad(`语法闸门位置不对：调用 ${gateAt} / 打包 ${packAt}`);
+  buildSrc.includes("touched.add(e.file)") && buildSrc.includes("touched.add(sn.file)")
+    ? ok("锚点编辑与 snippet 注入都登记进 touched")
+    : bad("touched 集合漏登记（语法闸门会漏查被改过的文件）");
   const s0 = buildSrc.indexOf("const SNIPPETS = [");
   const s1 = buildSrc.indexOf("for (const sn of SNIPPETS)", s0);
   const snippets = s0 >= 0 && s1 > s0 ? (buildSrc.slice(s0, s1).match(/dialect:/g) || []).length : -1;
@@ -1882,6 +1911,20 @@ console.log("[32] 文档与产物一致性");  // 结构
 // 结构性问题：31 组验收没有一组会跑那 19 个 test-*.mjs。于是「verify 全绿」
 // 和「行为没坏」是两件事 —— 有人把 dispatch 改坏，只要不碰验收断言就照样绿。
 // 全量跑完只要 3 秒，没有理由不跑。
+function regressionResult(name, out, code) {
+  const matches = [...String(out).matchAll(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/g)];
+  const m = matches.length ? matches[matches.length - 1] : null;
+  if (code !== 0) {
+    const lastFail = String(out).split("\n").filter((l) => l.includes("✗")).slice(-2).join(" ");
+    return { pass: 0, error: `${name}（exit ${code}）${lastFail ? " " + lastFail.trim() : ""}` };
+  }
+  if (!m) return { pass: 0, error: `${name}（exit 0 但没打印「N 通过 / M 失败」—— 没有断言不算通过）` };
+  if (Number(m[1]) === 0 || Number(m[2]) !== 0) {
+    return { pass: 0, error: `${name}（汇总 ${m[1]} 通过 / ${m[2]} 失败；失败数必须为 0 且断言数必须大于 0）` };
+  }
+  return { pass: Number(m[1]), error: null };
+}
+
 console.log("[33] 回归测试汇总（scripts/test-*.mjs）");  // 结构
 {
   const files = listTestScripts(path.join(ROOT, "scripts"));
@@ -2453,43 +2496,50 @@ console.log("[43] 皮肤层（token 链）");  // 结构
   }
 }
 
-// [44] 主题开关（dusk / white / system）
-// 皮肤层装上之后 data-theme 才真的有消费者；这条门禁钉的是**作用范围**：
-// 属性只能写在 .rt-dock / .rt-full 上，不许写 <html> / <body> ——
-// 插件替用户决定整个宿主的明暗是越界。
-console.log("[44] 主题开关");  // 回归 test-theme-toggle.mjs
+// [44] 演练台主题：完全镜像宿主
+// 皮肤层装上之后 data-theme 才真的有消费者；这条门禁钉两件事：
+//   ① 只读宿主标记（body[data-ds-dark-theme] / html[data-ds-theme-source]），
+//      不自己猜系统偏好 —— 否则「宿主深色 + 系统浅色」会分叉；
+//   ② 只写 .rt-dock / .rt-full 的 data-theme，不碰 <html> / <body>。
+// 同时反向钉死：按钮、localStorage、三态循环都已删除，谁写回来就红。
+console.log("[44] 演练台主题（镜像宿主）");  // 回归 test-theme-toggle.mjs
 {
   const snipPath = path.join(ROOT, "overlay", "snippets", "theme-toggle.js");
   if (!fs.existsSync(snipPath)) {
     bad("缺少 overlay/snippets/theme-toggle.js");
   } else {
     const src = fs.readFileSync(snipPath, "utf8");
-    (src.includes("'dusk'") && src.includes("'white'") && src.includes("'system'") ? ok : bad)("三档齐全（dusk / white / system）");
-    const scopeOk = /CONTAINERS = '\.rt-dock,\.rt-full'/.test(src);
-    scopeOk ? ok("只作用于 .rt-dock / .rt-full") : bad("容器选择器不对");
+    if (src.includes("'data-ds-dark-theme'") && src.includes("'data-ds-theme-source'")) ok("读宿主标记（data-ds-dark-theme / data-ds-theme-source）");
+    else bad("没有读宿主标记 —— 会自己猜系统偏好");
+    if (/\.rt-dock,\.rt-full/.test(src)) ok("只作用于 .rt-dock / .rt-full");
+    else bad("容器选择器不对");
     const leaks = /documentElement\.setAttribute\('data-theme'/.test(src) || /body\.setAttribute\('data-theme'/.test(src);
-    leaks ? bad("片段里往 html/body 写了 data-theme —— 会改到宿主自己的界面") : ok("不往 html/body 写 data-theme");
-    (src.includes("dsh-purge-plus:ui-theme") ? ok : bad)("存储键带本包前缀");
-    /* 容器不在时不许挂按钮：否则面板里会出现一个悬空胶囊。 */
-    /* 查**注入后的产物**，不是片段原文：片段在、但没被注入时，
-       查原文一样绿（审计 B-11）。 */
-    {
-      const guard = "if (containers().length === 0) return false;";
-      const bundles = ["client.js"].filter((rel) => {
-        try { return fs.readFileSync(path.join(PKG, rel), "utf8").includes(guard); } catch { return false; }
-      });
-      bundles.length === 1
-        ? ok("容器不存在时不挂按钮（产物里有这条守卫）")
-        : bad(`容器守卫没进产物：${bundles.join(",") || "都没有"}`);
-    }
-
+    if (!leaks) ok("不往 html/body 写 data-theme");
+    else bad("片段里往 html/body 写了 data-theme —— 会改到宿主自己的界面");
+    if (!src.includes("dsh-purge-plus:ui-theme")) ok("没有自己的存储键（不再持久化主题）");
+    else bad("主题存储键又回来了");
+    if (!/createElement\(/.test(src)) ok("不创建 DOM 节点（没有按钮、没有 style）");
+    else bad("片段又开始创建 DOM 节点");
+    if (!/dshpp-theme-pill/.test(src)) ok("没有主题按钮");
+    else bad("主题按钮又回来了");
+    if (!/cycle|MODES/.test(src)) ok("没有三态循环（dusk/white/system 已删）");
+    else bad("三态循环又回来了");
+    /* 查**注入后的产物**，不是片段原文：片段在、但没被注入时查原文一样绿。 */
     for (const rel of ["client.js"]) {
-      const bundle = fs.readFileSync(path.join(PKG, rel), "utf8");
-      bundle.includes("dshpp-theme-pill") ? ok(`${rel} 已注入主题开关`) : bad(`${rel} 缺主题开关`);
+      let bundle = "";
+      try { bundle = fs.readFileSync(path.join(PKG, rel), "utf8"); } catch { /* 缺产物由别的组报 */ }
+      if (!bundle) { bad(`${rel} 读不到`); continue; }
+      if (bundle.includes("data-ds-dark-theme")) ok(`${rel} 已注入镜像版主题`);
+      else bad(`${rel} 缺镜像逻辑`);
+      if (!bundle.includes("dshpp-theme-pill")) ok(`${rel} 里没有遗留的主题按钮`);
+      else bad(`${rel} 里还有遗留的主题按钮`);
+      if (!bundle.includes("dsh-purge-plus:ui-theme")) ok(`${rel} 里没有遗留的主题存储键`);
+      else bad(`${rel} 里还有遗留的主题存储键`);
     }
   }
   const testFile = path.join(ROOT, "scripts", "test-theme-toggle.mjs");
-  fs.existsSync(testFile) ? ok("有独立回归脚本（test-theme-toggle.mjs）") : bad("缺少 test-theme-toggle.mjs");
+  if (fs.existsSync(testFile)) ok("有独立回归脚本（test-theme-toggle.mjs）");
+  else bad("缺少 test-theme-toggle.mjs");
 }
 
 // [45] 验收脚本随包分发（「能不能对已安装产物复跑」）
