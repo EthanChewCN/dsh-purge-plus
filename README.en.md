@@ -21,7 +21,6 @@ Version: see the Release badge above (not hardcoded — every release would othe
 ## Contents
 
 - [What this is](#what-this-is)
-- [Three design lines](#three-design-lines)
 - [What you get](#what-you-get)
 - [Relationship to the two upstreams](#relationship-to-the-two-upstreams)
 - [Install](#install)
@@ -49,91 +48,82 @@ It does not change the model, the cloud account, or upload prompts and configura
 
 ---
 
-## Three design lines
-
-```
-base    dsh-purge Community   MIT         host patches · patch engine · ops layer
-port    dsh-purge safe        Apache-2.0  a branch with a wider capability surface
-result  dsh-purge-plus        variant     96 patches · 66 read-only checks
-```
-
-This repo is **not** a fork of community and **not** a fork of safe. It treats both upstreams as read-only inputs:
-
-- `vendor/community/` — the base, verbatim copy, read-only at build time;
-- `vendor/safe/` — the porting source, verbatim copy, used only for comparison;
-- `overlay/` — **every** change this repo makes: new files plus **391 anchor edits** (`required` 391 / `required:false` 0)
-  and **55 snippet injection points** plus 4 brand-string fixes, guarded by `verify [26]` (doc numbers must match recomputed code counts).
-
----
-
 ## What you get
 
-| Layer | Content |
+| Area | What the current build provides |
 | :--- | :--- |
-| **Host patches** | **96** = 74 upstream 1.7.25 (patch table identical to 1.7.24) + 14 retired-but-retained + 8 own (id ≥ 201, all listed below) |
-| Own #201 | `PRODUCT_ANALYTICS_DEFAULT_OFF` — product analytics off by default |
-| Own #202 | `PRODUCT_TELEMETRY_OTEL_NOOP` — product telemetry OTLP exporter becomes a no-op |
-| Own #203 | `SESSION_TELEMETRY_OTEL_DISABLED` — session telemetry defaults to `DISABLED` |
-| Own #205 | `SESSION_LOG_CLOUD_UPLOAD_UNREGISTER` — session log upload short-circuited at the registration site |
-| Own #206 | `SUBAGENT_INHERIT_PARENT_ACCESS` — subagents inherit the parent permission preset verbatim |
-| Own #207 | `BLANK_REUSE_KEEPS_RECORDED_PRESET` — reusing a blank session keeps the preset recorded in its log (cold path) |
-| Own #208 | `LIVE_BLANK_REUSE_KEEPS_RECORDED_PRESET` — same for a still-live blank session (live path) |
-| Own #209 | `HUNG_PROMPT_ACCEPTS_STRING_CONTRACT` — the hung-prompt hook accepts both function and string contracts, and non-string returns are no longer stringified into `[object Object]` |
-| Own module | `lib/subagent-fence.js` — a leaf subagent may not delegate further |
-| Patch engine | **30 descriptor fields**: `drift` / `fileOptional` / `requireAllTargets` / `settleWhenAbsent` / `multiHit` … |
-| Backend ops | **112** (union of both upstreams 84 + 24 own + 4 safe-2.0.2 compatibility aliases); the UI references 68, all resolvable |
-| Ops layer | `audit.jsonl`, cross-process maintenance lock, rollback transaction, layered self-check, runtime probe, drift detection |
-| In-app upgrade | "Check for updates" works: anonymous GitHub releases, byte-exact `SHA256SUMS.txt` verification |
-| Drill desk | Full-page settings in the sidebar + red-team fact store (SQLite), **14 tabs / 6 top-level groups** |
-| Skill library | **40** (23 from community + 17 unique to safe), every referenced tool is registered |
+| **Host patches** | **96** = **74** community patches + **14** retired patches retained here + **8** own patches. The execution-boundary layer retired upstream in 1.7.24 remains switchable through `permissionPatches`; the 1.7.26 applicability revisions are backported through the overlay. |
+| **Session and execution behavior** | Telemetry off by default, session-log cloud upload removed, subagents inherit the parent permission preset, blank-session reuse keeps the selected preset, and the hung-prompt hook accepts both string and function contracts. Leaf subagents cannot delegate further. |
+| **Stream recovery and compatibility diagnostics** | Reasoning-only turns without text or tool calls enter the `EMPTY_RESPONSE` retry path; NEXT excludes only four official desktop-shell patches; pnpm permission migration validates alias targets; host and CLI versions are reported separately. |
+| **Panel and operations** | Apply, rollback, backups, maintenance locking, audit log, drift detection, runtime probes and layered self-check in one panel; the drill desk has **14 tabs / 6 groups**. |
+| **Red-team store and tools** | SQLite fact store, four-part reports, task board, KEV/CVE/template intelligence, evidence ledger, session graph and proxy pool. The backend exposes **112 ops**, and every UI reference resolves. The proxy pool manages configuration and TCP probes only; it does not change system networking or start a proxy engine. |
+| **Skills and prompt enhancement** | **40** red-team skills. The prompt-enhancement route stays registered and reports missing LLM support explicitly instead of silently degrading to a fake rewrite. |
+| **Online updates** | GitHub `/releases/latest` selects the default target. The tgz is verified against `SHA256SUMS.txt` or GitHub's authoritative asset digest. Manual checks bypass caches. Stale or unconfirmed Latest blocks default/automatic installation, while an explicit historical version remains available for rollback. |
+| **Verifiability** | **66 read-only checks**, 52 behavioral test scripts, per-group/per-script assertion ratchets, and build-anchor/product consistency gates. |
 
-#207 and #208 are two paths of one fix: `#207` covers `observeSession → resume` before the session is live, `#208` covers the `claim()` branch of a live session. With only one of them, the most common case — "just picked a mode, session still alive" — is still silently written back to the deployment default, so both must exist.
+<details>
+<summary><strong>Expand: the 8 own host patches</strong></summary>
+
+| ID | Name | Behavior |
+| :--- | :--- | :--- |
+| #201 | `PRODUCT_ANALYTICS_DEFAULT_OFF` | Product analytics off by default |
+| #202 | `PRODUCT_TELEMETRY_OTEL_NOOP` | Product telemetry OTLP exporter becomes a no-op |
+| #203 | `SESSION_TELEMETRY_OTEL_DISABLED` | Session telemetry defaults to `DISABLED` |
+| #205 | `SESSION_LOG_CLOUD_UPLOAD_UNREGISTER` | Session-log cloud upload is removed at registration |
+| #206 | `SUBAGENT_INHERIT_PARENT_ACCESS` | Subagents inherit the parent permission preset |
+| #207 | `BLANK_REUSE_KEEPS_RECORDED_PRESET` | Cold-path blank-session reuse keeps the recorded preset |
+| #208 | `LIVE_BLANK_REUSE_KEEPS_RECORDED_PRESET` | Live-path blank-session reuse keeps the recorded preset |
+| #209 | `HUNG_PROMPT_ACCEPTS_STRING_CONTRACT` | Accepts function and string hooks and rejects stringifying non-string returns into `[object Object]` |
+
+#207 and #208 cover `observeSession → resume` and the live-session `claim()` branch respectively. Both are needed so a newly selected mode is not silently reset to the deployment default.
+
+</details>
 
 ---
 
 ## Relationship to the two upstreams
 
-**Based on dsh-purge Community + dsh-purge safe, independently maintained.** Both upstreams are read-only inputs; this repo follows neither upstream's version number.
+This repository is an **independently maintained variant**, not an official release of either community or safe. Its own package version is separate from both upstream versions. To answer “is it current?”, look at both the **base snapshot** and the **backports**.
 
-| Dimension | dsh-purge-community | dsh-purge-safe | This repo |
-| :--- | :--- | :--- | :--- |
-| Patch engine schema | **30 fields** | 19 fields | takes community |
-| Drift detection | **16 sites**, can say *why* a patch did not apply | none | takes community |
-| Ops layer | **15 modules / 1,441 lines** | slim | takes community |
-| Update channel | **works** | repo coordinates left blank | takes community, repointed here |
-| Patch coverage | 88 (1.7.20) / **74 (1.7.24+)** | 59 (2.0.0) / 62 (2.0.1) / 64 (2.0.2) | **96** (74 + 14 retained + 8 own) |
-| Runtime hooks | 10 events | **13 events** | on demand |
-| Host write elevation | none | **`ensureHostWritable` suite** | not ported (see below) |
-| Drill desk | 10 tabs | 12 tabs + 6 groups | **14 tabs / 6 groups** (includes "credentials & files" and the task board) |
-| Skill library | 23 | 40 | **40** (23 + safe's 17, every tool reference checked) |
-| Team task board | none | on by default (root session) | **ported + has a panel entry** (`team/mode` toggle, task-board tab, legacy-switch audit/reset) |
-| Intel data layer | none | KEV / CVE base DB / cloud sync | **ported + has a builder** (kev / cve-db / intel-sync; `scripts/build-cve-db.mjs` builds the local DB from NVD + KEV + EPSS; data is not shipped) |
+### Current version facts
 
-**Exactly one thing is not ported**: safe's `ensureHostWritable` suite. It answers "how to write when the host directory is read-only", and there is no reproducible scenario for it in this repo's verification environment — no scenario, no check, no ship. That is a stated gap, not a roadmap item.
+| Input | Current snapshot | Role in the product |
+| :--- | :--- | :--- |
+| **dsh-purge Community** | `vendor/community/` = **1.7.25**; latest upstream release = **1.7.26** (checked 2026-12-02) | Build base: patch engine, host adaptation, operations, red-team foundation and updater. |
+| **Community 1.7.26 backports** | Recorded under `partialPorts` in `scripts/upstream-pins.json` | Selected runtime fixes applied on top of the 1.7.25 base; **not a wholesale 1.7.26 vendor replacement**. |
+| **dsh-purge safe** | `vendor/safe/` = **2.0.2** | Read-only comparison and porting source; it is not part of the build. Prompt enhancement was separately ported from safe `main`. |
+| **dsh-purge-plus** | Independent package version | Combines those inputs with retained patches, own fixes, panel/tool enhancements and verification gates. |
 
-### Why not ship safe wholesale
+The precise statement is therefore: **1.7.25 base plus selective 1.7.26 backports**. The runtime fixes listed below are present, but the explicit differences documented here remain; this is not a wholesale 1.7.26 base.
 
-This is not a question of "which one is newer". There are three hard conflicts:
+### What has been backported from 1.7.26
 
-**① The id namespace has already diverged.** Both lines share one id space, but `#52` and `#89`–`#96` mean **completely different things** on each side (safe's `#90` is an OpenAI native system slot; community's `#90` is restoring native steering). Merging wholesale forces a choice, and the other side's ledger is lost — and that ledger is the most valuable part of this plugin.
+| Backport | Result |
+| :--- | :--- |
+| `requireResponseOutput` + `llm/stream` | A reasoning-only turn without text or tool calls is no longer treated as successful completion. |
+| `officialShellOnly` + `family` | NEXT skips only #45/#46/#83/#84, the four official desktop-shell patches, without excluding unrelated capabilities. |
+| pnpm migration boundary | Permission migration resolves an alias to the canonical entry for the same scoped package before allowing a write. |
+| `cli_version` and `notApplicable` | Host components and CLI versions are shown separately; an explicit “not applicable” result is not reported as an installation failure. |
 
-**② safe ships a region-denial layer.** `safe/lib/net-scope.js` defines a `DENIAL` constant and hooks `agent/pre-step`; on a hit it appends a refusal message to the session and empties the turn. That is the opposite of what this plugin is for. A wholesale merge would drag it in. This is a **hard blocker**, not a style preference.
+Both 1.7.25 and 1.7.26 contain **74 upstream patches**. The four `officialShellOnly` markers added by 1.7.26 are included here. `scripts/test-r23-port.mjs` covers these backports with 44 behavioral assertions.
 
-**③ safe's update channel is empty.** `safe/lib/update.js` has `const REPO = ""`, so every GitHub URL becomes `repos//…`. Shipping it wholesale means no in-app upgrade.
+The main pieces not adopted wholesale are the `notice-v1` cross-host welcome acknowledgement and compact inline notice UI, the dedicated “host component versions unverified” diagnostic branch when component versions are missing, upstream-owned tests/documentation, and release metadata. That does not negate the runtime backports above, but it also does not justify claiming that the vendor snapshot is 1.7.26.
 
-Conversely, three things in safe are worth porting on their own merits. We judge each by "can this be implemented equivalently on this base":
+### What comes from where
 
-- equivalent and worth having → port (telemetry trio, session-log hard removal, subagent preset inheritance);
-- already stronger on the base → skip (`#9` rewrites approval `decide()` to allow outright, which is more thorough than a runtime downgrade);
-- conflicts with the host contract → skip (`#89` moves the system prompt into a `system` field **no provider reads**, i.e. it drops the prompt).
+| Source | Adopted here | Deliberately not copied wholesale |
+| :--- | :--- | :--- |
+| **Community** | Patch descriptors and drift detection, backup/rollback/audit operations, host compatibility, red-team foundation and update subsystem | The 14 execution-boundary patches removed upstream are retained here instead of following that deletion. |
+| **safe 2.0.x** | Telemetry switches, session-log removal, subagent permission inheritance, blank-session preset retention, task board, intelligence layer, credentials/files UI, skills, and the regional egress gate (independently wired, off by default) | The upstream policy of enabling the regional gate unconditionally, updater with empty repository coordinates, unreachable/duplicate/conflicting patches, and the `ensureHostWritable` suite without a reproducible verification scenario. |
+| **safe `main`** | Prompt-enhancement rules, engine adapter and composer entry, rewritten for this package | The rest of `main` is not followed; it is not a continuation of the 2.0.2 release line. |
+| **Maintained in this repository** | 14 retained patches, 8 own host patches, proxy-pool backend, Latest/fresh/race-safe updater, **391 anchor edits** and **55 snippet injection points**, plus the verification/regression system | “It exists upstream” is not treated as sufficient grounds to merge it without verification. |
 
-The per-item verdicts and source evidence are kept as development-time records and are **not published with this repo**; the README states the conclusions and the reproducible entry points only.
+### Why vendor + overlay
 
-### Why not a plain fork
-
-fork-and-edit dies on the second upgrade: the moment upstream moves, every local change becomes a conflict.
-
-Here `vendor/` is always a verbatim upstream copy, and every change is "new files + precise anchor insertions". On upgrade the whole `vendor/community` directory is replaced; if an anchor no longer matches, the **build fails hard** and prints the file and the anchor, instead of silently producing a package whose semantics have drifted.
+- `vendor/community/` and `vendor/safe/` remain verbatim upstream trees for provenance checks and version diffs.
+- Repository-owned changes live in `overlay/`: new files, **391 anchor edits** (`required` 391 / `required:false` 0), and **55 snippet injection points**.
+- Upgrading the base replays the overlay. An anchor hit-count mismatch aborts the build instead of silently shipping semantic drift.
+- safe and community do not share a fully compatible patch-id namespace or prompt-injection contract, so neither wholesale replacement nor id-based merging is safe.
 
 ---
 
@@ -211,7 +201,7 @@ pnpm remove dsh-purge-plus                                   # remove the plugin
 
 ## In-app upgrade
 
-**"Check for updates" works**, just like the community edition. The updater is inherited; this repo only repoints "where to ask for a new version".
+**"Check for updates" works.** The updater started from community's implementation, but this repository now maintains its own release coordinates, Latest selection, manual cache bypass, concurrency rules and default/automatic install gates. It is not merely a repository-address change.
 
 | Change | File |
 | :--- | :--- |
@@ -280,7 +270,7 @@ All 66 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (t
 | 7 | Update channel (tag whitelist / version compare / asset name / coordinate leftovers) | in-app upgrade would break |
 | 8 | `cordis.patch.yml` plugin name matches the package name | bundle would be silently skipped |
 | 26 | Doc numbers vs recomputed code counts (391 / 96 / 74 / 14 / 8) | the docs started lying |
-| 28 | Op contract (upstream union 84 vs product 112) | an upstream capability is missing, or the UI names a wrong op |
+| 28 | Op contract (upstream union 88 vs product 112) | an upstream capability is missing, or the UI names a wrong op |
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
 | 33 | Regression roll-up (all 52 `test-*.mjs` run together) | behaviour is broken while verification stays green |
 | 47 | Proof classes + **per-group assertion floors** | one group is hollowed out while the total still passes |
