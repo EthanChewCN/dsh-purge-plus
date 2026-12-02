@@ -3,7 +3,7 @@
   "_why": "门禁审计 D §2.5：[50] 的断言下限是手写常量（46/40、29/25、34/30、15/12，余量只有 6/4/4/3），删掉一半断言不会被发现。基线快照替代手写地板。",
   "_basis": "通过 + 失败的总数。某条断言从通过改成失败时总数不变，但那是测试红了，[33]/[46] 会先响。",
   "_update": "node scripts/check-assertion-baseline.mjs --update",
-  "updated_at": "2026-12-02T10:20:00.000Z",
+  "updated_at": "2026-12-02T10:35:00.000Z",
   "scripts": {
     "test-anchor-idempotent.mjs": 5,
     "test-anchor-mnemon.mjs": 46,
@@ -55,6 +55,7 @@
     "test-single-source.mjs": 12,
     "test-slot-kev.mjs": 25,
     "test-status-labels.mjs": 65,
+    "test-switch-chips.mjs": 19,
     "test-theme-toggle.mjs": 52,
     "test-tracked.mjs": 22,
     "test-update-latest.mjs": 41,

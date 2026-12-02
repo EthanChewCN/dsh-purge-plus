@@ -6409,19 +6409,38 @@ export function buildEdits(repo = resolveRepo()) {
         "        h2(\"div\", { className: \"rt-section\" }, \"\u914D\u7F6E\u4E0E\u5DE5\u5177\"),\n" +
         "        !draft ? h2(\"div\", { className: \"rt-empty\" }, \"\u52A0\u8F7D\u4E2D\u2026\") : h2(\n",
     },
-    // chip 的 14 = 13 已写入 + 0 待写，差的那 1 条是 na（本机不适用）。
-    // 不显示 na 的话，用户看到的就是「数字对不上」。
+    // chip 的算术必须闭合：14 = 13 已写入 + 0 待写 + 1 不适用。
+    // 那 1 条的状态是 skipped（settleWhenAbsent，本机没有这个锚点），
+    // 以前用 `r.st === "na"` 数它 → 恒 0，用户看到 13 ≠ 14。
+    // 现在三个计数全部走 patchGroupCounts（与组头、健康度同一套判据）：
+    //   skipped+settleWhenAbsent / missing_file+optional / not_needed → 不适用
+    //   其余未落地（pending/broken/unknown）→ 待写
+    {
+      file: "client.js",
+      required: true,
+      find: "  const permApplied = permRows.filter((r) => r.st === \"applied\").length;\n  const permPending = permRows.filter((r) => r.st === \"pending\").length;\n  const ctxApplied = rows.filter((r) => rowGroup(r) === \"context\" && r.st === \"applied\").length;",
+      replace: "  const permCounts = patchGroupCounts(permRows);\n  const permApplied = permCounts.applied;\n  const permPending = permCounts.pending;\n  const permNa = permCounts.na;\n  const ctxCounts = patchGroupCounts(rows.filter((r) => rowGroup(r) === \"context\"));\n  const ctxApplied = ctxCounts.applied;\n  const ctxNa = ctxCounts.na;",
+    },
     {
       file: "client.js",
       required: true,
       find: "          written: permApplied,\n          pending: permPending\n        }) : t(\"sw.chip.off\", { n: permTotal }),",
       replace: "          written: permApplied,\n          pending: permPending\n        }) + (permNa ? \" \\u00b7 \" + t(\"sw.chip.na\", { n: permNa }) : \"\") : t(\"sw.chip.off\", { n: permTotal }),",
     },
+    // 上下文组同一条算术：2 条里若有一条 skipped，chip 会显示「待写 1」而不是「不适用 1」。
     {
       file: "client.js",
       required: true,
-      find: "  const permPending = permRows.filter((r) => r.st === \"pending\").length;\n  const ctxApplied = rows.filter((r) => rowGroup(r) === \"context\" && r.st === \"applied\").length;",
-      replace: "  const permPending = permRows.filter((r) => r.st === \"pending\").length;\n  const permNa = permRows.filter((r) => r.st === \"na\").length;\n  const ctxApplied = rows.filter((r) => rowGroup(r) === \"context\" && r.st === \"applied\").length;",
+      find: "          pending: CONTEXT_PATCH_IDS.length - ctxApplied\n        }) : t(\"sw.chip.off\", { n: CONTEXT_PATCH_IDS.length }),",
+      replace: "          pending: CONTEXT_PATCH_IDS.length - ctxApplied\n        }) + (ctxNa ? \" \\u00b7 \" + t(\"sw.chip.na\", { n: ctxNa }) : \"\") : t(\"sw.chip.off\", { n: CONTEXT_PATCH_IDS.length }),",
+    },
+    // 上下文 chip 的 pending 也要走同一套判据：原来用「总数 − 已写入」，
+    // 于是一条 skipped 会被算成「待写」——权限组踩过的同一个坑。
+    {
+      file: "client.js",
+      required: true,
+      find: "          pending: CONTEXT_PATCH_IDS.length - ctxApplied\n",
+      replace: "          pending: ctxCounts.pending\n",
     },
     // ── 面板里的「发行记录」「源码」仍指上游仓库 ──────────────────────
     // 用户点「发行记录」被送到 kingcharleslzy-ai/dsh-purge —— 那是社区版的发行页，

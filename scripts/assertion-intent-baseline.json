@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T09:27:43.681Z",
+  "generatedAt": "2026-12-02T10:18:05.025Z",
   "throwsOnly": [
     "test-intel-net.mjs"
   ],
@@ -361,6 +361,13 @@
       "throws": 0,
       "registrars": 0
     },
+    "test-switch-chips.mjs": {
+      "calls": 19,
+      "srcText": 4,
+      "weak": 0,
+      "throws": 0,
+      "registrars": 0
+    },
     "test-theme-toggle.mjs": {
       "calls": 53,
       "srcText": 0,
@@ -456,6 +463,7 @@
     "test-single-source.mjs": 12,
     "test-slot-kev.mjs": 26,
     "test-status-labels.mjs": 24,
+    "test-switch-chips.mjs": 19,
     "test-theme-toggle.mjs": 55,
     "test-tracked.mjs": 25,
     "test-update-latest.mjs": 45,
