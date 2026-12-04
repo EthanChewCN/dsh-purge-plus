@@ -63,8 +63,9 @@ const MIN_ASSERTIONS_ARG = argOf("min-assertions", "");
  *  R26 新增 [60] 断言基线与 [61] 断言形态两组回归 → 结构 27 / 回归 35 / 内联 2 = 64 组。
  *  R27 新增 [62] 编辑进产物 → 回归 36，共 65 组。
  *  R28 新增 [63] Latest 更新通道 → 回归 37，共 66 组。
+ *  R29 新增 [67] 红队包迁移块（B-1）→ 结构 28，共 70 组。
  *  任何一类少一个都必须红 —— 把行为组改标成结构组是绕过 [48] 变异覆盖最省事的办法。 */
-const MIN_STRUCTURAL = 27;
+const MIN_STRUCTURAL = 28;
 const MIN_REGRESSION = 37;
 const MAX_INLINE = 2;
 /** 全文件 ok(/bad( 出现次数的下限（R24 棘轮，当前 767）。

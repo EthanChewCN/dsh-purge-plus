@@ -1097,6 +1097,70 @@ log(`✓ package.json 重写：${pkg.name}@${pkg.version}  dshTarget=${pkg.dshTa
   }
 }
 
+// ── 4b-1. 裁剪 cordis.patch.yml 的红队迁移块（B-1 / B-2）───────────
+// 上游 dsh-purge-community 的迁移块带 **5 条** disabled 行：
+//   redteam-store / redteam-ui            ← 旧的**独立包**（≤0.7.0 开发版遗留）
+//   redteam-mode / -store / -ui           ← 上游 dsh-redteam-mode 包**自己的** entry
+//
+// 五条全裁。理由：
+//
+//   ① 宿主 applyPatches 把各层 patches 拼成一个列表逐条应用、**不按 id 去重**
+//      （cordis-plugin-include/lib/index.js:728）。`- id:` 形式在目标不存在时
+//      只 warn 后跳过 —— 于是**每一条**都会在干净机器上打一行
+//      `patch: entry "xxx" not found`。5 条 = 5 行噪音，一条都不生效。
+//   ② 后三条关的是 dsh-redteam-mode 包的主入口与子入口（它的 exports 里
+//      ./store、./ui 都真实存在）。本包不装那个包，关它零收益；一旦有人真装了，
+//      会被我们静默关掉 —— 这是**负收益**。
+//   ③ 前两条虽是「真·历史遗留」，但只在「≤0.7.0 开发版装过 + 仍留着独立
+//      dsh-redteam-store/-ui 包」的机器上才有意义。这类机器极罕见，且能自己
+//      在 profile 补丁里加两行解决（README 有写）。用每台新装机器 2 行噪音
+//      去换这个边缘兼容，不划算。
+//
+// **裁剪必须在构建期做**，不能改 vendor：vendor 的字节要和 upstream-pins.json
+// 的 contentDigest 逐字相同（verify [49] 会核），直接改 vendor 会让
+// 「审计过的快照」和「实际构建输入」变成两份。
+{
+  const ymlPath = path.join(PKG, "cordis.patch.yml");
+  if (!fs.existsSync(ymlPath)) die("cordis.patch.yml 不存在，迁移块裁剪无法进行");
+  let yml = fs.readFileSync(ymlPath, "utf8");
+  const DROP = ["redteam-store", "redteam-ui", "redteam-mode", "redteam-mode-store", "redteam-mode-ui"];
+  const dropped = [];
+  for (const id of DROP) {
+    /* 只匹配**顶层**条目：`^- id:` 顶格，且 id 后必须紧跟换行，
+       否则 redteam-mode 会把 redteam-mode-store 一起吃掉。 */
+    const re = new RegExp(`^- id: ${id.replace(/[-]/g, "\\-")}\\n(?:[ \\t]+[^\\n]*\\n)*\\n?`, "m");
+    const n = (yml.match(re) || []).length;
+    if (n !== 1) die(`迁移块里 ${id} 应恰好 1 条，实际 ${n} 条（上游结构变了，先看 diff）`);
+    yml = yml.replace(re, "");
+    dropped.push(id);
+  }
+  /* 上游注释只写了「关掉旧的独立红队包行」，没说清这些行在新装机器上
+     只会产生噪音。整块删掉后补一段墓碑注释，免得下一个人以为是漏配又加回去。 */
+  const OLD_NOTE = "# 关掉旧的独立红队包行（若用户以前装过 dsh-redteam-mode）";
+  const NEW_NOTE = [
+    "# [dsh-purge-plus] 红队迁移块已整体移除（原 5 条 disabled 行）。",
+    "#",
+    "# 原因：宿主不按 id 去重、目标不存在时只 warn 后跳过，所以这些行在干净",
+    "# 机器上**一条都不生效**，只在启动时打 5 行 `entry \"xxx\" not found`。",
+    "# 而 redteam-mode* 三条关的是上游 dsh-redteam-mode 包自己的入口，误关风险更大。",
+    "#",
+    "# 若你的机器是 ≤0.7.0 开发版升级来的、且仍装着独立的 dsh-redteam-store /",
+    "# dsh-redteam-ui 包，请在自己 profile 的 cordis.patch.yml 里加：",
+    "#",
+    "#   - id: redteam-store",
+    "#     name: dsh-redteam-store",
+    "#     disabled: true",
+    "#   - id: redteam-ui",
+    "#     name: dsh-redteam-ui",
+    "#     disabled: true",
+    "#",
+    "# 本插件自己的红队 entry 用 dsh-purge-redteam* 前缀，与上面不冲突。",
+  ].join("\n");
+  if (yml.includes(OLD_NOTE)) yml = yml.replace(OLD_NOTE, NEW_NOTE);
+  fs.writeFileSync(ymlPath, yml);
+  log(`✓ cordis.patch.yml 迁移块裁剪：去掉 ${dropped.length} 条（${dropped.join(" / ")}）`);
+}
+
 // ── 4b-2. 重写 presets/**/*.yml 里的插件名 ─────────────────────────
 // 预设的 agent.cordis.yml 里有 `name: dsh-purge-community/redteam/tools`
 // 这种**子路径**引用。宿主按名解析不到该包 → 子条目 `never started` →
@@ -1313,7 +1377,7 @@ if (fs.existsSync(tgz)) {
   const size = (fs.statSync(tgz).size / 1024 / 1024).toFixed(2);
   log(`✓ ${path.relative(ROOT, tgz)}  ${size} MB · 内容指纹 ${digest.slice(0, 16)}…`);
 }
-log(`\n安装：dsh 面板 → 插件 → 从文件安装，或\n  pnpm add "file:${tgz}"`);
+log(`\n安装：dsh 侧栏「插件」→「添加插件」→ 粘贴下面的路径 → 安装 → 立即启用 → 重启 → 应用。\n  ${tgz}\n或命令行：\n  pnpm add "file:${tgz}"`);
 
 /* contentDigest / stableBytes 已挪到 scripts/build-manifest.mjs（R37 P0-1）：
    verify 现在要用同一个摘要去校验 tgz 与产物目录，两份实现漂开就等于没有校验。 */

@@ -7,7 +7,7 @@
 Separate the host layer from the model layer: whether the model is willing to answer is one question; how many gates the host puts in front of it is another.
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![Patches](https://img.shields.io/badge/host%20patches-96-3B82F6)](#what-you-get)
+[![Patches](https://img.shields.io/badge/host%20patches-98-3B82F6)](#what-you-get)
 [![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#license-and-attribution)
 [![Node](https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933?logo=node.js&logoColor=fff)](#prerequisites)
@@ -18,8 +18,31 @@ Version: see the Release badge above (not hardcoded — every release would othe
 
 ---
 
+## Install in three steps
+
+**Just want to use it? Do this.** Everything happens inside the DSH UI; no terminal.
+
+1. **Download** — [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest) →
+   **Assets** → `dsh-purge-plus-<version>.tgz` (a release holds one `.tgz`; the `SHA256SUMS.txt`
+   beside it is an optional checksum)
+2. **Install** — DSH sidebar **Plugins** → **Add plugin** → paste the tgz **absolute path** →
+   **Install** → **Enable now**
+
+   ```
+   /Users/<…>/Downloads/dsh-purge-plus-<version>.tgz
+   ```
+
+   > That box has no file picker; it wants path text. On macOS: right-click the file → hold
+   > <kbd>Option</kbd> → **Copy "…" as Pathname**.
+3. **Restart, then apply** — quit DSH completely and reopen → a **Purge** panel appears in the sidebar → click **Apply**
+
+Install not going through? The [Install](#install) section has a symptom table and two more routes.
+
+---
+
 ## Contents
 
+- [Install in three steps](#install-in-three-steps)
 - [What this is](#what-this-is)
 - [What you get](#what-you-get)
 - [Relationship to the two upstreams](#relationship-to-the-two-upstreams)
@@ -52,17 +75,17 @@ It does not change the model, the cloud account, or upload prompts and configura
 
 | Area | What the current build provides |
 | :--- | :--- |
-| **Host patches** | **96** = **74** community patches + **14** retired patches retained here + **8** own patches. The execution-boundary layer retired upstream in 1.7.24 remains switchable through `permissionPatches`; the 1.7.26 applicability revisions are backported through the overlay. |
+| **Host patches** | **98** = **74** community patches + **14** retired patches retained here + **10** own patches. The execution-boundary layer retired upstream in 1.7.24 remains switchable through `permissionPatches`; the 1.7.26 applicability revisions are backported through the overlay. |
 | **Session and execution behavior** | Telemetry off by default, session-log cloud upload removed, subagents inherit the parent permission preset, blank-session reuse keeps the selected preset, and the hung-prompt hook accepts both string and function contracts. Leaf subagents cannot delegate further. |
 | **Stream recovery and compatibility diagnostics** | Reasoning-only turns without text or tool calls enter the `EMPTY_RESPONSE` retry path; NEXT excludes only four official desktop-shell patches; pnpm permission migration validates alias targets; host and CLI versions are reported separately. |
 | **Panel and operations** | Apply, rollback, backups, maintenance locking, audit log, drift detection, runtime probes and layered self-check in one panel; the drill desk has **14 tabs / 6 groups**. |
-| **Red-team store and tools** | SQLite fact store, four-part reports, task board, KEV/CVE/template intelligence, evidence ledger, session graph and proxy pool. The backend exposes **112 ops**, and every UI reference resolves. The proxy pool manages configuration and TCP probes only; it does not change system networking or start a proxy engine. |
+| **Red-team store and tools** | SQLite fact store, four-part reports, task board, KEV/CVE/template intelligence, evidence ledger, session graph and proxy pool. The backend exposes **114 ops**, and every UI reference resolves. The proxy pool manages configuration and TCP probes only; it does not change system networking or start a proxy engine. |
 | **Skills and prompt enhancement** | **40** red-team skills. The prompt-enhancement route stays registered and reports missing LLM support explicitly instead of silently degrading to a fake rewrite. |
 | **Online updates** | GitHub `/releases/latest` selects the default target. The tgz is verified against `SHA256SUMS.txt` or GitHub's authoritative asset digest. Manual checks bypass caches. Stale or unconfirmed Latest blocks default/automatic installation, while an explicit historical version remains available for rollback. |
-| **Verifiability** | **69 read-only checks**, 61 behavioral test scripts, per-group/per-script assertion ratchets, and build-anchor/product consistency gates. |
+| **Verifiability** | **70 read-only checks**, 61 behavioral test scripts, per-group/per-script assertion ratchets, and build-anchor/product consistency gates. |
 
 <details>
-<summary><strong>Expand: the 8 own host patches</strong></summary>
+<summary><strong>Expand: the 10 own host patches</strong></summary>
 
 | ID | Name | Behavior |
 | :--- | :--- | :--- |
@@ -131,51 +154,160 @@ The main pieces not adopted wholesale are the `notice-v1` cross-host welcome ack
 
 ## Install
 
+Three routes; pick one. **Just want to use it? Take A** — no terminal needed.
+
+| You are | Take | Terminal | Time |
+| :--- | :--- | :--- | :--- |
+| Just want to use it | [Option A: install from the panel](#option-a-install-from-the-panel-recommended) | no | 2 min |
+| Comfortable on a shell | [Option B: command line](#option-b-command-line) | yes | 1 min |
+| Changing the code | [Option C: build from source](#option-c-build-from-source-for-people-changing-the-code) | yes | 5 min |
+
 ### Prerequisites
 
-- DSH Desktop **0.2.2-rc.5** (anything from `0.2.2-rc.1` on also passes)
-- **Node ≥ 22.5** — the redteam layer statically does `import { DatabaseSync } from 'node:sqlite'` at module load, and that builtin only exists from Node 22.5. The requirement is declared in `engines` and check group [34] ties the declaration to the actual import: if the code starts using a later builtin and `engines` does not follow, verification goes red. The runtime bundled with DSH Desktop satisfies this; a system Node only matters when you run `node bin/dsh-purge.js` from a shell.
-- DSH started at least once so the profile is initialised
-- **Remove `dsh-purge-community` or `dsh-purge-safe` first** — all three patch the same host files and the `.dshpurge.bak` baselines would contaminate each other
-- Platform: the base supports macOS / Windows / Linux. Nothing here is platform-specific, but it is **only tested on macOS** — if it misbehaves elsewhere, open an issue with logs
+Three things before you start:
 
-### Option 0: download the release (no source needed, recommended for users)
+1. **DSH Desktop 0.2.2-rc.5** (anything from `0.2.2-rc.1` on also passes), started **at least once** —
+   without that there is no profile and nothing can be installed.
+2. **Remove `dsh-purge-community` or `dsh-purge-safe` first** — all three patch the same host files
+   and the `.dshpurge.bak` baselines would contaminate each other.
+3. **Node ≥ 22.5** — needed by options B and C only. The runtime bundled with DSH Desktop satisfies
+   it; a system Node only matters when you run `node bin/dsh-purge.js` from a shell.
 
-1. Open [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest) and download
-   **`dsh-purge-plus-<ver>.tgz`** plus **`SHA256SUMS.txt`**;
-2. verify (do not install on mismatch):
+   Detail: the redteam layer statically does `import { DatabaseSync } from 'node:sqlite'` at module
+   load, and that builtin only exists from Node 22.5. The requirement is declared in `engines`, and
+   check group [34] ties the declaration to the actual import: if the code starts using a later
+   builtin and `engines` does not follow, verification goes red.
 
-```bash
-shasum -a 256 -c SHA256SUMS.txt
+> Platform: the base supports macOS / Windows / Linux. Nothing here is platform-specific, but it is
+> **only tested on macOS** — if it misbehaves elsewhere, open an issue with logs rather than assuming
+> it is fine.
+
+### Option A: install from the panel (recommended)
+
+**Everything happens inside the DSH UI. No terminal.**
+
+**① Download the release**
+
+Open [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest) and click
+`dsh-purge-plus-<version>.tgz` under **Assets**.
+
+A release contains exactly **one** `.tgz`; the `SHA256SUMS.txt` next to it is an optional checksum
+file. The download lands in `~/Downloads/` by default.
+
+**② Get its absolute path**
+
+The DSH install box has **no file picker** — it wants path text:
+
+| OS | How to get the path |
+| :--- | :--- |
+| macOS | right-click the file in Finder → hold <kbd>Option</kbd> → **Copy "…" as Pathname** |
+| Windows | <kbd>Shift</kbd> + right-click the file → **Copy as path** |
+
+**③ Install it in DSH**
+
+Sidebar **Plugins** → **Add plugin** (top right) → paste the path into the box → **Install**:
+
+```
+/Users/<…>/Downloads/dsh-purge-plus-<version>.tgz
 ```
 
-3. DSH panel → **Plugins → Install from file** → pick the tgz → restart DSH.
+> Replace `<version>` with the digits in the file name you downloaded.
+> A relative path is refused (`a local path must be absolute`); a `file:` prefix also works and is
+> stripped automatically.
 
-The release is a plain tarball (`dsh.install.preferred = "tarball"`); installing needs neither git nor an npm registry.
-The repository root is **not** an installable package (there is no `package.json` — it is a build artifact), so `pnpm add git+…` does not work — use the release asset.
+**④ Enable and restart**
 
-### Option 1: build from source (for people changing the code)
+On the completion screen click **Enable now** → quit DSH completely (<kbd>Cmd</kbd>+<kbd>Q</kbd> on
+macOS) → open it again.
+
+**⑤ Apply the patches**
+
+After the restart a **Purge** panel appears in the sidebar — open it and click **Apply**, or:
 
 ```bash
-node scripts/build.mjs      # → dist/dsh-purge-plus-<ver>.tgz
-node scripts/verify.mjs     # 69 read-only checks, host untouched
+node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply
 ```
 
-Then as above: panel → Plugins → Install from file → pick `dist/dsh-purge-plus-<ver>.tgz` → restart DSH.
+The patch states flip from `pending` to `applied`.
 
-The build script enforces two hard constraints of its own: a tarball with the same name but different content is **refused** (otherwise pnpm decides "version unchanged" and reuses the stale copy), and the plugin name in `cordis.patch.yml` must match the package name.
+#### Optional: verify the download
 
-### Option 2: command line
+Check it if you like; installing works either way:
+
+```bash
+cd ~/Downloads && shasum -a 256 -c SHA256SUMS.txt
+```
+
+One `OK` line means the original archive; `FAILED` means a broken download — fetch it again.
+
+#### When the install does not go through
+
+| Symptom | Cause | Fix |
+| :--- | :--- | :--- |
+| red text `the tarball does not exist` | wrong path, or the download is incomplete | redo step ② and paste again |
+| `a local path must be absolute` | you used `~/Downloads/…` or `./x.tgz` | use the full path starting with `/` |
+| `not-a-bundle` | that is not this package, or the wrong asset | check the file name is `dsh-purge-plus-<version>.tgz` |
+| no **Purge** panel in the sidebar after the restart | **Enable now** was not clicked, or DSH was not restarted | restart and look again |
+| the plugin is there but no patch is applied | `name:` in `cordis.patch.yml` does not match the package name | see "The package name and the directory name must match" below |
+| the panel says "not running / package unavailable" | same as above | same as above |
+
+### Option B: command line
+
+Remove the old plugin first (only if you had one):
 
 ```bash
 cd ~/.dsh/profiles/desktop
 pnpm remove dsh-purge-community
-pnpm add "file:$HOME/Documents/dsh-purge-plus/dist/dsh-purge-plus-<ver>.tgz"
 ```
 
-Afterwards confirm `dsh.profile.bundles` in `package.json` contains **`dsh-purge-plus`** and that `node_modules/dsh-purge-plus/` exists.
+Then install:
 
-> **The package name and the directory name must match.** The host's `cordis.patch.yml` declares which package to load via `name:`, then resolves it with `createRequire(profile).resolve(name)`. A mismatched directory name gives `MODULE_NOT_FOUND` — and the **entire bundle is silently skipped**: the panel looks installed while not a single patch is applied. The build script rewrites the five names in `cordis.patch.yml`, and check group [8] guards it.
+```bash
+pnpm add "file:$HOME/Downloads/dsh-purge-plus-<version>.tgz"
+```
+
+The bundled `dsh` plugin command is the CLI twin of that dialog:
+
+```bash
+dsh plugin --profile desktop add "$HOME/Downloads/dsh-purge-plus-<version>.tgz"
+```
+
+> Use another name after `--profile` for a different profile. `desktop` is owned by the app:
+> **quit DSH completely** before running this, otherwise it answers
+> `Open DeepSeek Harness Desktop once to initialize its profile, then fully quit it`.
+
+Afterwards confirm `dsh.profile.bundles` in `package.json` contains **`dsh-purge-plus`** and that
+`node_modules/dsh-purge-plus/` exists.
+
+> **The package name and the directory name must match.** The host's `cordis.patch.yml` declares
+> which package to load via `name:`, then resolves it with `createRequire(profile).resolve(name)`.
+> A mismatched directory name gives `MODULE_NOT_FOUND` — and the **entire bundle is silently
+> skipped**: the panel looks installed while not a single patch is applied. The build script rewrites
+> the five names in `cordis.patch.yml`, and check group [8] guards it.
+
+### Option C: build from source (for people changing the code)
+
+Requires Node ≥ 22.5 (see prerequisite 3).
+
+```bash
+git clone https://github.com/EthanChewCN/dsh-purge-plus.git
+cd dsh-purge-plus
+node scripts/build.mjs      # → dist/dsh-purge-plus-<version>.tgz
+node scripts/verify.mjs     # 70 read-only checks, host untouched
+```
+
+When both are green, feed the produced tgz through steps ③④⑤ of option A:
+
+```
+/Users/<…>/Documents/dsh-purge-plus/dist/dsh-purge-plus-<version>.tgz
+```
+
+The build script enforces two hard constraints of its own: a tarball with the same name but
+different content is **refused** (otherwise pnpm decides "version unchanged" and reuses the stale
+copy), and the plugin name in `cordis.patch.yml` must match the package name.
+
+> The repository root is **not** an installable package (there is no `package.json` — it is a build
+> artifact), so `pnpm add git+…` does not work. Use the release asset or the tgz you just built.
 
 ### Migrating from community or safe
 
@@ -191,6 +323,68 @@ node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply
 ```
 
 `.dshpurge.bak` is created **exclusively** (`open(wx)`), so an existing backup is never overwritten — switching plugins cannot corrupt the original baseline.
+
+### Upgrading from a ≤0.7.0 development build (red-team legacy cleanup)
+
+This package ships **no `redteam-*` migration rows**. The upstream `dsh-purge-community`
+opens its `cordis.patch.yml` with 5 `disabled: true` "migration" entries; this package
+strips the whole block at build time:
+
+| Stripped id | What upstream meant to disable | Why it is stripped |
+|---|---|---|
+| `redteam-store` / `redteam-ui` | standalone packages left over from ≤0.7.0 dev builds | only useful on machines that ran a dev build *and* still have those two packages |
+| `redteam-mode` / `redteam-mode-store` / `redteam-mode-ui` | the upstream `dsh-redteam-mode` package's **own** entries | this package does not install that package, so disabling it buys nothing — and would silently kill it if someone did install it |
+
+**Why strip them**: the host concatenates every layer's `patches` into one list and
+applies them in order, **without deduplicating by id**
+(`cordis-plugin-include/lib/index.js:728`). An `- id:` entry whose target does not exist
+is skipped after a `warn` — so on a clean machine **none of the 5 take effect**, and each
+one only prints a line at startup:
+
+```
+[dsh-purge-plus] patch: entry "redteam-store" not found
+[dsh-purge-plus] patch: entry "redteam-ui" not found
+[dsh-purge-plus] patch: entry "redteam-mode" not found
+[dsh-purge-plus] patch: entry "redteam-mode-store" not found
+[dsh-purge-plus] patch: entry "redteam-mode-ui" not found
+```
+
+After the strip: **zero such lines** in the startup log.
+
+#### If your machine came from a dev build
+
+You only need to act when **both** are true:
+
+1. you ran `dsh-purge-community` ≤0.7.0 (a development build), and
+2. the standalone `dsh-redteam-store` or `dsh-redteam-ui` package is still installed
+   (visible under `~/.dsh/profiles/<profile>/node_modules/`).
+
+Check first:
+
+```bash
+ls ~/.dsh/profiles/*/node_modules/ | grep -E '^dsh-redteam-(store|ui)$'
+```
+
+Only if that prints something, append to **your own** profile patch layer
+(`~/.dsh/profiles/<profile>/cordis.patch.yml`):
+
+```yaml
+# Disable the standalone red-team packages left over from a ≤0.7.0 dev build
+# (this package no longer disables them on your behalf)
+- id: redteam-store
+  name: dsh-redteam-store
+  disabled: true
+
+- id: redteam-ui
+  name: dsh-redteam-ui
+  disabled: true
+```
+
+If it prints nothing, do nothing — adding them only produces two more `not found` lines.
+
+> This plugin's own red-team entries use the `dsh-purge-redteam*` prefix, so they never
+> collide with the ids above. Adding or omitting these rows does not affect red-team
+> functionality either way.
 
 ### Uninstall and roll back
 
@@ -243,7 +437,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Swap vendor | replace `vendor/community` wholesale | — |
 | Replay overlay | apply 439 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
-| Verify | 69 read-only checks | any red → non-zero exit |
+| Verify | 70 read-only checks | any red → non-zero exit |
 
 "Exactly N hits" is a hard constraint: 0 hits means the anchor rotted after a host upgrade; ≥2 means it would patch the wrong place. Both fail the build.
 
@@ -259,20 +453,20 @@ was told to install the wrong package. The build now fails on `warned > 0`, so t
 node scripts/verify.mjs
 ```
 
-All 69 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
+All 70 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
 
 | # | Check | A failure means |
 | :--- | :--- | :--- |
 | 1 | Patch table / fence / entry import | package structure broken |
 | 2 | 98 patches, 10 own, no duplicate ids | patch table corrupted |
 | 3 | Real host `--status` locates the `@deepseek-ai` root | host path moved |
-| 4 | The 8 own patches appear in status | patches not wired into the index |
+| 4 | The 10 own patches appear in status | patches not wired into the index |
 | 5 | Each own patch's anchor hits exactly once on the host | anchor stale after upgrade |
 | 6 | Entry loads under DSH's resolution context | export shape changed |
 | 7 | Update channel (tag whitelist / version compare / asset name / coordinate leftovers) | in-app upgrade would break |
 | 8 | `cordis.patch.yml` plugin name matches the package name | bundle would be silently skipped |
 | 26 | Doc numbers vs recomputed code counts (439 / 98 / 74 / 14 / 10) | the docs started lying |
-| 28 | Op contract (upstream union 88 vs product 112) | an upstream capability is missing, or the UI names a wrong op |
+| 28 | Op contract (upstream union 88 vs product 114) | an upstream capability is missing, or the UI names a wrong op |
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
 | 33 | Regression roll-up (all 61 `test-*.mjs` run together) | behaviour is broken while verification stays green |
 | 47 | Proof classes + **per-group assertion floors** | one group is hollowed out while the total still passes |
@@ -304,7 +498,7 @@ overlay/snippets/          long code blocks injected into the product (tabs, cha
 overlay/edits.mjs          439 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         69 read-only checks
+scripts/verify.mjs         70 read-only checks
 scripts/check-rebuild.mjs  clone-rebuild consistency (before release)
 scripts/test-*.mjs         61 behavioural regressions (run by verify [33])
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → local CVE base DB
@@ -338,7 +532,7 @@ The Apache-2.0 §4(b) **per-file change record** ships inside the package as sec
 The directory under `node_modules/` must equal the package name `dsh-purge-plus`, and `dsh.profile.bundles` must use that same name. Restart DSH after renaming.
 
 **A patch shows `pending`?**
-It has never been applied — not an anchor problem. Panel → Clean → Apply, or `node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply`.
+It has never been applied — not an anchor problem. Open the plugin panel and click **Apply**, or `node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply`.
 
 **A patch shows `drift`?**
 Its anchor no longer matches after a host upgrade. Run `node scripts/verify.mjs`; group [5] names the patch and the file.

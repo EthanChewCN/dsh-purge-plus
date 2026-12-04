@@ -7,7 +7,7 @@
 把「宿主层」和「模型层」分开看：模型愿不愿意答是一件事，宿主在它前面加了多少道闸是另一件事。
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![Patches](https://img.shields.io/badge/宿主补丁-96-3B82F6)](#能力清单)
+[![Patches](https://img.shields.io/badge/宿主补丁-98-3B82F6)](#能力清单)
 [![DSH](https://img.shields.io/badge/DSH-0.2.2--rc.5-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#许可与署名)
 [![Node](https://img.shields.io/badge/Node.js-%E2%89%A522.5-339933?logo=node.js&logoColor=fff)](#前置)
@@ -18,8 +18,29 @@
 
 ---
 
+## 三步装完
+
+**只想用、不改代码，走这条。** 全程在 DSH 界面里点，不需要终端。
+
+1. **下载** —— [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest) → **Assets** →
+   `dsh-purge-plus-<版本>.tgz`（release 里只有一个 `.tgz`，另一个 `SHA256SUMS.txt` 是可选校验文件）
+2. **装** —— DSH 侧栏 **插件** → **添加插件** → 粘贴 tgz 的**绝对路径** → **安装** → **立即启用**
+
+   ```
+   /Users/<你的用户名>/Downloads/dsh-purge-plus-<版本>.tgz
+   ```
+
+   > 这个框没有文件选择按钮，要的是路径文本。macOS 取路径：右键文件 → 按住
+   > <kbd>Option</kbd> → **拷贝「…」为路径名**。
+3. **重启后应用** —— 完全退出 DSH 再打开 → 侧栏出现 **Purge** 面板 → 点 **应用**
+
+装不上？[安装](#安装) 一节有对照表和另外两种装法。
+
+---
+
 ## 目录
 
+- [三步装完](#三步装完)
 - [它是什么](#它是什么)
 - [能力清单](#能力清单)
 - [与两个上游的关系](#与两个上游的关系)
@@ -56,13 +77,13 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 | **会话与执行边界** | 遥测默认关闭、Session Log 云端上传移除、子代理继承父权限档、空白会话复用保留已选预设、挂针兼容 string/function 两种契约；叶子子代理不能再派活。 |
 | **断流恢复与兼容诊断** | 仅思考而无正文/工具调用的响应进入 `EMPTY_RESPONSE` 重试；NEXT 家族只排除四条官方桌面壳补丁；pnpm 权限迁移校验别名真实目标；状态页区分宿主版本与 CLI 版本。 |
 | **面板与运维** | 应用、回滚、备份、维护锁、审计流水、漂移检测、运行时探针和逐层自检集中在同一面板；演练台为 **14 个页签 / 6 个分组**。 |
-| **红队事实库与工具** | SQLite 事实库、四段式报告、任务板、KEV/CVE/模板情报、证据账本、会话图与代理池；后端 **112 个 op**，UI 引用均可解析。代理池只做配置与 TCP 探测，不改系统网络、不启动代理引擎。 |
+| **红队事实库与工具** | SQLite 事实库、四段式报告、任务板、KEV/CVE/模板情报、证据账本、会话图与代理池；后端 **114 个 op**，UI 引用均可解析。代理池只做配置与 TCP 探测，不改系统网络、不启动代理引擎。 |
 | **技能与提示词增强** | **40 个**红队技能；提示词增强路由常驻，缺少 LLM 时返回明确错误，不静默退化成假改写。 |
 | **在线更新** | 以 GitHub `/releases/latest` 为默认目标，tgz 必须通过 `SHA256SUMS.txt` 或 GitHub 官方资产 digest 的 SHA-256 校验；手动检查强刷缓存，陈旧或未确认 Latest 时阻止默认/自动安装，人工显式选择版本仍可回滚。 |
-| **可验证性** | **69 组只读验收**、61 个行为回归脚本、逐组/逐脚本断言棘轮，以及构建锚点和产物一致性检查。 |
+| **可验证性** | **70 组只读验收**、61 个行为回归脚本、逐组/逐脚本断言棘轮，以及构建锚点和产物一致性检查。 |
 
 <details>
-<summary><strong>展开：8 条自有宿主补丁</strong></summary>
+<summary><strong>展开：10 条自有宿主补丁</strong></summary>
 
 | ID | 名称 | 作用 |
 | :--- | :--- | :--- |
@@ -131,56 +152,154 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 
 ## 安装
 
+三种装法，选一种。**只想用就选 A**，不需要终端。
+
+| 你是谁 | 走哪条 | 需要终端 | 耗时 |
+| :--- | :--- | :--- | :--- |
+| 只想用 | [方式 A：面板安装](#方式-a面板安装推荐) | 不需要 | 2 分钟 |
+| 习惯命令行 | [方式 B：命令行](#方式-b命令行) | 需要 | 1 分钟 |
+| 想改代码 | [方式 C：从源码构建](#方式-c从源码构建给改代码的人) | 需要 | 5 分钟 |
+
 ### 前置
 
-- DSH Desktop **0.2.2-rc.5**（`0.2.2-rc.1` 起同样通过）
-- **Node ≥ 22.5** —— redteam 层在模块顶层静态 `import { DatabaseSync } from 'node:sqlite'`，
-  这个内置模块 Node 22.5 才有。声明写在 `engines` 里，`verify [34]` 组把「声明」和
-  「代码里的 import」绑在一起：代码用了更晚的内置模块而 `engines` 没跟上，验收就红。
-  DSH Desktop 自带的运行时满足这一条；只有在命令行侧手动跑 `node bin/dsh-purge.js` 时才需要系统 Node 到位。
-- 已至少启动过一次 DSH，profile 已初始化
-- 平台：基座本身覆盖 macOS / Windows / Linux；本仓库的改动不分平台，但**只在 macOS 上实测过** ——
-  Windows / Linux 上用出问题请带日志开 issue，不要当成"应该没问题"
-- **先卸掉 `dsh-purge-community` 或 `dsh-purge-safe`** —— 三个包会往同一批宿主文件打补丁，`.dshpurge.bak` 基线会互相污染
+装之前确认三件事：
 
-### 方式零：下载发行包（不需要源码，推荐给使用者）
+1. **DSH Desktop 0.2.2-rc.5**（`0.2.2-rc.1` 起同样通过），并且**至少启动过一次** ——
+   没启动过就没有 profile，装不进去。
+2. **先卸掉 `dsh-purge-community` 或 `dsh-purge-safe`** —— 三个包会往同一批宿主文件打补丁，
+   `.dshpurge.bak` 基线会互相污染。
+3. **Node ≥ 22.5** —— 只有方式 B / C 需要。DSH Desktop 自带的运行时满足这一条；
+   只有在命令行侧手动跑 `node bin/dsh-purge.js` 时才需要系统 Node 到位。
 
-1. 打开 [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest)，
-   下载 **`dsh-purge-plus-<ver>.tgz`** 与 **`SHA256SUMS.txt`**；
-2. 校验（不一致就别装）：
+   细节：redteam 层在模块顶层静态 `import { DatabaseSync } from 'node:sqlite'`，这个内置模块
+   Node 22.5 才有。声明写在 `engines` 里，`verify [34]` 组把「声明」和「代码里的 import」
+   绑在一起：代码用了更晚的内置模块而 `engines` 没跟上，验收就红。
 
-```bash
-shasum -a 256 -c SHA256SUMS.txt
+> 平台：基座本身覆盖 macOS / Windows / Linux；本仓库的改动不分平台，但**只在 macOS 上实测过** ——
+> Windows / Linux 上用出问题请带日志开 issue，不要当成"应该没问题"。
+
+### 方式 A：面板安装（推荐）
+
+**全程在 DSH 界面里点，不需要终端。**
+
+**① 下载发行包**
+
+打开 [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest)，在 **Assets** 里
+点 `dsh-purge-plus-<版本>.tgz`。
+
+一个 release 里只有**一个** `.tgz`；旁边的 `SHA256SUMS.txt` 是可选的校验文件。
+文件默认落在 `~/Downloads/`。
+
+**② 拿到它的绝对路径**
+
+DSH 的安装框**没有文件选择按钮**，要的是路径文本：
+
+| 系统 | 怎么拿路径 |
+| :--- | :--- |
+| macOS | Finder 里右键该文件 → 按住 <kbd>Option</kbd> → **拷贝「…」为路径名** |
+| Windows | 在文件上 <kbd>Shift</kbd> + 右键 → **复制为路径** |
+
+**③ 在 DSH 里装**
+
+侧栏 **插件** → 右上 **添加插件** → 把路径粘进输入框 → **安装**：
+
+```
+/Users/<你的用户名>/Downloads/dsh-purge-plus-<版本>.tgz
 ```
 
-3. DSH 面板 → **插件 → 从文件安装** → 选那个 tgz → 重启 DSH。
+> 把 `<版本>` 换成你下载到的文件名里的那串数字。
+> 相对路径会被拒绝（报 `a local path must be absolute`）；加 `file:` 前缀也可以，会被自动去掉。
 
-发行包是纯 tarball（`dsh.install.preferred = "tarball"`），安装时不需要 git、不需要 npm 源。
-本仓库根目录**不是**一个可安装的包（没有 `package.json`，它是构建产物），所以 `pnpm add git+…` 走不通 —— 请用发行包。
+**④ 启用并重启**
 
-### 方式一：从源码构建（给改代码的人）
+安装完成的画面点 **立即启用** → 完全退出 DSH（macOS <kbd>Cmd</kbd>+<kbd>Q</kbd>）→ 重新打开。
+
+**⑤ 应用补丁**
+
+重启后侧栏会出现 **Purge** 面板 —— 打开它点 **应用**，或：
 
 ```bash
-node scripts/build.mjs      # → dist/dsh-purge-plus-<ver>.tgz
-node scripts/verify.mjs     # 69 组只读验收，不动宿主
+node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply
 ```
 
-然后同上：面板 → 插件 → 从文件安装 → 选 `dist/dsh-purge-plus-<ver>.tgz` → 重启 DSH。
+补丁状态从 `pending` 变成 `applied` 就成了。
 
-构建脚本自带两条硬约束：同名 tgz 已存在但内容不同会**直接拒绝**（否则 pnpm 会认「版本没变」复用旧副本），
-以及 `cordis.patch.yml` 里的插件名必须与包名一致。
+#### 可选：校验下载
 
-### 方式二：命令行
+想核就核，不核也能装：
+
+```bash
+cd ~/Downloads && shasum -a 256 -c SHA256SUMS.txt
+```
+
+一行 `OK` = 原包；`FAILED` = 下载坏了，重下。
+
+#### 装不上对照表
+
+| 现象 | 原因 | 怎么办 |
+| :--- | :--- | :--- |
+| 输入框下红字 `the tarball does not exist` | 路径写错，或文件没下完 | 回到第 ② 步重新拷一次路径 |
+| `a local path must be absolute` | 用了 `~/Downloads/…` 或 `./x.tgz` | 换成以 `/` 开头的完整路径 |
+| `not-a-bundle` | 装的不是本包，或资产下错了 | 确认文件名是 `dsh-purge-plus-<版本>.tgz` |
+| 重启后侧栏没有 **Purge** 面板 | 没点 **立即启用**，或没重启 | 重启后再看 |
+| 插件在，但补丁一条没打上 | `cordis.patch.yml` 的 `name:` 与包名不一致 | 见下方「包名与目录名必须一致」 |
+| 面板显示「未运行 / 包不可用」 | 同上 | 同上 |
+
+### 方式 B：命令行
+
+先卸旧插件（装过才需要）：
 
 ```bash
 cd ~/.dsh/profiles/desktop
 pnpm remove dsh-purge-community
-pnpm add "file:$HOME/Documents/dsh-purge-plus/dist/dsh-purge-plus-<ver>.tgz"
 ```
 
-装完确认 `package.json` 的 `dsh.profile.bundles` 里有 **`dsh-purge-plus`**，且 `node_modules/dsh-purge-plus/` 存在。
+再装：
 
-> **包名与目录名必须一致。** 宿主的 `cordis.patch.yml` 用 `name:` 声明要加载哪个包，再走 `createRequire(profile).resolve(name)`。目录名对不上会 `MODULE_NOT_FOUND`，而且**整个 bundle 被静默跳过** —— 面板看着装了，实际一条补丁都不打。构建脚本会自动把 `cordis.patch.yml` 里的 5 处名字改成新包名，`verify` 第 [8] 组守着这条。
+```bash
+pnpm add "file:$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
+```
+
+`dsh` 自带的插件命令等价于面板里那个对话框：
+
+```bash
+dsh plugin --profile desktop add "$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
+```
+
+> 换成别的 profile 就改 `--profile` 后面的名字。`desktop` 由 App 独占，跑这条之前要
+> **完全退出 DSH**，否则会提示
+> `Open DeepSeek Harness Desktop once to initialize its profile, then fully quit it`。
+
+装完确认 `package.json` 的 `dsh.profile.bundles` 里有 **`dsh-purge-plus`**，且
+`node_modules/dsh-purge-plus/` 存在。
+
+> **包名与目录名必须一致。** 宿主的 `cordis.patch.yml` 用 `name:` 声明要加载哪个包，再走
+> `createRequire(profile).resolve(name)`。目录名对不上会 `MODULE_NOT_FOUND`，而且**整个 bundle
+> 被静默跳过** —— 面板看着装了，实际一条补丁都不打。构建脚本会自动把 `cordis.patch.yml` 里的
+> 5 处名字改成新包名，`verify` 第 [8] 组守着这条。
+
+### 方式 C：从源码构建（给改代码的人）
+
+需要 Node ≥ 22.5（见「前置」第 3 条）。
+
+```bash
+git clone https://github.com/EthanChewCN/dsh-purge-plus.git
+cd dsh-purge-plus
+node scripts/build.mjs      # → dist/dsh-purge-plus-<版本>.tgz
+node scripts/verify.mjs     # 70 组只读验收，不动宿主
+```
+
+两条都绿之后，用产物 tgz 走方式 A 的第 ③④⑤ 步：
+
+```
+/Users/<你的用户名>/Documents/dsh-purge-plus/dist/dsh-purge-plus-<版本>.tgz
+```
+
+构建脚本自带两条硬约束：同名 tgz 已存在但内容不同会**直接拒绝**（否则 pnpm 会认「版本没变」
+复用旧副本），以及 `cordis.patch.yml` 里的插件名必须与包名一致。
+
+> 本仓库根目录**不是**一个可安装的包（没有 `package.json`，它是构建产物），所以
+> `pnpm add git+…` 走不通 —— 请用发行包或自己构建出来的 tgz。
 
 ### 从社区版 / safe 迁移
 
@@ -196,6 +315,63 @@ node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply
 ```
 
 `.dshpurge.bak` 是**独占创建**的（`open(wx)`），已存在的备份不会被覆盖 —— 换插件不会把原始基线写坏。
+
+### 从 ≤0.7.0 开发版升级（红队旧包清理）
+
+本包**不带任何 `redteam-*` 迁移行**。上游 `dsh-purge-community` 的 `cordis.patch.yml`
+开头有 5 条 `disabled: true` 的「迁移」条目，本包在构建期把它们整块裁掉了：
+
+| 被裁的 id | 上游想关的是什么 | 为什么裁 |
+|---|---|---|
+| `redteam-store` / `redteam-ui` | ≤0.7.0 开发版遗留的**独立包** | 只在「装过开发版且仍留着那两个包」的机器上有用 |
+| `redteam-mode` / `redteam-mode-store` / `redteam-mode-ui` | 上游 `dsh-redteam-mode` 包**自己的**入口 | 本包不装那个包，关它零收益；一旦有人真装了会被静默关掉 |
+
+**裁掉的原因**：宿主应用补丁时把各层 `patches` 拼成一个列表逐条应用、**不按 id 去重**
+（`cordis-plugin-include/lib/index.js:728`）。`- id:` 形式的条目在目标不存在时只
+`warn` 后跳过 —— 所以这 5 条在干净机器上**一条都不生效**，只在每次启动时打 5 行：
+
+```
+[dsh-purge-plus] patch: entry "redteam-store" not found
+[dsh-purge-plus] patch: entry "redteam-ui" not found
+[dsh-purge-plus] patch: entry "redteam-mode" not found
+[dsh-purge-plus] patch: entry "redteam-mode-store" not found
+[dsh-purge-plus] patch: entry "redteam-mode-ui" not found
+```
+
+裁掉后**启动日志 0 行此类警告**。
+
+#### 如果你的机器是开发版升级来的
+
+只有当**同时满足**下面两条时才需要手动处理：
+
+1. 装过 `dsh-purge-community` ≤0.7.0 的开发版；
+2. 现在还装着独立的 `dsh-redteam-store` 或 `dsh-redteam-ui` 包（在
+   `~/.dsh/profiles/<profile>/node_modules/` 下能看到）。
+
+先确认：
+
+```bash
+ls ~/.dsh/profiles/*/node_modules/ | grep -E '^dsh-redteam-(store|ui)$'
+```
+
+有输出才需要自救。在**自己的** profile 补丁层
+（`~/.dsh/profiles/<profile>/cordis.patch.yml`）末尾加：
+
+```yaml
+# 关掉 ≤0.7.0 开发版遗留的独立红队包（本包不再代为关闭）
+- id: redteam-store
+  name: dsh-redteam-store
+  disabled: true
+
+- id: redteam-ui
+  name: dsh-redteam-ui
+  disabled: true
+```
+
+没输出就什么都别做 —— 加了只会多两行 `not found`。
+
+> 本插件自己的红队 entry 用 `dsh-purge-redteam*` 前缀，与上面这些 id 不冲突，
+> 加不加都不影响红队功能。
 
 ### 卸载与回滚
 
@@ -248,7 +424,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | 换 vendor | 整目录替换 `vendor/community` | — |
 | 重放 overlay | 439 条锚点编辑逐条插入 | 命中数不符 → **构建中止**，打印文件与锚点 |
 | 重建 | vendor + overlay → `dist/package` → tgz | 断言不符 → 中止 |
-| 验收 | 69 组只读检查 | 任一组红 → 非零退出 |
+| 验收 | 70 组只读检查 | 任一组红 → 非零退出 |
 
 锚点「恰好命中 N 次」是硬约束：命中 0 次 = 宿主升级后锚点烂了；命中 ≥2 次 = 会打歪。两种情况都直接失败。
 
@@ -264,20 +440,20 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 node scripts/verify.mjs
 ```
 
-全部 69 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）：
+全部 70 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）：
 
 | # | 检查 | 失败意味着 |
 | :--- | :--- | :--- |
 | 1 | 补丁表 / 围栏 / 入口可 import | 包结构坏了 |
 | 2 | 98 条、自有 10 条、id 无重复 | 补丁表被改坏 |
 | 3 | 真实宿主 `--status` 能定位 `@deepseek-ai` 根 | 宿主路径变了 |
-| 4 | 自有 8 条出现在状态里 | 补丁没接进汇总入口 |
+| 4 | 自有 10 条出现在状态里 | 补丁没接进汇总入口 |
 | 5 | 每条自有补丁的锚点在宿主上恰好命中 1 次 | 宿主升级后锚点失效 |
 | 6 | 插件入口在 DSH 解析上下文下加载成功 | 导出形状变了 |
 | 7 | 在线更新通道（tag 白名单 / 版本比较 / 资产名 / 坐标残留） | 面板升级会失效 |
 | 8 | `cordis.patch.yml` 插件名与包名一致 | bundle 会被静默跳过 |
 | 26 | 文档数字 vs 代码复算（439 / 98 / 74 / 14 / 10） | 文档开始说谎 |
-| 28 | op 契约（两家上游并集 88 vs 产物 112） | 上游能力面漏移植或 UI 写错 op 名 |
+| 28 | op 契约（两家上游并集 88 vs 产物 114） | 上游能力面漏移植或 UI 写错 op 名 |
 | 32 | 文档与产物一致性（页签数 / 分组数 / 自有补丁清单 / 悬空文件引用） | README 描述的东西产物里没有 |
 | 33 | 回归测试汇总（61 个 `test-*.mjs` 一起跑） | 行为坏了而验收照样绿 |
 | 34 | `engines.node` 与代码里 `node:sqlite` 的 import 对齐 | 声明支持的 Node 版本装下去会直接崩 |
@@ -320,7 +496,7 @@ overlay/snippets/          注入产物的长段代码（页签、图表、报�
 overlay/edits.mjs          439 条锚点编辑清单
 overlay/repo.json          仓库坐标 + 本仓库修订号
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         69 组只读验收
+scripts/verify.mjs         70 组只读验收
 scripts/check-rebuild.mjs  克隆重建一致性（发布前跑一次）
 scripts/test-*.mjs         61 个行为回归（被 verify [33] 汇总执行）
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → 本机 CVE 底库
@@ -354,7 +530,7 @@ Apache-2.0 §4(b) 的**逐文件改动记录**在包内 `NOTICE-PLUS.md` 第 2 �
 `node_modules/` 里的目录名必须等于包名 `dsh-purge-plus`，且 `dsh.profile.bundles` 里也必须是这个名字。改名后重启 DSH。
 
 **补丁显示 `pending`？**
-没应用过，不是锚点问题。面板 → 清洗 → 应用，或 `node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply`。
+没应用过，不是锚点问题。打开插件面板点 **应用**，或 `node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply`。
 
 **补丁显示 `drift`？**
 宿主升级后锚点对不上了。跑 `node scripts/verify.mjs`，第 [5] 组会指出是哪一条、哪个文件。

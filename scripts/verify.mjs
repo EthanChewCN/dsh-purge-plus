@@ -2760,9 +2760,17 @@ console.log("[47] 行为归属（每个验收组都要说明凭什么算数）")
     challengeCode47 !== 0 && /没有声明 结构\/回归\/行为：1/.test(challengeOut47)
       ? ok("真实自证：同一生产路径内存摘除 [1] 声明后，判定器立即变红")
       : bad(`真实自证失败：生产路径内存变异仍判绿（exit ${challengeCode47}）：${challengeOut47.trim().slice(-180)}`);
-    /结构组只有 26 个，下限 27/.test(challengeOut47)
-      ? ok("自挑战继续走完整归属统计（结构组随声明移除同步减少）")
-      : bad("自挑战只走了专用错误分支，没有复用完整归属判定");
+    /* 这两个数字以前写死成 26/27，于是每加一个结构组就要手改一次 ——
+       而「忘了改」的表现是**这一条红**，看起来像自挑战坏了，实际是断言过期。
+       改成从本次真实输出与判定器常量现算：结构组数 -1（被摘掉的那一个），
+       下限取 check-proof-classes.mjs 里的 MIN_STRUCTURAL。 */
+    const structNow = Number(m[2]);
+    const floorSrc = fs.readFileSync(path.join(ROOT, "scripts", "check-proof-classes.mjs"), "utf8");
+    const floorM = floorSrc.match(/const MIN_STRUCTURAL = (\d+);/);
+    const expectMsg = floorM ? `结构组只有 ${structNow - 1} 个，下限 ${floorM[1]}` : null;
+    expectMsg && challengeOut47.includes(expectMsg)
+      ? ok(`自挑战继续走完整归属统计（${structNow - 1} < 下限 ${floorM[1]}）`)
+      : bad(`自挑战只走了专用错误分支，没有复用完整归属判定（期望 "${expectMsg ?? "找不到 MIN_STRUCTURAL"}"）`);
   }
   /* 「不适用」的总额度不在这里判 —— [49] 的 na 发生在本组之后，放在这里会漏数一个
      （R26 审计实测：上限报 6、真实 7）。判定统一挪到文件末尾。 */
@@ -3912,6 +3920,77 @@ console.log("[66] 预设身份句判定（#76 的 guard 顺序）");  // 回归 
   code === 0 && m && Number(m[1]) >= 21 && Number(m[2]) === 0
     ? ok(`预设判定回归 ${m[1]} 条全过（下限 21）`)
     : bad(`预设判定回归未通过：exit ${code} ${m ? m[0] : "（没有汇总行）"} ${out.split("\n").filter((l) => l.includes("✗")).join(" | ")}`);
+}
+
+console.log("[67] 红队包迁移块（B-2：包内零迁移行 + 墓碑注释 + 本机层同源）");  // 结构
+{
+  /* 2026-12-04 复核 5 条 `patch: entry "xxx" not found` 警告时查明：
+     · 上游 dsh-purge-community 原版就带 **5 条**（vendor 备份可证）；
+     · 其中 redteam-mode / redteam-mode-store / redteam-mode-ui 三条，
+       目标是 dsh-redteam-mode 包**自己的** entry（该包 exports 里 ./store
+       ./ui 都在），关它们不是「迁移遗留」而是「顺手关掉别人主入口」；
+     · 前两条（redteam-store / redteam-ui）虽是真遗留，但只在「≤0.7.0 开发版
+       装过 + 仍留着独立包」的机器上才有意义。
+
+     用户 2026-12-04 决定走 **B-2：5 条全删**，代价是那类老机器要自己加两行
+     （README 已写明做法），收益是干净机器上 **0 行 not found 警告**。
+
+     判据：
+       ① 包内**没有任何** redteam-* 迁移行（5 条全无）；
+       ② 墓碑注释在，防止下一个人以为是漏配又加回去；
+       ③ 我们的红队 entry 一律 dsh-purge-redteam* 前缀，与迁移块不撞；
+       ④ 已安装 profiles 的深层 patch 层若带迁移行，必须报出来（多一层就多一行警告）。 */
+  const yml = fs.readFileSync(path.join(PKG, "cordis.patch.yml"), "utf8");
+
+  // ① 包内迁移行：一条都不许有
+  const disabledIds = [...yml.matchAll(/^-\s+id:\s*(\S+)\s*\n\s+name:\s*(\S+)\s*\n\s+disabled:\s*true/gm)]
+    .map((m) => ({ id: m[1], name: m[2] }));
+  const migrated = disabledIds.filter((e) => /^redteam-/.test(e.id)).map((e) => e.id).sort();
+  migrated.length === 0
+    ? ok("包内零 redteam-* 迁移行（5 条全裁，干净机器 0 警告）")
+    : bad(`包内仍有 ${migrated.length} 条 redteam-* 迁移行：${migrated.join(", ")} —— 每条都会打一行 not found`);
+
+  /* 分项报：全裁之后仍要能区分「多了一条」和「少裁了」，不能只报总数。 */
+  const ALL_FIVE = ["redteam-mode", "redteam-mode-store", "redteam-mode-ui", "redteam-store", "redteam-ui"];
+  const present = ALL_FIVE.filter((id) => disabledIds.some((e) => e.id === id));
+  present.length === 0
+    ? ok(`五条迁移行全部缺席（${ALL_FIVE.join(" / ")}）`)
+    : bad(`迁移行未裁净：${present.join(", ")}`);
+
+  // ② 墓碑注释：删了行但没留说明 = 下一个人会加回来
+  const tomb = yml.includes("[dsh-purge-plus] 红队迁移块已整体移除");
+  tomb ? ok("墓碑注释在（写明为何删、老机器怎么自救）")
+    : bad("缺少墓碑注释 —— 迁移块被静默删除，后人会当成漏配又加回去");
+
+  // ③ 自己的 redteam entry 用 dsh-purge-redteam* 前缀，与迁移块零交集
+  const ownIds = [...yml.matchAll(/^\s*-\s+id:\s*(dsh-purge-redteam\S*)/gm)].map((m) => m[1]);
+  ownIds.length >= 3 ? ok(`本包红队 entry ${ownIds.length} 个，均为 dsh-purge-redteam* 前缀`)
+    : bad(`本包红队 entry 只找到 ${ownIds.length} 个（应为 3：base/store/ui）`);
+  const clash = ownIds.filter((id) => disabledIds.some((e) => e.id === id));
+  clash.length === 0 ? ok("迁移块与自己 entry 无 id 交集")
+    : bad(`迁移块把自己的 entry 也禁了：${clash.join(", ")}`);
+
+  /* ④ 本机 profile 层：**只读它，不依赖 vendor**，所以不能挂在 IN_REPO 上。
+     之前写成 `if (!IN_REPO) na(...)`，结果已安装包内跑验收时「不适用」从 7 涨到 8，
+     撞了 SKIP_CAP —— 而这条根本不缺数据，只是我多包了一层。
+     现在判据是「**任何** redteam-* 迁移行都要报出来」：包内已经全裁，
+     profile 层再有一条就是净增一行警告。
+     为什么不再往 profile 层塞一份：宿主 applyPatches 把各层 patches 拼成一个
+     列表逐条应用、**不按 id 去重**（cordis-plugin-include/lib/index.js:728），
+     多一层同样的行只会多一条 warn。 */
+  {
+    const home = process.env.HOME || "";
+    const lay = path.join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml");
+    if (!fs.existsSync(lay)) {
+      ok("本机无 desktop profile 层（未装或非 desktop），跳过同源比对");
+    } else {
+      const txt = fs.readFileSync(lay, "utf8");
+      const rows = [...txt.matchAll(/^-\s+id:\s*(redteam-\S+)/gm)].map((m) => m[1]);
+      rows.length === 0
+        ? ok("本机 profile 层无任何 redteam-* 迁移行（与包内同为 0）")
+        : bad(`本机 profile 层混入 ${rows.length} 条迁移行：${rows.join(", ")} —— 每条都会打一行 not found`);
+    }
+  }
 }
 
 console.log("");
