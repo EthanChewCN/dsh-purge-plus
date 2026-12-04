@@ -54,18 +54,33 @@
         }
         setBusy(true)
         setErr('')
-        /* 五个请求一起发：这块是首屏，串行等待会让「打开首页」变成最慢的操作。
-           任何一路失败都降级成 null —— 首页不该因为某一个 op 没实现就整块红掉。 */
+        /* 六个请求一起发：这块是首屏，串行等待会让「打开首页」变成最慢的操作。
+           任何一路失败都不让整页红掉，但**必须留下失败标记** ——
+           R38 P1：旧写法把失败降级成 null，于是「attention 查不出来」被渲染成
+           「没有人等，也没有缺口：这一轮打完了」，是这块页面上最危险的一句话。 */
+        const fail = function (name) { return { __dshFailed: name } }
+        const grab = function (req, name) {
+          return api(req).then(function (r) {
+            return (!r || r.ok === false) ? fail(name) : r
+          }, function () { return fail(name) })
+        }
         Promise.all([
-          api({ op: 'snapshot', engagement }).catch(function () { return null }),
-          api({ op: 'coverageSummary', engagement }).catch(function () { return null }),
-          api({ op: 'attention', engagement, limit: 5 }).catch(function () { return null }),
-          api({ op: 'assetCoverage', engagement, action: 'next', limit: 5 }).catch(function () { return null }),
-          api({ op: 'hostCoverage', engagement, action: 'next', limit: 5 }).catch(function () { return null }),
-          api({ op: 'intelStatus' }).catch(function () { return null }),
+          grab({ op: 'snapshot', engagement }, 'snapshot'),
+          grab({ op: 'coverageSummary', engagement }, 'coverageSummary'),
+          grab({ op: 'attention', engagement, limit: 5 }, 'attention'),
+          grab({ op: 'assetCoverage', engagement, action: 'next', limit: 5 }, 'assetCoverage'),
+          grab({ op: 'hostCoverage', engagement, action: 'next', limit: 5 }, 'hostCoverage'),
+          grab({ op: 'intelStatus' }, 'intelStatus'),
         ]).then(function (out) {
           if (!alive) return
-          setData({ snap: out[0], cov: out[1], att: out[2], ext: out[3], host: out[4], intel: out[5] })
+          const failed = {}
+          for (const item of out) if (item && item.__dshFailed) failed[item.__dshFailed] = true
+          const clean = function (v) { return v && v.__dshFailed ? null : v }
+          setData({
+            snap: clean(out[0]), cov: clean(out[1]), att: clean(out[2]),
+            ext: clean(out[3]), host: clean(out[4]), intel: clean(out[5]),
+            failed: failed,
+          })
           setBusy(false)
         }).catch(function (e) {
           if (!alive) return
@@ -116,8 +131,12 @@
           right || null),
         body)
 
+      const failed = d.failed || {}
       const whoWaits = att.items || []
-      const whoBody = whoWaits.length === 0
+      const whoBody = failed.attention
+        ? h('div', { className: 'rt-err' },
+          '「现在在等谁」查询失败 —— 这**不能**当成「没有人等」，本轮是否打完仍是未知。')
+        : whoWaits.length === 0
         ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
           att.coverage_available === false
             ? (att.coverage_error
@@ -156,16 +175,18 @@
         h('span', { style: { minWidth: 0, color: 'var(--dsw-alias-label-secondary)' } },
           (a.missing || []).join(' / ')))
 
-      const gapsBody = (extTotal + hostTotal) === 0
-        ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
-          '两侧队列都空了。要么打完了，要么还没测绘 —— 去「资产台账」看一眼。')
+      const gapsBody = (failed.assetCoverage || failed.hostCoverage)
+        ? h('div', { className: 'rt-err' },
+          '覆盖度队列查询失败（' + [failed.assetCoverage ? '外网' : '', failed.hostCoverage ? '内网' : ''].filter(Boolean).join(' / ') + '）—— 下面的 0 不是「打完了」。')
         : h('div', null,
           extTotal > 0 ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', margin: '2px 0' } }, '外网 · ' + extTotal + ' 台待深挖') : null,
           ext.map(function (a) { return gapRow(a, 'ext') }),
           hostTotal > 0 ? h('div', { style: { fontSize: 11, color: 'var(--dsw-alias-label-secondary)', margin: '6px 0 2px' } }, '内网 · ' + hostTotal + ' 台待收口') : null,
           host.map(function (a) { return gapRow(a, 'host') }))
 
-      const covBody = h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
+      const covBody = failed.coverageSummary
+        ? h('div', { className: 'rt-err' }, '覆盖度汇总查询失败 —— 下面的 0 不是「没有资产」。')
+        : h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8 } },
         cell('外网资产', cov.external ? cov.external.assets : 0,
           cov.external ? '已收口 ' + cov.external.closed + ' · 受阻 ' + cov.external.blocked : ''),
         cell('内网主机', cov.internal ? cov.internal.assets : 0,
@@ -221,12 +242,14 @@
       return h('div', { className: 'rt-pane' },
         intelBadge,
         intelCounts,
-        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 } },
-          cell('资产', stats.assets !== undefined ? stats.assets : counts.assets),
-          cell('漏洞', stats.vulns !== undefined ? stats.vulns : counts.vulns),
-          cell('已利用', stats.exploited !== undefined ? stats.exploited : counts.exploited),
-          cell('凭据', stats.credentials !== undefined ? stats.credentials : counts.credentials),
-          cell('主机权限', stats.access !== undefined ? stats.access : counts.access)),
+        failed.snapshot
+          ? h('div', { className: 'rt-err' }, '规模统计（资产 / 漏洞 / 凭据 / 主机权限）查询失败，下面的数字为空不是「没有」。')
+          : h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 } },
+            cell('资产', stats.assets !== undefined ? stats.assets : counts.assets),
+            cell('漏洞', stats.vulns !== undefined ? stats.vulns : counts.vulns),
+            cell('已利用', stats.exploited !== undefined ? stats.exploited : counts.exploited),
+            cell('凭据', stats.credentials !== undefined ? stats.credentials : counts.credentials),
+            cell('主机权限', stats.access !== undefined ? stats.access : counts.access)),
         section('现在在等谁', h('button', {
           className: 'rt-btn', type: 'button',
           onClick: function () { if (onGo) onGo('agents') },

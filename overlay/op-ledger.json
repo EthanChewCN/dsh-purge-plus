@@ -3,8 +3,8 @@
   "_why": "「覆盖两家全部能力」的分母是后端 op（store-core 的 dispatch 是扁平 if 链，UI 只是它的消费者）。这个文件登记我们**多出来**的部分：多出来的每一条都必须有人认领、有测试、有界面出口，否则就是死代码。scripts/check-op-contract.mjs 会双向核对：产物里有而未登记的报错，登记了而产物里没有的也报错。",
   "unionBaseline": {
     "community": 72,
-    "safe": 84,
-    "note": "safe 的 dispatch 是 community 的严格超集（community-only 0 条），所以并集 = safe = 84。"
+    "safe": 88,
+    "note": "safe 的 dispatch 是 community 的严格超集（community-only 0 条），所以并集 = safe = 88。本字段现在参与 scripts/check-op-contract.mjs 的校验：与实际不一致会直接失败。"
   },
   "ops": {
     "deleteEngagement": {

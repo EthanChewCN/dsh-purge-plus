@@ -25,6 +25,10 @@ const PKG = fs.existsSync(path.join(HERE, "..", "dist", "build", "package"))
   : path.join(HERE, "..");
 
 const MOD = path.join(PKG, "lib", "core", "verify.mjs");
+/* 显示分组表是**数据**，由 core.js 在加载时灌进 DISPLAY_GROUP_BY_ID。
+   本测试只 import verify.mjs（不拉整个 core），所以要照抄同一段装配，
+   否则每条补丁都会退化成 solo 组，分组断言测的就是空气。 */
+const GROUPS = await import(pathToFileURL(path.join(PKG, "lib", "patches", "index.mjs")).href);
 
 let pass = 0;
 const fails = [];
@@ -100,6 +104,40 @@ for (const [st, patch, want] of [
   ["partial", null, false],
 ]) {
   ok(m.patchStatusReady(st, patch) === want, `patchStatusReady(${st}${patch ? "+settle" : ""}) = ${want}`);
+}
+
+/* ── 已结算的 skipped 不该压整组（#46 的真实症状）────────────────────
+   统计层把 skipped+settleWhenAbsent 判成 inactive，标签层却把裸状态串
+   直接喂给 rollupDisplayStatus，而它把 skipped 当 broken。
+   结果：#45 已生效、#46 本端不需要，整组被渲染成 drifted，面板挂红。 */
+{
+  for (const [key, ids] of Object.entries(GROUPS.PATCH_DISPLAY_GROUPS)) {
+    for (const id of ids) m.DISPLAY_GROUP_BY_ID.set(id, key);
+  }
+  const P = (extra) => ({ id: 0, name: "x", surfaces: ["desktop"], optional: true, ...extra });
+  const g1 = m.groupPatchesForDisplay(
+    [{ ...P({ id: 45 }) }, { ...P({ id: 46, settleWhenAbsent: true }) }],
+    { 45: "applied", 46: "skipped" },
+    "desktop",
+  );
+  ok(g1[0].status === "applied", `已结算的 skipped 不压整组（实际 ${g1[0].status}）`);
+
+  const g2 = m.groupPatchesForDisplay(
+    [{ ...P({ id: 45 }) }, { ...P({ id: 46 }) }],
+    { 45: "applied", 46: "skipped" },
+    "desktop",
+  );
+  ok(g2[0].status === "skipped", `未声明 settleWhenAbsent 的 skipped 仍要可见（实际 ${g2[0].status}）`);
+
+  const g3 = m.groupPatchesForDisplay(
+    [{ ...P({ id: 46, settleWhenAbsent: true }) }],
+    { 46: "skipped" },
+    "desktop",
+  );
+  ok(g3[0].status === "skipped", `全员已结算时退回原始状态，不塌成 unknown（实际 ${g3[0].status}）`);
+
+  const t1 = m.tallyDisplayPatches(g1);
+  ok(t1.total === 1 && t1.applied === 1, `组标签与分母口径一致（total=${t1.total} applied=${t1.applied}）`);
 }
 
 if (fails.length) {

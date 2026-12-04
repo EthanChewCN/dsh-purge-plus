@@ -22,9 +22,23 @@
  * 拦了就没法再派活。只看 origin 与 delegationDepth。
  */
 
-/** 能再往下派活的工具名。宿主在 dsh-base/cordis.patch.yml 里配置：
- *  tool-subagent → subagent，tool-subagent-fork → subagent_fork，tool-workflow → workflow。 */
-const DELEGATION_TOOLS = new Set(["subagent", "subagent_fork", "workflow"]);
+/** 能再往下派活的工具名。
+ *
+ *  宿主自带：subagent / subagent_fork / workflow
+ *  宿主自带（外部 CLI 后端）：subagent_codex / subagent_claude_code
+ *  宿主自带（Ralph 循环）：ralph —— 每一轮都新起一个子代理，本质也是派活
+ *
+ *  只列实际存在于宿主工具表的六个名字，不按前缀猜：`tools/pre-execute` 收到的是
+ *  真实工具名，猜出来的名字永远不会命中，等于这一条不设防。
+ */
+const DELEGATION_TOOLS = new Set([
+  "subagent",
+  "subagent_fork",
+  "workflow",
+  "subagent_codex",
+  "subagent_claude_code",
+  "ralph",
+]);
 
 function isLeafAgent(agent) {
   const header = agent?.session?.header;

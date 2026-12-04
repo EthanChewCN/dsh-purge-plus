@@ -78,11 +78,14 @@ const read = (fp) => {
   return cache.get(fp);
 };
 
-/** replace 里「新写进去的行」：出现在 replace、不在 find、且不含 $N 占位。
- *  含 `$N` 的行无法逐字比对（`$1` 在产物里是捕获到的原文），直接跳过。 */
+/** replace 里「新写进去的行」：出现在 replace、不在 find、且不含替换占位。
+ *  含 `$1` / `$&` 这类占位的行无法逐字比对（产物里是捕获到的原文），跳过。
+ *  **但普通美元符号不算占位** —— 以前写的是 `l.includes("$")`，于是
+ *  `const cost = "$5";` 或 `\$HOME` 这类新行被整行丢弃，等于没校验。 */
+const PLACEHOLDER = /\$(?:\d|&|`|'|\$)/;
 function newLines(find, replace) {
   return String(replace).split("\n").map((l) => l.trim())
-    .filter((l) => l && !l.includes("$") && !find.includes(l));
+    .filter((l) => l && !PLACEHOLDER.test(l) && !find.includes(l));
 }
 function countOcc(text, needle) {
   if (typeof needle !== "string" || needle.length === 0) return 0;

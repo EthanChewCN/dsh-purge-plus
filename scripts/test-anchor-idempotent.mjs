@@ -285,14 +285,39 @@ if (attributed.length > 0) {
 }
 
 if (process.argv.includes("--write-baseline")) {
-  fs.writeFileSync(BASELINE_FILE, JSON.stringify({
-    _about: "锚点幂等性基线：这些锚点在二次应用时会再次命中（会重复插入）。只许减不许加。",
-    _why: "存量继承自上游 1.7.25，当前靠「构建从干净 vendor 拷贝开始」兜住，未造成实际故障。",
-    count: hitAgain.length,
-    known: hitAgain.map((m) => m.fp).sort(),
-    changed_files: changedFiles.slice().sort(),
-  }, null, 2) + "\n");
-  console.log(`\n  已写入基线：${hitAgain.length} 条 → ${path.relative(ROOT, BASELINE_FILE)}`);
+  /* R37 P0-1：`--write-baseline` 以前会把**当前全部**二次命中重写成基线，
+     于是「新增 N 条违规 + 跑一次 --write-baseline」就能把它们洗成「存量」，
+     而 verify 只看条数上限 200 —— 只要没超过就永远绿。
+     现在默认只允许**缩减**：新增条目必须显式再加 --allow-new，
+     并且把增删明细打出来，让它在评审里看得见。 */
+  /* 只把**真的会重复插入**的锚点（单独重放仍命中，isolated > 0）写进基线。
+     以前写的是 hitAgain 全量，里面混着 isolated === 0 的「被别人带出来」的锚点 ——
+     它们本身是幂等的，登记进基线只会让条数虚高、让棘轮越来越钝。 */
+  const duplicating = hitAgain.filter((m) => m.isolated > 0);
+  const added = duplicating.filter((m) => !known.has(m.fp));
+  const removed = baseline.filter((fp) => !duplicating.some((m) => m.fp === fp));
+  const allowNew = process.argv.includes("--allow-new");
+  console.log(`\n  基线变更：+${added.length} / -${removed.length}`);
+  if (added.length > 0) {
+    console.log(added.slice(0, 20).map((m) => `      + #${m.i + 1} ${m.file}  fp=${m.fp}`).join("\n"));
+    if (added.length > 20) console.log(`      … 另有 ${added.length - 20} 条`);
+  }
+  if (removed.length > 0) {
+    console.log(removed.slice(0, 20).map((fp) => `      - ${fp}`).join("\n"));
+  }
+  if (added.length > 0 && !allowNew) {
+    bad(`--write-baseline 会让基线新增 ${added.length} 条（棘轮只许减不许加）。` +
+      `\n      先把这些锚点改成幂等形态；确实要放宽，显式加 --allow-new 并在提交信息里说明原因。`);
+  } else {
+    fs.writeFileSync(BASELINE_FILE, JSON.stringify({
+      _about: "锚点幂等性基线：这些锚点在二次应用时会再次命中（会重复插入）。只许减不许加。",
+      _why: "存量继承自上游 1.7.25，当前靠「构建从干净 vendor 拷贝开始」兜住，未造成实际故障。",
+      count: duplicating.length,
+      known: duplicating.map((m) => m.fp).sort(),
+      changed_files: changedFiles.slice().sort(),
+    }, null, 2) + "\n");
+    console.log(`\n  已写入基线：${duplicating.length} 条（另 ${hitAgain.length - duplicating.length} 条二次命中但不重复插入，不入基线）→ ${path.relative(ROOT, BASELINE_FILE)}`);
+  }
 }
 
 fresh.length === 0

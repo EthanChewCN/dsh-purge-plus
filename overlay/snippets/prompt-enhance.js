@@ -118,7 +118,11 @@ async function peProbeRemote() {
     // 路由在：空草稿也是 400（JSON 错误码），不是 404。
     peRemoteMode = r.status !== 404;
   } catch {
-    peRemoteMode = false;
+    /* 探测抛异常 = 离线 / 超时 / 宿主还没起来，**不等于路由不存在**。
+       以前这里写 `peRemoteMode = false` 并缓存，一次网络抖动就让整个页面
+       生命周期退回模板输出，且没有任何提示。现在不缓存、按「可能存在」返回，
+       真调用时若仍失败，由 peRemoteEnhance 的错误路径逐次降级。 */
+    return true;
   }
   return peRemoteMode;
 }

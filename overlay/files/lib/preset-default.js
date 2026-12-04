@@ -26,7 +26,11 @@ function readText(fp) {
 }
 
 function writeText(fp, text) {
-  fs.writeFileSync(fp, text, "utf8");
+  /* 先写同目录临时文件再 rename：cordis.patch.yml 是宿主启动时读的，
+     直接覆盖会留下「写了一半」的窗口，进程正好在这时起来就是解析失败。 */
+  const tmp = fp + ".tmp-" + process.pid;
+  fs.writeFileSync(tmp, text, "utf8");
+  fs.renameSync(tmp, fp);
 }
 
 function listProfilePatchFiles(dshHome) {
@@ -50,9 +54,13 @@ function listProfilePatchFiles(dshHome) {
 function repairSelectedDefaultInYaml(text, fallback = FALLBACK_PRESET) {
   const src = String(text || "");
   if (!/selectedDefault/.test(src)) return { text: src, changed: false };
+  /* 保留命名空间前缀：`acme/redteam` 换成裸 `standard` 之后，宿主按
+     `acme/standard` 去找会找不到（预设是按包命名空间解析的）。
+     fallback 自己带斜杠时不再加前缀，避免 `acme/acme/standard`。 */
+  const keepPrefix = !String(fallback).includes("/");
   const next = src.replace(
-    /(selectedDefault\s*:\s*)(["']?)(?:[\w.-]+\/)?redteam\2/gi,
-    `$1$2${fallback}$2`,
+    /(selectedDefault\s*:\s*)(["']?)((?:[\w.-]+\/)?)redteam\2/gi,
+    (_m, head, quote, prefix) => `${head}${quote}${keepPrefix ? prefix : ""}${fallback}${quote}`,
   );
   return { text: next, changed: next !== src };
 }

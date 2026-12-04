@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **429 条**（required 429 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **439 条**（required 439 / required:false 0）
 //       - snippet 注入点：§3c **55 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -15,10 +15,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
 import { isTestScript, listTestScripts } from "./verify-groups.mjs";
 import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
+import { contentDigest, writeManifest } from "./build-manifest.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -977,8 +977,12 @@ for (const sn of SNIPPETS) {
   const hits = src.split(sn.anchor).length - 1;
   if (hits !== 1) die(`演练台移植：${sn.what} 锚点命中 ${hits} 次（要求 1 次）`);
   const span = drillSpan(src);
+  /* 找不到 IIFE 边界就**不能**静默当成顶层：方言不一样（React. → import_react.default.），
+     注入点从 IIFE 内变成顶层，产物语法能过、运行期直接 ReferenceError。
+     这一层以前是 `span && ... ? drill : top`，边界一没就全量降级。 */
+  if (!span) die(`演练台移植：${sn.what} 找不到 IIFE 边界（\`var __dshPurgeDrill\` 或 \`// src/state/dock.js\`），无法判定注入方言`);
   const at = src.indexOf(sn.anchor);
-  const scope = span && at > span[0] && at < span[1] ? "drill" : "top";
+  const scope = at > span[0] && at < span[1] ? "drill" : "top";
   if (sn.src && sn.dialect === "panel") scopeCount[scope] = (scopeCount[scope] || 0) + 1;
   const body = sn.text !== undefined ? sn.text : adaptSnippet(readSnippet(sn.src || "artifacts-tab.js"), sn.dialect, scope);
   const next = sn.mode === "before" ? src.replace(sn.anchor, () => body + sn.anchor)
@@ -1163,7 +1167,10 @@ log(`✓ package.json 重写：${pkg.name}@${pkg.version}  dshTarget=${pkg.dshTa
     // 面板徽章：\u793E\u533A\u7248 <ver> → Plus <ver>
     const badgeOld = `\\u793E\\u533A\\u7248 ${version}`;
     const badgeHits = js.split(badgeOld).length - 1;
-    if (badgeHits) js = js.split(badgeOld).join(`Plus ${version}`);
+    /* 徽章是用户判断「装的是哪一版」的唯一依据。0 命中说明上游换了写法，
+       静默跳过会让面板永远显示「社区版」而版本号却是 Plus —— 与 verHits 同等级，必须停。 */
+    if (badgeHits === 0) die(`client.js 里找不到面板徽章「社区版 ${version}」—— 上游可能改了写法`);
+    js = js.split(badgeOld).join(`Plus ${version}`);
     // 更新按钮：\u68C0\u67E5\u793E\u533A\u7248\u66F4\u65B0 → \u68C0\u67E5\u66F4\u65B0
     const btnOld = "\\u68C0\\u67E5\\u793E\\u533A\\u7248\\u66F4\\u65B0";
     const btnHits = js.split(btnOld).length - 1;
@@ -1224,10 +1231,10 @@ try {
 }
 const r = JSON.parse(probeOut);
 if (r.dup.length) die(`补丁 id 重复: ${r.dup.join(",")}`);
-if (r.ours !== 8) die(`自有补丁数应为 8，实际 ${r.ours}`);
+if (r.ours !== 10) die(`自有补丁数应为 10，实际 ${r.ours}`);
 if (r.retained !== 14) die(`保留的退役补丁应为 14 条，实际 ${r.retained}`);
 if (r.upstream !== 74) die(`上游补丁数应为 74（1.7.24 起，1.7.25 未变），实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
-if (r.total !== 74 + 14 + 8) die(`补丁总数应为 96，实际 ${r.total}`);
+if (r.total !== 74 + 14 + 10) die(`补丁总数应为 98，实际 ${r.total}`);
 if (r.upstreamMax !== 96) die(`上游补丁最大 id 应为 96，实际 ${r.upstreamMax}（基座可能变了，需复核 PORT-MATRIX）`);
 log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.retained} + 自有 ${r.ours} 条 ≥201，最大 id ${r.upstreamMax}），id 无重复`);
 
@@ -1246,6 +1253,20 @@ log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.reta
   const bad = findSyntaxErrors(touched, PKG);
   if (bad.length) die(formatSyntaxErrors(bad));
   log(`✓ 产物语法：本轮改动 ${touched.size} 个文件，全部可被 JS 解析`);
+}
+
+// ── 5b. 完成凭据 ──────────────────────────────────────────────────
+/* R37 P0-1：只有走到这里，dist/build/package 才算「完整产物」。
+   在此之前任何 die() 都不会留下凭据，verify 见到没有凭据的目录直接拒绝 ——
+   实测过构建 exit 1 之后，半成品目录里 client.js 残留 `const __syntax_selftest = ;`，
+   而回归脚本照样全绿。凭据里带内容摘要，顺手也挡住「手工改了 dist/build/package」。 */
+{
+  const manifest = writeManifest(BUILD, PKG, {
+    version,
+    revision: plusRev,
+    files: countFiles(PKG),
+  });
+  log(`✓ 完成凭据 dist/build/${".manifest.json"}（${manifest.files} 个文件 · ${manifest.digest.slice(0, 16)}…）`);
 }
 
 // ── 6. 打包 ───────────────────────────────────────────────────────
@@ -1280,61 +1301,22 @@ if (fs.existsSync(tgz)) {
   // provenance token），pnpm 的 hoisted 链接器解包时会把它落成 AppleDouble
   // 边车文件：一个 403 成员的包装完变成 787 个文件，连 skills/ 和 presets/
   // 里都是 `._xxx`。既是污染，也把本机标识写进了公开产物。
-  execFileSync("tar", ["--no-xattrs", "--no-mac-metadata", "-czf", tgz, "-C", BUILD, "package"], {
+  execFileSync("tar", ["--no-xattrs", "--no-mac-metadata", "-czf", tgz + ".tmp", "-C", BUILD, "package"], {
     stdio: "inherit",
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });
+  /* R37 P0-1：先写 .tmp 再 rename。直写终址时 tar 中途失败会留下一个十几字节的
+     「同名 tgz」，下一次构建 die「已存在但内容不同（无指纹）」—— 该版本从此构建不了，
+     只能手删。rename 在同一文件系统内是原子的，失败时终址要么没有、要么是完整的。 */
+  fs.renameSync(tgz + ".tmp", tgz);
   fs.writeFileSync(sidecar, digest + "\n");
   const size = (fs.statSync(tgz).size / 1024 / 1024).toFixed(2);
   log(`✓ ${path.relative(ROOT, tgz)}  ${size} MB · 内容指纹 ${digest.slice(0, 16)}…`);
 }
 log(`\n安装：dsh 面板 → 插件 → 从文件安装，或\n  pnpm add "file:${tgz}"`);
 
-/** 构建产物的确定性内容摘要：排序路径 + 每个文件的 sha256。 */
-function contentDigest(dir) {
-  const hash = createHash("sha256");
-  const walk = (rel) => {
-    const abs = path.join(dir, rel);
-    const entries = fs.readdirSync(abs, { withFileTypes: true })
-      .map((d) => d.name)
-      .sort();
-    for (const name of entries) {
-      if (name.startsWith("._")) continue; // macOS AppleDouble，不在产物里
-      const childRel = rel ? rel + "/" + name : name;
-      const childAbs = path.join(dir, childRel);
-      if (fs.statSync(childAbs).isDirectory()) walk(childRel);
-      else {
-        hash.update(childRel + "\0");
-        hash.update(createHash("sha256").update(stableBytes(childRel, childAbs)).digest("hex"));
-        hash.update("\n");
-      }
-    }
-  };
-  walk("");
-  return hash.digest("hex");
-}
-
-/**
- * 读文件字节；package.json 里的 `dsh.generatedAt` 是构建时刻，必须从摘要里剔除。
- *
- * 不剔除的后果（本轮实测）：同一个 revision 连跑两次，内容摘要每次都变，
- * 于是 T7 的守卫**永远**报「同名不同内容」—— 守卫一旦常红就没人再看它，
- * 等于没有守卫。摘要要回答的是「代码变了没有」，不是「什么时候构建的」。
- */
-function stableBytes(rel, abs) {
-  const buf = fs.readFileSync(abs);
-  if (rel !== "package.json") return buf;
-  try {
-    const parsed = JSON.parse(buf.toString("utf8"));
-    /* 构建时刻可能出现在顶层 / dsh / plus 任意一处，全部剔除 */
-    for (const holder of [parsed, parsed && parsed.dsh, parsed && parsed.plus]) {
-      if (holder && typeof holder === "object") delete holder.generatedAt;
-    }
-    return Buffer.from(JSON.stringify(parsed, null, 2) + "\n", "utf8");
-  } catch {
-    return buf;
-  }
-}
+/* contentDigest / stableBytes 已挪到 scripts/build-manifest.mjs（R37 P0-1）：
+   verify 现在要用同一个摘要去校验 tgz 与产物目录，两份实现漂开就等于没有校验。 */
 
 // ── helpers ──────────────────────────────────────────────────────
 function countOccurrences(hay, needle) {

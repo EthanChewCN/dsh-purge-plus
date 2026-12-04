@@ -35,6 +35,9 @@ export const SHIPPED_HELPERS = [
   "check-single-source.mjs",
   "verify-groups.mjs",
   "syntax-gate.mjs",
+  /* R37 P0-1：verify 与 build 共用同一份内容摘要/完成凭据实现。
+     必须随包分发 —— 装好的包里跑 verify 时它 import 的就是这一个。 */
+  "build-manifest.mjs",
   "content-digest.mjs",
   "mutate-check.mjs",
   "mutations.json",

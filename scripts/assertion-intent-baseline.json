@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-02T10:18:05.025Z",
+  "generatedAt": "2026-12-04T03:58:31.808Z",
   "throwsOnly": [
     "test-intel-net.mjs"
   ],
@@ -40,7 +40,7 @@
       "registrars": 0
     },
     "test-attention-badge.mjs": {
-      "calls": 63,
+      "calls": 66,
       "srcText": 0,
       "weak": 0,
       "throws": 0,
@@ -180,7 +180,14 @@
       "registrars": 0
     },
     "test-patch-rollup.mjs": {
-      "calls": 14,
+      "calls": 18,
+      "srcText": 0,
+      "weak": 0,
+      "throws": 0,
+      "registrars": 0
+    },
+    "test-preset-diagnostic.mjs": {
+      "calls": 22,
       "srcText": 0,
       "weak": 0,
       "throws": 0,
@@ -257,7 +264,7 @@
       "registrars": 0
     },
     "test-r21-features.mjs": {
-      "calls": 56,
+      "calls": 58,
       "srcText": 2,
       "weak": 0,
       "throws": 0,
@@ -287,6 +294,20 @@
     "test-r29-runtime.mjs": {
       "calls": 36,
       "srcText": 3,
+      "weak": 0,
+      "throws": 1,
+      "registrars": 0
+    },
+    "test-r37-p0.mjs": {
+      "calls": 31,
+      "srcText": 0,
+      "weak": 0,
+      "throws": 0,
+      "registrars": 0
+    },
+    "test-r38-p2.mjs": {
+      "calls": 18,
+      "srcText": 0,
       "weak": 0,
       "throws": 1,
       "registrars": 0
@@ -417,7 +438,7 @@
     "test-artifacts-tab.mjs": 24,
     "test-assertion-baseline.mjs": 18,
     "test-assertion-intent.mjs": 20,
-    "test-attention-badge.mjs": 63,
+    "test-attention-badge.mjs": 66,
     "test-attention.mjs": 43,
     "test-blank-preset.mjs": 33,
     "test-board-clock.mjs": 28,
@@ -437,7 +458,8 @@
     "test-nav-groups.mjs": 17,
     "test-p20.mjs": 99,
     "test-panel-error-guard.mjs": 18,
-    "test-patch-rollup.mjs": 14,
+    "test-patch-rollup.mjs": 18,
+    "test-preset-diagnostic.mjs": 22,
     "test-preset-repair.mjs": 18,
     "test-prompt-enhance.mjs": 40,
     "test-proof-classes.mjs": 25,
@@ -448,11 +470,13 @@
     "test-r15-tools.mjs": 14,
     "test-r19-fixes.mjs": 58,
     "test-r20-fixes.mjs": 58,
-    "test-r21-features.mjs": 56,
+    "test-r21-features.mjs": 58,
     "test-r22-alias.mjs": 40,
     "test-r23-audit.mjs": 39,
     "test-r23-port.mjs": 47,
     "test-r29-runtime.mjs": 37,
+    "test-r37-p0.mjs": 31,
+    "test-r38-p2.mjs": 19,
     "test-redteam-origin.mjs": 4,
     "test-report-v2-ui.mjs": 25,
     "test-report-v2.mjs": 42,

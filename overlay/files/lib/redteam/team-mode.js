@@ -119,13 +119,16 @@ export function ensureRedteamTeamMode(session, check) {
     markChecked(session)
     return 'skip-not-root'
   }
-  markChecked(session)
+  /* 先写再钉。以前是反过来的：append 抛错也已经记进 checked，于是这个会话
+     下一轮直接 `skip-already`，`team/mode` 永远写不进去，而返回值只有一次
+     'error' 一闪而过。现在失败就不钉，交给下一轮重试。 */
   try {
     session.append('team/mode', { enabled: true })
-    return 'enabled'
   } catch {
     return 'error'
   }
+  markChecked(session)
+  return 'enabled'
 }
 
 /**

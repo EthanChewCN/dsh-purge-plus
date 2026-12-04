@@ -51,6 +51,9 @@ export function mergeSessionGraphLive(base, list) {
       engagement: engagementId,
       parent: parentId,
       activity: m ? m.activity : 'unknown',
+      /* 子代理执行模式（one-shot / continuable）。宿主在 header.mode 里给了，
+         过去只读进 meta 就丢掉 —— 面板上看不出这个子代理能不能续话。 */
+      mode: (m && m.mode) || '',
       live: m !== undefined,
       name: (b && b.name) || (m && m.label) || '',
       at: b ? b.at : null,

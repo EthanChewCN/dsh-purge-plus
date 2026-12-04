@@ -60,26 +60,54 @@
       const [creds, setCreds] = React.useState([])
       const [accesses, setAccesses] = React.useState([])
       const [busy, setBusy] = React.useState(false)
+      /* R38 P1：三路查询各自记失败原因。
+         旧写法 `.then(ok, () => {})` 把失败整个吞掉，且 setBusy(false) 在三个
+         promise 落地之前就执行了 —— 断网时页面显示「凭据 0 / 会话 0 / 文件 0」，
+         和「这个靶标真的什么都没拿到」在视觉上完全一样。0 是结论，查不出来是
+         未知，两者对下一步的影响相反，不能共用一个渲染。 */
+      const [errs, setErrs] = React.useState({})
+      const seq = React.useRef(0)
 
       const load = () => {
         if (!eng) return
+        const my = ++seq.current
         setBusy(true)
-        api({ op: 'attackFiles', engagement: eng }).then((r) => setFiles((r && r.items) || []), () => {})
-        api({ op: 'credentials', engagement: eng }).then((r) => setCreds((r && r.items) || []), () => {})
-        api({ op: 'access', engagement: eng }).then((r) => setAccesses((r && r.items) || []), () => {})
-        setBusy(false)
+        setErrs({})
+        const one = (op, key, setter) => api({ op, engagement: eng }).then(
+          (r) => {
+            if (my !== seq.current) return
+            if (!r || r.ok === false) {
+              setter([])
+              setErrs((e) => Object.assign({}, e, { [key]: (r && r.error) || '查询失败（未返回错误原因）' }))
+              return
+            }
+            setter(r.items || [])
+          },
+          (e) => {
+            if (my !== seq.current) return
+            setter([])
+            setErrs((x) => Object.assign({}, x, { [key]: String((e && e.message) || e) }))
+          })
+        Promise.all([
+          one('attackFiles', 'files', setFiles),
+          one('credentials', 'creds', setCreds),
+          one('access', 'accesses', setAccesses),
+        ]).then(() => { if (my === seq.current) setBusy(false) })
       }
       React.useEffect(load, [eng, refreshKey])
 
       const fileCount = (files || []).reduce((n, g) => n + (g.files || []).length, 0)
+      const errList = Object.keys(errs).map((k) => ({ files: '攻击文件', creds: '凭据', accesses: '访问会话' }[k] + '：' + errs[k]))
+      const count = (key, n) => (errs[key] ? '?' : String(n))
       return h('div', { className: 'rt-main' },
         h('div', { className: 'rt-toolbar' },
           h('span', { style: { fontWeight: 600 } }, '凭据与文件'),
-          h('span', { className: 'rt-tag' }, '凭据 ' + creds.length),
-          h('span', { className: 'rt-tag' }, '访问会话 ' + accesses.length),
-          h('span', { className: 'rt-tag' }, '攻击文件 ' + fileCount),
+          h('span', { className: 'rt-tag', title: errs.creds ? errs.creds : '' }, '凭据 ' + count('creds', creds.length)),
+          h('span', { className: 'rt-tag', title: errs.accesses ? errs.accesses : '' }, '访问会话 ' + count('accesses', accesses.length)),
+          h('span', { className: 'rt-tag', title: errs.files ? errs.files : '' }, '攻击文件 ' + count('files', fileCount)),
           h('div', { className: 'rt-spacer' }),
           h('button', { className: 'rt-btn', disabled: busy, onClick: load }, busy ? '刷新中…' : '刷新')),
+        errList.length > 0 ? h('div', { className: 'rt-err' }, '以下数据查询失败，显示的数量不可信：' + errList.join('；')) : null,
         h('details', { className: 'rt-card', open: true },
           h('summary', null, '凭据 · ' + creds.length + '（默认脱敏，点开查看）'),
           h('div', { role: 'region', tabIndex: 0, 'aria-label': '凭据内容，支持滚动' }, h(CredentialList, { items: creds }))),

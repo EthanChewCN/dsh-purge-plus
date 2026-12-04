@@ -12,6 +12,10 @@
   //      （与技能文本里「代理只在单条命令上临时用」的口径一致）；
   //   ③ **口令不回传**：接口只给 `passwordSet`，明文只留在本机 pool.json。
 
+  /* 模板缓存（nuclei 索引）的读写版本只认这一处：读侧与写侧都引用它，
+     两边各写一个字面量就会出现「写 v=3、读 v=2」的永久重建。 */
+  static NUCLEI_INDEX_VERSION = 4
+
   static PROXY_LIMITS = {
     max_profiles: 200,
     max_config_bytes: 1024 * 1024,
@@ -353,27 +357,36 @@
     if (!profile) throw new Error('节点不存在：' + (key || '(空)'))
     const timeoutMs = Number(options.timeoutMs) > 0 ? Math.round(Number(options.timeoutMs)) : state.policy.timeoutMs
     const got = await this.#proxyProbe(profile, timeoutMs)
+    /* 探测期间用户可能删了这个节点、或改了别的节点 —— `state` 是探测前的快照，
+       直接写回去会把那段时间的改动整份抹掉。回来先重读，只改这一个节点。 */
+    const fresh = this.#proxyRead()
+    const live = fresh.profiles.find((p) => String(p.id) === key)
+    if (!live) {
+      this.#proxyLog(fresh, { action: 'connect', id: key, ok: false, error: '节点在探测期间被删除' })
+      this.#proxyWrite(fresh)
+      throw new Error('节点在探测期间被删除：' + key)
+    }
     if (!got.ok) {
-      profile.status = 'failed'
-      profile.latencyMs = null
-      profile.lastTestAt = Date.now()
-      this.#proxyLog(state, { action: 'connect', id: key, ok: false, error: got.error })
-      this.#proxyWrite(state)
+      live.status = 'failed'
+      live.latencyMs = null
+      live.lastTestAt = Date.now()
+      this.#proxyLog(fresh, { action: 'connect', id: key, ok: false, error: got.error })
+      this.#proxyWrite(fresh)
       throw new Error(`连不上 ${profile.host}:${profile.port}（${got.error}），没有切换生效节点`)
     }
-    profile.status = 'ok'
-    profile.latencyMs = got.latencyMs
-    profile.lastTestAt = Date.now()
-    state.activeId = key
-    const warning = profile.kind === 'mihomo'
-      ? `节点 ${profile.name} 需要本地代理引擎（${state.policy.enginePath || '未配置 enginePath'}）；本包不启动引擎，请自行拉起后用 --proxy 指向它`
+    live.status = 'ok'
+    live.latencyMs = got.latencyMs
+    live.lastTestAt = Date.now()
+    fresh.activeId = key
+    const warning = live.kind === 'mihomo'
+      ? `节点 ${live.name} 需要本地代理引擎（${fresh.policy.enginePath || '未配置 enginePath'}）；本包不启动引擎，请自行拉起后用 --proxy 指向它`
       : ''
-    this.#proxyLog(state, { action: 'connect', id: key, ok: true, latency_ms: got.latencyMs, kind: profile.kind })
-    this.#proxyWrite(state)
+    this.#proxyLog(fresh, { action: 'connect', id: key, ok: true, latency_ms: got.latencyMs, kind: live.kind })
+    this.#proxyWrite(fresh)
     return {
       ok: true, activeId: key, latencyMs: got.latencyMs, warning,
-      proxy_hint: profile.kind === 'mihomo' ? '' : `${profile.protocol}://${profile.host}:${profile.port}`,
-      profiles: state.profiles.map((p) => this.#proxyPublic(p)),
+      proxy_hint: live.kind === 'mihomo' ? '' : `${live.protocol}://${live.host}:${live.port}`,
+      profiles: fresh.profiles.map((p) => this.#proxyPublic(p)),
     }
   }
 

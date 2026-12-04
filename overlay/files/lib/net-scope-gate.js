@@ -398,7 +398,11 @@ export async function writeAllowText(dshHome, text) {
   const normalized = normalizeAllowText(text);
   const fp = allowFilePath(dshHome);
   await fs.promises.mkdir(path.dirname(fp), { recursive: true });
-  await fs.promises.writeFile(fp, normalized.text, "utf8");
+  /* 先写临时文件再 rename。这个文件是闸门的唯一依据，写到一半崩掉会留下
+     半份白名单 —— 下次读到的是一份语法合法但内容缺失的表，而且没有任何迹象。 */
+  const tmp = fp + ".tmp-" + process.pid;
+  await fs.promises.writeFile(tmp, normalized.text, "utf8");
+  await fs.promises.rename(tmp, fp);
   allowCache = { path: "", mtime: -1, exact: new Set(), ips: null, at: 0 };
   return normalized;
 }

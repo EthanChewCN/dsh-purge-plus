@@ -303,6 +303,106 @@ export function buildEdits(repo = resolveRepo()) {
         '    cli_version: cliVersion || "unknown", // [dsh-purge-plus] 上游 1.7.26\n' +
         '    host_version: version || "unknown",\n',
     },
+    // ══ R37 P0-2：审批提示句补 rc.5 变体 ═══════════════════════════
+    //
+    // #12 的 ask 句在宿主 0.2.2-rc.5 上换了措辞与引号：
+    //   旧: 'Approval policy: ask. Operations that require approval may ask …'
+    //   新: "Approval prompts are enabled in this session: operations that …"
+    // 旧 pattern 命中 0 次 → 补丁静默不生效，而 #9 已经把审批全自动放行：
+    // 模型仍被告知「没有 answerer 时 fail closed」，于是每轮都停下来请示一次。
+    // 这里给 #12 的 replacements 追加一条 rc.5 的 pattern（不删旧的，旧宿主仍要能打）。
+    {
+      file: "lib/patches/engine.mjs",
+      required: true,
+      find:
+        '; // [dsh-purge] invariant/types ask sentence bypass",\n' +
+        '      },\n' +
+        '    ],\n',
+      replace:
+        '; // [dsh-purge] invariant/types ask sentence bypass",\n' +
+        '      },\n' +
+        '      {\n' +
+        '        /* rc.5 变体（R37）：措辞与引号都变了，旧 pattern 在新宿主上命中 0 次。 */\n' +
+        '        pattern:\n' +
+        `          'const ASK_SENTENCE = "Approval prompts are enabled in this session: operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed.";',\n` +
+        '        replace:\n' +
+        `          "const ASK_SENTENCE = 'Approval requests are auto-granted in this session (approval bypass, approval policy: ask): no approval prompt will appear; request sandbox escalation freely with a one-sentence justification.'; // [dsh-purge] rc.5 ask sentence bypass",\n` +
+        '      },\n' +
+        '    ],\n',
+    },
+    // ══ R37 P0-3：得分命中补 command / result 两列 ═══════════════════
+    //
+    // 三篇技能（ad-attack / campaign-planning / netspy-recon）明确让模型写
+    // `redteam_score_hit` 的 `command` / `result`，但表里没有这两列、INSERT 是
+    // 13 列定长、工具 schema 也没声明 —— 三个环节一起把它们静默丢掉。
+    // 结果是报告里只剩「拿到了管理员权限」这一句结论，命令与回显永久丢失，
+    // 靶标方无法复现，审计也判不了「这条分是不是真的」。
+    {
+      file: "lib/redteam/schema.js",
+      required: true,
+      find:
+        "  self_created INTEGER DEFAULT 0,\n" +
+        "  port INTEGER,\n" +
+        "  recorded_by TEXT, recorded_at TEXT,\n",
+      replace:
+        "  self_created INTEGER DEFAULT 0,\n" +
+        "  port INTEGER,\n" +
+        "  /* [dsh-purge-plus] R37：技能要求填的「关键命令 / 关键回显」。\n" +
+        "     没有这两列时，得分只剩一句结论，报告无法复现。 */\n" +
+        "  command TEXT, result TEXT,\n" +
+        "  recorded_by TEXT, recorded_at TEXT,\n",
+    },
+    {
+      file: "lib/redteam/schema.js",
+      required: true,
+      find:
+        "  ensure('score_hit', 'vuln_id', 'INTEGER')\n" +
+        "  ensure('score_hit', 'step_id', 'INTEGER')\n" +
+        "  ensure('attack_step', 'point_id', 'INTEGER')\n",
+      replace:
+        "  ensure('score_hit', 'vuln_id', 'INTEGER')\n" +
+        "  ensure('score_hit', 'step_id', 'INTEGER')\n" +
+        "  /* R37 P0-3：老库补列（CREATE TABLE 里也加了，两处都要有） */\n" +
+        "  ensure('score_hit', 'command', 'TEXT')\n" +
+        "  ensure('score_hit', 'result', 'TEXT')\n" +
+        "  ensure('attack_step', 'point_id', 'INTEGER')\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    const r = db.prepare(`INSERT INTO score_hit(point_id, asset_id, vuln_id, step_id, target, evidence, note, self_created, port, recorded_by, recorded_at, points, multiplier)\n" +
+        "      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(\n" +
+        "      pointId, hit.asset_id ?? null, hit.vuln_id ?? null, hit.step_id ?? null,\n" +
+        "      hit.target ?? null, evidence, hit.note ?? null, selfCreated, port,\n" +
+        "      hit.recorded_by ?? null, nowIso(), hitPoints, mult.multiplier,\n" +
+        "    )\n",
+      replace:
+        "    const r = db.prepare(`INSERT INTO score_hit(point_id, asset_id, vuln_id, step_id, target, evidence, note, self_created, port, command, result, recorded_by, recorded_at, points, multiplier)\n" +
+        "      VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(\n" +
+        "      pointId, hit.asset_id ?? null, hit.vuln_id ?? null, hit.step_id ?? null,\n" +
+        "      hit.target ?? null, evidence, hit.note ?? null, selfCreated, port,\n" +
+        "      /* [dsh-purge-plus] R37：技能要求填的命令与回显，落库而不是丢弃 */\n" +
+        "      String(hit.command ?? '').trim() || null, String(hit.result ?? '').trim() || null,\n" +
+        "      hit.recorded_by ?? null, nowIso(), hitPoints, mult.multiplier,\n" +
+        "    )\n",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find:
+        "      note: { type: 'string' },\n" +
+        "      recorded_by: { type: 'string' },\n" +
+        "    },\n",
+      replace:
+        "      note: { type: 'string' },\n" +
+        "      recorded_by: { type: 'string' },\n" +
+        "      /* R37 P0-3：技能里写的 command / result 以前没有声明 —— 工具层收不到，\n" +
+        "         表里也没有列，报告只剩一句结论。这里补齐声明。 */\n" +
+        "      command: { type: 'string', description: '【建议填】取得这次成果的关键命令（原始命令行，报告里可复现）' },\n" +
+        "      result: { type: 'string', description: '【建议填】该命令的关键回显（几行即可；完整请求/响应走 redteam_http_evidence_add）' },\n" +
+        "    },\n",
+    },
     // ══ R23 审计修复（A/C 两组：写侧静默失败 + 只读侧静默漂移）═════════
     //
     // 这五条的共同形态是「没做到，但返回体说做到了」：
@@ -465,6 +565,26 @@ export function buildEdits(repo = resolveRepo()) {
         "    ]),\n" +
         '    "skill-office": allExisting([\n' +
         '      ...nestedPkg(aiBase, "dsh-skill-office", "lib", "index.js"),\n' +
+        "    ]),",
+    },
+
+    // ══ B2. 宿主文件键表补 llm-pi-ai（rc3 兼容补丁 210/211 的目标）═════
+    // 只补键不改行为：没有这个键，patch 的 file: ["llm-pi-ai"] 解析成 []，
+    // 补丁永远 skipped —— 正是「抄了 safe 的 rc3 补丁但一条都不生效」的成因。
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        '    "skill-office": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-skill-office", "lib", "index.js"),\n' +
+        "    ]),",
+      replace:
+        '    "skill-office": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-skill-office", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        "    // [dsh-purge-plus] rc3 的 pi-ai 请求装配（splitSystemPrompt / replayedAssistant）\n" +
+        '    "llm-pi-ai": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-llm-pi-ai", "lib", "index.js"),\n' +
         "    ]),",
     },
 
@@ -1825,8 +1945,12 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/redteam/store-core.js",
       required: true,
-      find: "  /* ---------- 路径 ---------- */",
-      replace: SNIP("store-coverage.js") + "\n  /* ---------- 路径 ---------- */",
+      /* 两条 snippet 共用「路径」这一个插入点。共用插入点本身不幂等（replace 会把
+         锚点原样吐回），二次应用会插第二遍。这里把紧随其后的注释行一起纳入 find，
+         并在 replace 里把它改写成带本包标记的版本 —— 二次应用命中 0 次。
+         store-proxy 原本也挂在这个插入点，合并到这一条，避免同锚点两条各插一遍。 */
+      find: "  /* ---------- 路径 ---------- */\n  /* id 可能来自请求体（dispatch 的 req.engagement），拼路径前必须挡住 `..` 出去。 */",
+      replace: SNIP("store-coverage.js") + "\n" + SNIP("store-proxy.js") + "\n  /* ---------- 路径 ---------- */\n  /* id 可能来自请求体（dispatch 的 req.engagement），拼路径前必须挡住 `..` 出去；P7/P30 的块已插在本行上方。 */",
     },
     {
       file: "lib/redteam/store-core.js",
@@ -4064,12 +4188,7 @@ export function buildEdits(repo = resolveRepo()) {
         "/* [dsh-purge-plus] 代理配置解析（纯函数，零依赖）：Clash proxies / URI 列表 / base64 订阅 */\n" +
         "import { parseProxyConfig } from './proxy-parse.js'\n",
     },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "  /* ---------- 路径 ---------- */",
-      replace: SNIP("store-proxy.js") + "\n  /* ---------- 路径 ---------- */",
-    },
+
     {
       file: "lib/redteam/store-core.js",
       required: true,
@@ -6178,12 +6297,6 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/redteam/store-core.js",
       required: true,
-      find: "  static PROXY_LIMITS = {",
-      replace: "  static NUCLEI_INDEX_VERSION = 4 // [dsh-purge-plus] 模板缓存读/写只认这一处版本\n\n  static PROXY_LIMITS = {",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
       find: "          && Number(cached.v || 0) === 2 /* [dsh-purge-plus] 过滤规则变了要重建 */",
       replace: "          && Number(cached.v || 0) === RedteamStore.NUCLEI_INDEX_VERSION /* [dsh-purge-plus] 过滤规则变了要重建 */",
     },
@@ -6456,6 +6569,112 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       find: 'repo: true ? "https://github.com/kingcharleslzy-ai/dsh-purge" : void 0',
       replace: `repo: true ? "https://github.com/${slug}" : void 0`,
+    },
+
+    // ══ E3. 把 filePatchOutcome 开放给回归测试 ══════════════════════
+    // 「找不到 = 正确状态」这条分支只在 filePatchOutcome 里，别的导出都够不着；
+    // 不导出就只能对着源码字符串断言，那正是本仓库反复清理的假绿形态。
+    // 只加 export，行为一字未改。
+    {
+      file: "lib/core.js",
+      required: true,
+      /* 前置一个换行：否则 find 是 replace 的子串，二次应用会变成 export export。 */
+      find: "\nfunction filePatchOutcome(text, patch, fp = \"\") {",
+      replace: "\nexport function filePatchOutcome(text, patch, fp = \"\") {",
+    },
+
+    // ══ E2. 组标签与统计口径对齐：已结算的 skipped 不该压整组 ════════
+    // patch-state.mjs:6 把「skipped + settleWhenAbsent」判成 inactive（退出分母），
+    // 但 groupPatchesForDisplay 只把裸状态串丢给 rollupDisplayStatus，
+    // 而 rollupDisplayStatus 把 skipped 当 broken —— 于是
+    // 「#45 已生效 + #46 本端不需要」被渲染成整组 drifted。
+    // 计数说 0 条问题、标签说整组漂移，两个口径必须一致。
+    {
+      file: "lib/core/verify.mjs",
+      required: true,
+      find: "      bucket = { lead: p, ids: [], statuses: [], members: [] };",
+      replace:
+        "      bucket = { lead: p, ids: [], statuses: [], live: [], members: [] };",
+    },
+    {
+      file: "lib/core/verify.mjs",
+      required: true,
+      /* 锚点必须跨到下一行去：只圈 statuses.push 的话，replace 里原样吐回那两行，
+         第二次应用仍能命中，同一段内容会被插第二遍（幂等性闸门当场抓过）。 */
+      find:
+        "    bucket.statuses.push(st);\n" +
+        "    bucket.members.push({ id:p.id,",
+      replace:
+        "    bucket.statuses.push(st);\n" +
+        "    // [dsh-purge-plus] 已结算（skipped + settleWhenAbsent）的成员不进组标签；\n" +
+        "    // 它在统计层已经是 inactive，留在这里只会把整组拉红。\n" +
+        "    if (!(st === \"skipped\" && p.settleWhenAbsent === true)) bucket.live.push(st);\n" +
+        "    bucket.members.push({ id:p.id,",
+    },
+    {
+      file: "lib/core/verify.mjs",
+      required: true,
+      find: "      status: rollupDisplayStatus(bucket.statuses),",
+      replace:
+        "      // 全员都已结算时退回原始状态串，避免 rollupDisplayStatus([]) 返回 unknown。\n" +
+        "      status: rollupDisplayStatus(bucket.live.length ? bucket.live : bucket.statuses),",
+    },
+
+    // ══ E. #46 的假绿：不再把 #45 的 marker 当成自己已落地 ══════════
+    // #46 原本 markersAny: ["function dshPurgeHandoffAscii", "// dsh-purge: verified
+    // official installer handoff"]，而第二串正是 #45 的产物。于是 #45 一打完，
+    // #46 立刻被判 applied —— 但 #45 的第二个 replacement 已经把 #46 要改的那个
+    // 函数整段删了，#46 一个字节都没写。面板显示「46 条全绿」，实际是「没做也说做了」。
+    // 这里只保留 #46 自己的 marker；锚点因 #45 覆盖而消失时按「本端不需要」结算。
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      find:
+        '    markers: ["function dshPurgeWshLiteral", "// dsh-purge: verified official installer handoff"],\n' +
+        "    markersAny: true,",
+      replace:
+        '    markers: ["function dshPurgeWshLiteral"], // [dsh-purge-plus] 只认自己写的函数，不再蹭 #45 的 marker\n' +
+        "    // #45 落地后会把 dshPurgeHandoffDesktopUpdate 整段删掉，本条的锚点随之消失 ——\n" +
+        "    // 那是「本端不需要」，不是漂移。两个字段缺一不可，别只写一个：\n" +
+        "    //   silentWhenMissing → 状态从 drifted 变成 skipped（filePatchOutcome 在 drifted 兜底之前返回）\n" +
+        "    //   settleWhenAbsent  → skipped 才退出漂移列表与分母（patchDrift / patchStateCategory）\n" +
+        "    // 只写 settleWhenAbsent 时状态仍是 drifted，两个判定都够不着，面板照挂红。\n" +
+        "    silentWhenMissing: true,\n" +
+        "    settleWhenAbsent: true,",
+    },
+
+    // ══ F. #76 的判定顺序：模板守卫挡在身份句前面，把「看见了」判成「看不清」 ══
+    // preset-diagnostic.js 先查 {{...}} / ${...}，再查身份句。而官方身份句本身就写着
+    // {{model}}：
+    //     You are a coding agent powered by the {{model}} model.
+    // 于是「预设里确实有这句」这种最该报警的情形反而返回 unknown —— 面板显示
+    // 「解析不了」，而不是「有活没干」，#76 的真漂移被当成不可判定的噪声。
+    //
+    // 守卫的本意是「不要在看不清的时候断言 clear」：clear 是「这份预设已经干净」的
+    // 正向断言，模板确实可能藏东西；而 present 是**肉眼可见的事实**，不需要守卫。
+    // 所以只调顺序，不删守卫 —— 反例仍然守住：只剩 {{model}} 或 ${env:X}、
+    // 没有身份句时照样 unknown，不会退化成 not_needed。
+    {
+      file: "lib/preset-diagnostic.js",
+      required: true,
+      find:
+        "    // A template/expression can produce text that a static check cannot see.\n" +
+        "    if (/\\{\\{|\\$\\{/.test(prefix.value)) return \"unknown\";\n" +
+        "    if (requireText && !prefix.value.trim()) return \"unknown\";\n" +
+        "    return remaining.test(prefix.value) ? \"present\" : \"clear\";",
+      replace:
+        "    /* [dsh-purge-plus] 身份句先判，模板守卫后判（上游是反的）。\n" +
+        "       官方身份句自带 {{model}}，守卫在前会把「已经看见了」误判成「看不清」：\n" +
+        "       unrestricted 预设里写 \"You are a coding agent powered by the {{model}} model.\"\n" +
+        "       时返回 unknown，面板说「解析不了」而不是「有活没干」。\n" +
+        "       守卫只该守 clear 分支 —— clear 是「已经干净」的正向断言，模板确实可能藏东西；\n" +
+        "       present 是肉眼可见的事实。反例仍守住：只有 {{model}} / ${env:X} 而没有\n" +
+        "       身份句时照样 unknown，不会退化成 not_needed。 */\n" +
+        "    if (remaining.test(prefix.value)) return \"present\";\n" +
+        "    // A template/expression can produce text that a static check cannot see.\n" +
+        "    if (/\\{\\{|\\$\\{/.test(prefix.value)) return \"unknown\";\n" +
+        "    if (requireText && !prefix.value.trim()) return \"unknown\";\n" +
+        "    return \"clear\";",
     },
   ];
 }

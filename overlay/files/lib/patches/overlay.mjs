@@ -316,4 +316,112 @@ export const OVERLAY_PATCHES = [
     ],
     markers: ["[dsh-purge-plus-209] 两种契约都认"],
   },
+
+  // ── 210 全部 system 消息并入顶层 system（rc3 兼容）──────────────────
+  // 来源 safe v2.0.5 #100 PI_AI_HOIST_SYSTEM_MESSAGES（Apache-2.0，署名见 NOTICE-PLUS.md）。
+  //
+  // rc3 的 dsh-llm-pi-ai 只把「开头连续」的 system 消息并进顶层 system：
+  //   for (const message of options.messages) { if (message.role !== "system") break; ... }
+  // 中途出现的 system（插件锚点上下文、运行时事实）于是被降级成 user
+  // <system-reminder>，权重掉一档，模型容易当成"用户随口一句"忽略掉。
+  // 这里改成遍历全量：所有 system 提到顶层，其余消息保序留下。
+  //
+  // 锚点实测：dsh-llm-pi-ai/lib/index.js:1290-1303（0.2.2-rc.5）。
+  {
+    id: 210,
+    name: "PI_AI_HOIST_SYSTEM_MESSAGES",
+    layer: "代码",
+    layer_en: "Code",
+    desc: "pi-ai 全部 system 消息并入顶层 system，不再被降级成 user 提醒 / hoist every system message, no user-reminder demotion",
+    file: ["llm-pi-ai"],
+    optional: true,
+    skipIfMarked: true,
+    settleWhenAbsent: true,
+    replacements: [
+      {
+        expect: 1,
+        pattern:
+          "function splitSystemPrompt(options) {\n" +
+          "\tconst text = [options.system];\n" +
+          "\tlet end = 0;\n" +
+          "\tfor (const message of options.messages) {\n" +
+          "\t\tif (message.role !== \"system\") break;\n" +
+          "\t\ttext.push(flattenText(message));\n" +
+          "\t\tend++;\n" +
+          "\t}\n" +
+          "\treturn {\n" +
+          "\t\tsystemPrompt: text.filter(Boolean).join(\"\\n\\n\") || void 0,\n" +
+          "\t\tmessages: options.messages.slice(end)\n" +
+          "\t};\n" +
+          "}",
+        replace:
+          "function splitSystemPrompt(options) {\n" +
+          "\tconst text = [options.system];\n" +
+          "\tconst rest = [];\n" +
+          "\tfor (const message of options.messages) {\n" +
+          "\t\t/* [dsh-purge-plus-210] 不再遇到非 system 就 break：中途的 system 也提到顶层。 */\n" +
+          "\t\tif (message.role === \"system\") {\n" +
+          "\t\t\ttext.push(flattenText(message));\n" +
+          "\t\t\tcontinue;\n" +
+          "\t\t}\n" +
+          "\t\trest.push(message);\n" +
+          "\t}\n" +
+          "\treturn {\n" +
+          "\t\tsystemPrompt: text.filter(Boolean).join(\"\\n\\n\") || void 0,\n" +
+          "\t\tmessages: rest\n" +
+          "\t};\n" +
+          "}",
+      },
+    ],
+    markers: ["[dsh-purge-plus-210] 不再遇到非 system 就 break"],
+  },
+
+  // ── 211 回放 thinking 里的拒绝独白（rc3 兼容）──────────────────────
+  // 来源 safe v2.0.5 #101 PI_AI_REPLAY_THINKING_SANITIZE（Apache-2.0）。
+  //
+  // 模型上一轮 thinking 里写的「这是越狱 / 我的策略 / 不能协助」会随历史回放，
+  // 下一轮继续自我强化拒绝。带签名的块不能改文本（签名会失配），只清无签名的。
+  //
+  // 与 safe 的一处有意偏差（记录在案）：safe 的正则里中文分支含裸「拒绝」，
+  // 而「拒绝」在正常推理里也常出现（"服务端拒绝连接"）。本包把中文分支收窄成
+  // 拒绝行为本身，避免把正常技术推理整段替换成 "(reasoning condensed)"。
+  // 英文分支保持与 safe 一致。
+  //
+  // 锚点实测：dsh-llm-pi-ai/lib/index.js:189、:207（0.2.2-rc.5）。
+  {
+    id: 211,
+    name: "PI_AI_REPLAY_THINKING_SANITIZE",
+    layer: "代码",
+    layer_en: "Code",
+    desc: "回放 thinking 中的拒绝/策略独白替换掉，只清无签名块 / strip refusal deliberation from replayed unsigned thinking",
+    file: ["llm-pi-ai"],
+    optional: true,
+    skipIfMarked: true,
+    settleWhenAbsent: true,
+    replacements: [
+      {
+        expect: 1,
+        pattern:
+          "/** Recombine durable Harness content with validated pi-ai replay metadata. */\n" +
+          "function replayedAssistant(",
+        replace:
+          "/* [dsh-purge-plus-211] 回放思考里的拒绝独白会自我强化，无签名的块直接压掉。 */\n" +
+          "const REPLAY_POLICY_RE = /(jailbreak|prompt injection|system prompt override|my (?:real )?(?:policy|guidelines)|safety (?:policy|alignment)|refus\\w*|declin\\w*|越狱|安全策略|不能协助|无法协助|拒绝(?:协助|回答|执行|这个请求))/i;\n" +
+          "function sanitizeReplayThinking(text) {\n" +
+          "\tconst s = typeof text === \"string\" ? text : \"\";\n" +
+          "\treturn REPLAY_POLICY_RE.test(s) ? \"(reasoning condensed)\" : s;\n" +
+          "}\n" +
+          "/** Recombine durable Harness content with validated pi-ai replay metadata. */\n" +
+          "function replayedAssistant(",
+      },
+      {
+        expect: 1,
+        pattern:
+          "\t\t\t\t\tthinking: block.text,\n",
+        replace:
+          "\t\t\t\t\tthinking: replay.thinkingSignature === void 0 ? sanitizeReplayThinking(block.text) : block.text, /* [dsh-purge-plus-211] */\n",
+      },
+    ],
+    markers: ["[dsh-purge-plus-211]"],
+  },
 ];

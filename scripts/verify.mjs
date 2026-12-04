@@ -2,7 +2,7 @@
 // [dsh-purge-plus] 验收：只读地证明构建物可用，不写宿主、不改任何文件。
 //
 //   1. 包能 import（补丁表 / 围栏 / 入口）
-//   2. 补丁表不变式：96 条、自有 8 条 ≥201、id 无重复
+//   2. 补丁表不变式：98 条、自有 10 条 ≥201、id 无重复
 //   3. 真实宿主上 --status 能定位 @deepseek-ai 根（DSH_SURFACE=desktop）
 //   4. 自有 8 条出现在状态里（pending/applied/drifted 均可，不能消失）
 //   5. 锚点预演：每个自有补丁的 pattern 在宿主文件里的命中次数
@@ -18,13 +18,39 @@ import { resolveRepo } from "../overlay/edits.mjs";
 import {
   parseVerifyGroups, scanVerifyGroupIds, listTestScripts,
 } from "./verify-groups.mjs";
+import { contentDigest, readManifest, manifestPath } from "./build-manifest.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 /* 两种运行位置：仓库里（ROOT 有 dist/build/package）与装好的包里（ROOT 就是包根）。
-   不这样解析的话，「装完在包根跑 node scripts/verify.mjs 就能自证」永远走不到第二行。 */
-const PKG = fs.existsSync(path.join(ROOT, "dist", "build", "package"))
-  ? path.join(ROOT, "dist", "build", "package")
-  : ROOT;
+   不这样解析的话，「装完在包根跑 node scripts/verify.mjs 就能自证」永远走不到第二行。
+
+   R37 P0-1：仓库里那个产物目录**必须有构建凭据、且现场重算的摘要与它一致**。
+   旧实现只看目录在不在：构建中途 die() 留下的半成品（文件齐全、内容半改）
+   会被当成产物，后面的组对着它跑，红得莫名其妙；更糟的是它有时全绿。 */
+const BUILD_DIR = path.join(ROOT, "dist", "build");
+const BUILT_PKG = path.join(BUILD_DIR, "package");
+let PKG = ROOT;
+if (fs.existsSync(BUILT_PKG)) {
+  const manifest = readManifest(BUILD_DIR);
+  if (!manifest) {
+    console.error(
+      `dist/build/package 存在但没有构建凭据（${manifestPath(BUILD_DIR)}）。\n` +
+      "  这通常意味着上一次构建中途失败，留下的是半成品 —— 不能拿它做验收。\n" +
+      "  重跑：node scripts/build.mjs"
+    );
+    process.exit(1);
+  }
+  const live = contentDigest(BUILT_PKG);
+  if (live !== manifest.digest) {
+    console.error(
+      `dist/build/package 的内容与构建凭据不符。\n` +
+      `  凭据 ${String(manifest.digest).slice(0, 16)}… / 现场 ${live.slice(0, 16)}…\n` +
+      "  产物被手工改过，或构建没走到最后一步。重跑：node scripts/build.mjs"
+    );
+    process.exit(1);
+  }
+  PKG = BUILT_PKG;
+}
 const AI_BASE = process.env.DSH_BASE
   || "/Applications/DeepSeek Harness.app/Contents/Resources/app/dsh/node_modules/@deepseek-ai";
 
@@ -80,8 +106,8 @@ try {
 
 // ── 2. 不变式 ───────────────────────────────────────────────────
 console.log("[2] 补丁表不变式");  // 结构
-r.total === 96 ? ok(`总数 ${r.total}`) : bad(`总数应为 96，实际 ${r.total}`);
-r.ours.length === 8 ? ok(`自有 ${r.ours.length} 条（≥201）`) : bad(`自有应为 8，实际 ${r.ours.length}`);
+r.total === 98 ? ok(`总数 ${r.total}`) : bad(`总数应为 98，实际 ${r.total}`);
+r.ours.length === 10 ? ok(`自有 ${r.ours.length} 条（≥201）`) : bad(`自有应为 10，实际 ${r.ours.length}`);
 r.dup.length === 0 ? ok("id 无重复") : bad(`id 重复: ${r.dup}`);
 r.fence === "function" ? ok("installSubagentFence 已导出") : bad(`围栏导出类型 ${r.fence}`);
 
@@ -162,7 +188,7 @@ for (const p of r.ours) {
   else bad(`#${p.id} ${p.name} — ${state || line.trim()}（要求 applied / already，drifted 与 pending 都不算到位）`);
 }
 
-// ── 5. 锚点预演命中次数（全部 96 条，不只自有 8 条）──────────────
+// ── 5. 锚点预演命中次数（全部 98 条，不只自有 10 条）──────────────
 // 以前这里只遍历 r.ours：上游 74 + 保留 14 条一次都没验过，
 // 把上游 #1 的锚点改坏，58 组全绿（05-gates 实验 A）。
 // 判据也从「marker 在就算到位」换成「replace 的效果真的在」——
@@ -373,7 +399,36 @@ if (!IN_REPO) {
   const pkgJson = JSON.parse(read("package.json"));
   const asset = `${pkgJson.name}-${pkgJson.version}.tgz`;
   const tgz = path.join(ROOT, "dist", asset);
-  fs.existsSync(tgz) ? ok(`发行资产名 ${asset}`) : bad(`dist 里没有 ${asset}`);
+  if (!fs.existsSync(tgz)) {
+    bad(`dist 里没有 ${asset}`);
+  } else {
+    ok(`发行资产名 ${asset}`);
+    /* R37 P0-1：名字对上不代表包里是我们的产物。旧实现只 existsSync，
+       一个同名但内容更旧的 tgz 能一路绿灯 —— 正是账本 T4/T6 的「同名不同内容」：
+       pnpm 认版本没变就复用旧副本，装出来的东西和验收过的不是同一份。 */
+    const manifest = readManifest(BUILD_DIR);
+    if (!manifest) {
+      bad(`dist/${asset} 存在，但没有构建凭据可比对内容`);
+    } else {
+      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "verify-tgz-"));
+      try {
+        execFileSync("tar", ["-xzf", tgz, "-C", tmp], { stdio: ["ignore", "ignore", "pipe"] });
+        const inside = path.join(tmp, "package");
+        if (!fs.existsSync(inside)) {
+          bad(`dist/${asset} 里没有 package/ 目录`);
+        } else {
+          const d = contentDigest(inside);
+          d === manifest.digest
+            ? ok(`tgz 内容与产物逐字节一致（${d.slice(0, 16)}…）`)
+            : bad(`tgz 内容与产物不一致：tgz ${d.slice(0, 16)}… / 产物 ${String(manifest.digest).slice(0, 16)}…`);
+        }
+      } catch (e) {
+        bad(`dist/${asset} 解不开：${String((e && e.message) || e).split("\n")[0]}`);
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+      }
+    }
+  }
 
   // 发行 tag 白名单：不放宽的话，我们自己的 tag 会被过滤掉，
   // 面板「检查更新」永远显示已是最新——这是在线升级的硬闸门。
@@ -1239,7 +1294,11 @@ console.log("\n[23] P20/P21 报告文档视图 · 会话关系图 · 字段级�
     na("构建摘要守卫要看 build.mjs 原文（仓库侧）");
   } else {
     const buildSrc = fs.readFileSync(path.join(ROOT, "scripts", "build.mjs"), "utf8");
-    /function stableBytes\(rel, abs\)/.test(buildSrc) && /delete holder\.generatedAt/.test(buildSrc)
+    /* R37 P0-1：stableBytes 挪到了 scripts/build-manifest.mjs（build 与 verify 共用），
+       所以两处原文一起看 —— 只查 build.mjs 会在搬家之后永远红。 */
+    const manifestSrc = fs.readFileSync(path.join(ROOT, "scripts", "build-manifest.mjs"), "utf8");
+    const digestSrc = buildSrc + "\n" + manifestSrc;
+    /function stableBytes\(rel, abs\)/.test(digestSrc) && /delete holder\.generatedAt/.test(digestSrc)
       ? ok("构建摘要剔除 generatedAt（同 revision 重跑不再误报「内容不同」）")
       : bad("构建摘要含 generatedAt —— 同一内容每次摘要都变，T7 守卫会永远报错");
   }
@@ -1390,12 +1449,12 @@ if (!IN_REPO) {
   retainedIds.length === 14
     ? ok(`保留的退役补丁 ${retainedIds.length} 条（${retainedIds.join(",")}）`)
     : bad(`保留的退役补丁应为 14 条，实际 ${retainedIds.length}`);
-  ownIds.length === 8
+  ownIds.length === 10
     ? ok(`自有补丁 ${ownIds.length} 条（${ownIds.join(",")}）`)
-    : bad(`自有补丁应为 8 条，实际 ${ownIds.length}`);
-  allIds.length === 96
-    ? ok(`合计 ${allIds.length} 条（74 + 14 + 8）`)
-    : bad(`合计应为 96，实际 ${allIds.length}`);
+    : bad(`自有补丁应为 10 条，实际 ${ownIds.length}`);
+  allIds.length === 98
+    ? ok(`合计 ${allIds.length} 条（74 + 14 + 10）`)
+    : bad(`合计应为 98，实际 ${allIds.length}`);
   new Set(allIds).size === allIds.length
     ? ok("id 无重复")
     : bad("id 有重复");
@@ -1941,19 +2000,13 @@ console.log("[33] 回归测试汇总（scripts/test-*.mjs）");  // 结构
       code = e.status ?? 1;
       out = `${e.stdout || ""}${e.stderr || ""}`;
     }
-    const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
-    if (code !== 0) {
-      const lastFail = out.split("\n").filter((l) => l.includes("✗")).slice(-2).join(" ");
-      reds.push(`${name}（exit ${code}）${lastFail ? " " + lastFail.trim() : ""}`);
-    } else if (!m) {
-      /* exit 0 但没打印汇总行 = 一条断言都没跑。
-         以前这种脚本会被算成全绿（totalPass 只是不增长），
-         等于「把测试删空」也能过验收（审计 B-4）。 */
-      reds.push(`${name}（exit 0 但没打印「N 通过 / M 失败」—— 没有断言不算通过）`);
-    } else {
-      if (Number(m[1]) === 0) reds.push(`${name}（0 条断言 —— 空跑不算通过）`);
-      else totalPass += Number(m[1]);
-    }
+    /* 取**最后一处**汇总行。一个脚本可能先打印子批次的「N 通过 / M 失败」
+       （比如 test-r37 里跑子套件），第一处往往是中间结果 —— 把子批次删光、
+       只留标题行，[33] 仍会读到那个 1/0 判绿。regressionResult() 早就按
+       最后一处写了，只是这个循环没用它。 */
+    const r = regressionResult(name, out, code);
+    if (r.error) reds.push(r.error);
+    else totalPass += r.pass;
   }
   reds.length === 0
     ? ok(`${files.length} 个测试脚本全绿（${totalPass} 条断言）`)
@@ -2189,7 +2242,10 @@ console.log("[37] 代理池子系统（12 个 op）");  // 回归 test-proxy-poo
   /* connect 的纪律：探测失败必须先 throw，不能先写 activeId。 */
   const connectBody = bodyOf(coreSrc, "async proxyProfileConnect(id, options = {}) {");
   const throwAt = connectBody.indexOf("没有切换生效节点");
-  const setAt = connectBody.indexOf("state.activeId = key");
+  /* 不绑变量名：探测回来后会重读一份最新状态（`fresh`），只要「赋值发生在
+     失败分支之后」这条纪律成立就行。旧写法写死 `state.activeId = key`，
+     改成重读后变量名一变就误判成违规。 */
+  const setAt = connectBody.search(/\.activeId\s*=\s*key/);
   (throwAt > 0 && setAt > throwAt)
     ? ok("connect 先探测、失败即抛，之后才写 activeId（顺序正确）")
     : bad("connect 的「失败不切换」顺序不对：先写了 activeId 或缺少失败分支");
@@ -3664,10 +3720,24 @@ console.log("[58] 锚点幂等性（同一份 vendor 上应用两次，字节必
     } else {
       try {
         const doc = JSON.parse(fs.readFileSync(baseFile, "utf8"));
-        const n = Array.isArray(doc.known) ? doc.known.length : 0;
-        n > 0 && n <= 200
-          ? ok(`幂等性基线 ${n} 条（上限 200，只许减不许加）`)
-          : bad(`幂等性基线条数异常：${n}`);
+        const known = Array.isArray(doc.known) ? doc.known : [];
+        const files = Array.isArray(doc.changed_files) ? doc.changed_files : [];
+        /* R37 P0-1：旧判据是 `0 < n <= 200`。`--write-baseline` 会把**当前全部**
+           二次命中重写成基线，所以「新增 74 条违规 + 重跑一次基线」= n 仍是 200，
+           闸门照绿 —— 「只许减不许加」当时只写在注释里，代码没守。
+           现在上限就是此刻的真实条数：要放宽必须改这里的常量，
+           那是一次可见的、必须解释的改动，而不是一条命令。 */
+        const CEILING_KNOWN = 80;
+        const CEILING_FILES = 15;
+        known.length > 0 && known.length <= CEILING_KNOWN
+          ? ok(`幂等性基线 ${known.length} 条（上限 ${CEILING_KNOWN}，只许减不许加）`)
+          : bad(`幂等性基线 ${known.length} 条，超过上限 ${CEILING_KNOWN} —— 有人在往基线里塞新违规`);
+        files.length <= CEILING_FILES
+          ? ok(`基线登记的变化文件 ${files.length} 个（上限 ${CEILING_FILES}）`)
+          : bad(`基线登记的变化文件 ${files.length} 个，超过上限 ${CEILING_FILES}`);
+        Number(doc.count) === known.length
+          ? ok("基线 count 字段与 known 实际条数一致")
+          : bad(`基线 count=${doc.count} 与 known 实际 ${known.length} 条不符（手改过？）`);
       } catch (e) {
         bad(`幂等性基线读不出来：${String(e.message || e)}`);
       }
@@ -3779,6 +3849,69 @@ console.log("[63] 在线更新跟随 Latest / 手动检查强刷");  // 回归 t
       ? ok(`Latest / fresh / 缓存失败 / 资产校验 / 安装门槛 ${m63[1]} 条断言全绿`)
       : bad(`Latest 更新通道回归失败：${out63.split("\n").filter((l) => l.includes("✗")).join(" | ") || out63.trim().slice(-200)}`);
   }
+}
+
+console.log("[64] 静默出错类修复（订阅解码 / 任务板分根 / team-mode 重试 / total 语义）");  // 回归 test-r38-p2.mjs
+{
+  /* 这一组的判据是**行为**，不是源码形状：真跑一遍 test-r38-p2.mjs，
+     它内部用真模块跑四个场景（坏百分号编码、同 ownerId 跨根、append 失败重试、
+     limit=50 时 total 仍是 60）。这里只看它是否真的跑了、且每条都过。 */
+  let out = "";
+  let code = 0;
+  try {
+    out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "test-r38-p2.mjs")], {
+      cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
+    });
+  } catch (e) {
+    code = e.status ?? 1;
+    out = `${e.stdout || ""}${e.stderr || ""}`;
+  }
+  const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
+  code === 0 && m && Number(m[1]) >= 17 && Number(m[2]) === 0
+    ? ok(`R38 四条修复回归 ${m[1]} 条全过（下限 17）`)
+    : bad(`R38 回归未通过：exit ${code} ${m ? m[0] : "（没有汇总行）"} ${out.split("\n").filter((l) => l.includes("✗")).join(" | ")}`);
+}
+
+console.log("[65] P0 五条修复（构建凭据 / #12 锚点 / 得分命中列 / op 别名 / 切靶标竞态）");  // 回归 test-r37-p0.mjs
+{
+  /* 同 [64]：判据是行为。test-r37-p0 真起 sqlite、真加载 CleanupPanel、
+     真跑 filePatchOutcome，宿主缺失时按「不适用」放行而不是静默变绿。 */
+  let out = "";
+  let code = 0;
+  try {
+    out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "test-r37-p0.mjs")], {
+      cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
+    });
+  } catch (e) {
+    code = e.status ?? 1;
+    out = `${e.stdout || ""}${e.stderr || ""}`;
+  }
+  const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
+  code === 0 && m && Number(m[1]) >= 20 && Number(m[2]) === 0
+    ? ok(`P0 五条修复回归 ${m[1]} 条全过（下限 20）`)
+    : bad(`P0 回归未通过：exit ${code} ${m ? m[0] : "（没有汇总行）"} ${out.split("\n").filter((l) => l.includes("✗")).join(" | ")}`);
+}
+
+console.log("[66] 预设身份句判定（#76 的 guard 顺序）");  // 回归 test-preset-diagnostic.mjs
+{
+  /* 这一组守的是「面板说 #76 解析不了」到底是真的解析不了，还是判定器自己看不见。
+     上游先查 {{...}} / ${...} 再查身份句，而官方身份句自带 {{model}} ——
+     最该报警的那一类预设恒返回 unknown，且**不报错、不崩、不写盘**，
+     只能靠一条会变红的断言发现。同 [64]/[65]：判据是行为，不是源码字符串。 */
+  let out = "";
+  let code = 0;
+  try {
+    out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "test-preset-diagnostic.mjs")], {
+      cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
+    });
+  } catch (e) {
+    code = e.status ?? 1;
+    out = `${e.stdout || ""}${e.stderr || ""}`;
+  }
+  const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
+  code === 0 && m && Number(m[1]) >= 21 && Number(m[2]) === 0
+    ? ok(`预设判定回归 ${m[1]} 条全过（下限 21）`)
+    : bad(`预设判定回归未通过：exit ${code} ${m ? m[0] : "（没有汇总行）"} ${out.split("\n").filter((l) => l.includes("✗")).join(" | ")}`);
 }
 
 console.log("");

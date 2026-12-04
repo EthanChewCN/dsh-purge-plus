@@ -52,14 +52,14 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 
 | 能力域 | 当前产物提供什么 |
 | :--- | :--- |
-| **宿主补丁** | **96 条** = community 的 **74 条** + 本仓库保留的退役 **14 条** + 自有 **8 条**。1.7.24 起上游退役的执行边界补丁仍可由 `permissionPatches` 一键开关；1.7.26 的适用性修订已通过 overlay 回移。 |
+| **宿主补丁** | **98 条** = community 的 **74 条** + 本仓库保留的退役 **14 条** + 自有 **10 条**。1.7.24 起上游退役的执行边界补丁仍可由 `permissionPatches` 一键开关；1.7.26 的适用性修订已通过 overlay 回移。 |
 | **会话与执行边界** | 遥测默认关闭、Session Log 云端上传移除、子代理继承父权限档、空白会话复用保留已选预设、挂针兼容 string/function 两种契约；叶子子代理不能再派活。 |
 | **断流恢复与兼容诊断** | 仅思考而无正文/工具调用的响应进入 `EMPTY_RESPONSE` 重试；NEXT 家族只排除四条官方桌面壳补丁；pnpm 权限迁移校验别名真实目标；状态页区分宿主版本与 CLI 版本。 |
 | **面板与运维** | 应用、回滚、备份、维护锁、审计流水、漂移检测、运行时探针和逐层自检集中在同一面板；演练台为 **14 个页签 / 6 个分组**。 |
 | **红队事实库与工具** | SQLite 事实库、四段式报告、任务板、KEV/CVE/模板情报、证据账本、会话图与代理池；后端 **112 个 op**，UI 引用均可解析。代理池只做配置与 TCP 探测，不改系统网络、不启动代理引擎。 |
 | **技能与提示词增强** | **40 个**红队技能；提示词增强路由常驻，缺少 LLM 时返回明确错误，不静默退化成假改写。 |
 | **在线更新** | 以 GitHub `/releases/latest` 为默认目标，tgz 必须通过 `SHA256SUMS.txt` 或 GitHub 官方资产 digest 的 SHA-256 校验；手动检查强刷缓存，陈旧或未确认 Latest 时阻止默认/自动安装，人工显式选择版本仍可回滚。 |
-| **可验证性** | **66 组只读验收**、58 个行为回归脚本、逐组/逐脚本断言棘轮，以及构建锚点和产物一致性检查。 |
+| **可验证性** | **69 组只读验收**、61 个行为回归脚本、逐组/逐脚本断言棘轮，以及构建锚点和产物一致性检查。 |
 
 <details>
 <summary><strong>展开：8 条自有宿主补丁</strong></summary>
@@ -74,6 +74,8 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 | #207 | `BLANK_REUSE_KEEPS_RECORDED_PRESET` | 冷路径复用空白会话时沿用已记录预设 |
 | #208 | `LIVE_BLANK_REUSE_KEEPS_RECORDED_PRESET` | 活路径复用空白会话时沿用已记录预设 |
 | #209 | `HUNG_PROMPT_ACCEPTS_STRING_CONTRACT` | 挂针同时接受 function 与 string，拒绝把非字符串返回值糊成 `[object Object]` |
+| #210 | `PI_AI_HOIST_SYSTEM_MESSAGES` | 全部 system 消息并入顶层 system（rc3 不再把中途的 system 降级成 user 提醒） |
+| #211 | `PI_AI_REPLAY_THINKING_SANITIZE` | 回放 thinking 里的拒绝独白压掉，只清无签名块（带签名的保持原样） |
 
 #207 与 #208 分别覆盖 `observeSession → resume` 和活会话 `claim()`；两条成对存在，避免刚选择的模式被静默写回默认预设。
 
@@ -116,12 +118,12 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 | **Community** | 补丁描述符与漂移检测、备份/回滚/审计等运维能力、宿主兼容层、红队基础和更新子系统 | 上游删除的 14 条执行边界补丁没有跟随删除，而是作为 retained 层保留。 |
 | **safe 2.0.x** | 遥测开关、Session Log 移除、子代理权限继承、空白会话预设保留、任务板、情报层、凭据与文件界面、技能、区域出网闸（独立接入、默认关闭） | 上游无条件启用区域出网闸的策略、空仓库坐标的更新器、不可达或重复/冲突的补丁，以及没有验收场景的 `ensureHostWritable` 套件。 |
 | **safe `main`** | 提示词增强规则、引擎适配和输入框入口，经本仓库改写后接入 | 其余 `main` 分支内容不跟随；它与 2.0.2 不是同一条连续发布线。 |
-| **本仓库自有维护** | 14 条 retained、8 条自有宿主补丁、代理池服务端、Latest/fresh/竞态安全更新链、429 条锚点编辑和 55 处 snippet 注入点、完整验收与回归体系 | 不把“上游存在”当作“可以无验证合入”。 |
+| **本仓库自有维护** | 14 条 retained、10 条自有宿主补丁、代理池服务端、Latest/fresh/竞态安全更新链、439 条锚点编辑和 55 处 snippet 注入点、完整验收与回归体系 | 不把“上游存在”当作“可以无验证合入”。 |
 
 ### 为什么使用 vendor + overlay
 
 - `vendor/community/` 和 `vendor/safe/` 保持上游原样，便于校验来源和做版本差分。
-- 本仓库的改动集中在 `overlay/`：新增文件、**429 条锚点编辑**（`required` 429 / `required:false` 0）与 **55 处 snippet 注入点**。
+- 本仓库的改动集中在 `overlay/`：新增文件、**439 条锚点编辑**（`required` 439 / `required:false` 0）与 **55 处 snippet 注入点**。
 - 升级基座时重放 overlay；锚点命中数不符就构建失败，而不是静默产出语义漂移的包。
 - safe 与 community 的补丁编号和提示词注入契约并不完全兼容，因此不能简单整包覆盖或按补丁 id 合并。
 
@@ -160,7 +162,7 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ```bash
 node scripts/build.mjs      # → dist/dsh-purge-plus-<ver>.tgz
-node scripts/verify.mjs     # 66 组只读验收，不动宿主
+node scripts/verify.mjs     # 69 组只读验收，不动宿主
 ```
 
 然后同上：面板 → 插件 → 从文件安装 → 选 `dist/dsh-purge-plus-<ver>.tgz` → 重启 DSH。
@@ -244,9 +246,9 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | 阶段 | 动作 | 失败会怎样 |
 | :--- | :--- | :--- |
 | 换 vendor | 整目录替换 `vendor/community` | — |
-| 重放 overlay | 429 条锚点编辑逐条插入 | 命中数不符 → **构建中止**，打印文件与锚点 |
+| 重放 overlay | 439 条锚点编辑逐条插入 | 命中数不符 → **构建中止**，打印文件与锚点 |
 | 重建 | vendor + overlay → `dist/package` → tgz | 断言不符 → 中止 |
-| 验收 | 66 组只读检查 | 任一组红 → 非零退出 |
+| 验收 | 69 组只读检查 | 任一组红 → 非零退出 |
 
 锚点「恰好命中 N 次」是硬约束：命中 0 次 = 宿主升级后锚点烂了；命中 ≥2 次 = 会打歪。两种情况都直接失败。
 
@@ -262,28 +264,28 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 node scripts/verify.mjs
 ```
 
-全部 66 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）：
+全部 69 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）：
 
 | # | 检查 | 失败意味着 |
 | :--- | :--- | :--- |
 | 1 | 补丁表 / 围栏 / 入口可 import | 包结构坏了 |
-| 2 | 96 条、自有 8 条、id 无重复 | 补丁表被改坏 |
+| 2 | 98 条、自有 10 条、id 无重复 | 补丁表被改坏 |
 | 3 | 真实宿主 `--status` 能定位 `@deepseek-ai` 根 | 宿主路径变了 |
 | 4 | 自有 8 条出现在状态里 | 补丁没接进汇总入口 |
 | 5 | 每条自有补丁的锚点在宿主上恰好命中 1 次 | 宿主升级后锚点失效 |
 | 6 | 插件入口在 DSH 解析上下文下加载成功 | 导出形状变了 |
 | 7 | 在线更新通道（tag 白名单 / 版本比较 / 资产名 / 坐标残留） | 面板升级会失效 |
 | 8 | `cordis.patch.yml` 插件名与包名一致 | bundle 会被静默跳过 |
-| 26 | 文档数字 vs 代码复算（429 / 96 / 74 / 14 / 8） | 文档开始说谎 |
+| 26 | 文档数字 vs 代码复算（439 / 98 / 74 / 14 / 10） | 文档开始说谎 |
 | 28 | op 契约（两家上游并集 88 vs 产物 112） | 上游能力面漏移植或 UI 写错 op 名 |
 | 32 | 文档与产物一致性（页签数 / 分组数 / 自有补丁清单 / 悬空文件引用） | README 描述的东西产物里没有 |
-| 33 | 回归测试汇总（58 个 `test-*.mjs` 一起跑） | 行为坏了而验收照样绿 |
+| 33 | 回归测试汇总（61 个 `test-*.mjs` 一起跑） | 行为坏了而验收照样绿 |
 | 34 | `engines.node` 与代码里 `node:sqlite` 的 import 对齐 | 声明支持的 Node 版本装下去会直接崩 |
 | 47 | 行为归属 + **逐组断言下限** | 某组断言被掏空但总量还够、或用注释把计数凑齐 |
 | 49 | 构建输入单源（`build-inputs.mjs` 只有一份清单） | 清单被抄第二份（单/双引号/拼接都算） |
 | 60 | 每脚本断言数棘轮 | 某个测试的断言被删 |
 | 61 | 断言形态（倒置 / 多余实参 / 弱断言 / 源文本 / 空壳 / throw 白名单） | 写了断言但它不测任何东西 |
-| 62 | 编辑进产物（429 条锚点编辑逐条核对） | 加了编辑、构建却没应用（R23 §5） |
+| 62 | 编辑进产物（439 条锚点编辑逐条核对） | 加了编辑、构建却没应用（R23 §5） |
 | 63 | 在线更新跟随 GitHub Latest，手动检查强刷 | 列表旧缓存或最大 semver 冒充最新版 |
 
 **[33] 存在的原因**：在 [33] 之前，验收只查结构，没有一组会跑 `test-*.mjs`。于是「verify 全绿」和「行为没坏」是两件事 —— 有人把 `dispatch` 改坏，只要不碰验收断言就照样绿。全量跑完只要几秒，没有理由不跑。
@@ -309,18 +311,18 @@ node scripts/verify.mjs
 vendor/community/          上游基座，原样副本，构建时只读
 vendor/safe/               移植来源，原样副本，只用于比对
 overlay/files/             新增文件（覆盖进产物）
-  ├─ lib/patches/overlay.mjs   自有补丁表 #201–#209
+  ├─ lib/patches/overlay.mjs   自有补丁表 #201–#211
   ├─ lib/subagent-fence.js     叶子节点围栏
   ├─ lib/redteam/              team-board-views.js 等移植模块
   ├─ skills/redteam/           技能库（40 个 .md）
   └─ NOTICE-PLUS.md            署名与逐文件改动记录
 overlay/snippets/          注入产物的长段代码（页签、图表、报告渲染…）
-overlay/edits.mjs          429 条锚点编辑清单
+overlay/edits.mjs          439 条锚点编辑清单
 overlay/repo.json          仓库坐标 + 本仓库修订号
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         66 组只读验收
+scripts/verify.mjs         69 组只读验收
 scripts/check-rebuild.mjs  克隆重建一致性（发布前跑一次）
-scripts/test-*.mjs         58 个行为回归（被 verify [33] 汇总执行）
+scripts/test-*.mjs         61 个行为回归（被 verify [33] 汇总执行）
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → 本机 CVE 底库
 scripts/sync-upstream.sh   上游升级：换 vendor → 重放 → 重建 → 验收
 ```

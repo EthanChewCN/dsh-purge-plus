@@ -188,7 +188,7 @@ try {
       { id: "s1", header: { activity: "running", parentSession: null, label: "主会话" } },
       { id: "s2", header: { activity: "idle", parentSession: null, label: "另一个" } },
       /* 子代理：自己没绑靶标，父是 s1 */
-      { id: "k1", header: { activity: "running", parentSession: "s1", label: "子代理-侦察" } },
+      { id: "k1", header: { activity: "running", parentSession: "s1", label: "子代理-侦察", mode: "continuable" } },
       { id: "k2", header: { activity: "unknown", parentSession: "k1", label: "孙代理" } },
     ]
     const merged = live.mergeSessionGraphLive(base, list);
@@ -200,6 +200,11 @@ try {
     ok(byId.get("s1").activity === "running", "活动态来自宿主", byId.get("s1").activity);
     ok(byId.get("k2").activity === "unknown", "缺失活动态记 unknown 而不是 idle", byId.get("k2").activity);
     ok(byId.get("s2").waiting !== null, "绑定会话的 waiting 保留", byId.get("s2").waiting);
+    /* 子代理模式：宿主在 header.mode 里给（one-shot / continuable）。
+       过去只读进 meta 就丢掉，面板看不出这个子代理能不能续话。 */
+    ok(byId.get("k1").mode === "continuable", "子代理模式透传到前端", byId.get("k1").mode);
+    ok(byId.get("k2").mode === "", "宿主没给模式时是空串，不是 undefined", byId.get("k2").mode);
+
     ok(merged.activity_counts.running === 2 && merged.activity_counts.idle === 1 && merged.activity_counts.unknown === 1,
       "活动态计数正确", merged.activity_counts);
     /* 宿主里查不到的绑定会话：仍要出现，标 live:false */

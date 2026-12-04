@@ -17,11 +17,32 @@
       const [open, setOpen] = React.useState(false)
       const [form, setForm] = React.useState({ kind: 'webshell', target: '', location: '', title: '', detail: '', priority: 'medium' })
 
+      /* R37 P0-5：切靶标时的请求竞态。cleanup_item.id 是**每个库各自自增**的，
+         旧实现没有序号守卫：在 A 靶标点「标记已清理」后立刻切到 B，A 的响应回来
+         把 B 的列表覆盖成 A 的数据，用户再点一条就变成「A 的 id + B 的靶标」，
+         改中的是另一个靶标的清理项。这里给每次 load 编号，只认最后一次。 */
+      const seq = React.useRef(0)
+      /* R38 P1：请求失败必须与「清单为空」区分。旧写法把失败也 setData(null)，
+         于是断网 / 后端报错时页面显示「没有登记清理项」—— 那是收尾报告里
+         「已全部清理」的同义句，而真实情况是「查不出来」。 */
+      const [loadErr, setLoadErr] = React.useState('')
       const load = () => {
-        if (!eng) { setData(null); return }
+        if (!eng) { setData(null); setLoadErr(''); return }
+        const my = ++seq.current
+        setLoadErr('')
         api({ op: 'cleanup', engagement: eng }).then((r) => {
-          setData(r && r.ok !== false ? r : null)
-        }, () => setData(null))
+          if (my !== seq.current) return
+          if (!r || r.ok === false) {
+            setData(null)
+            setLoadErr((r && r.error) || '查询失败（未返回错误原因）')
+            return
+          }
+          setData(r)
+        }, (e) => {
+          if (my !== seq.current) return
+          setData(null)
+          setLoadErr(String((e && e.message) || e))
+        })
       }
       React.useEffect(load, [eng, refreshKey])
 
@@ -76,6 +97,7 @@
           h('button', { className: 'rt-btn', onClick: load }, '刷新')),
         h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)', margin: '6px 0 8px' } },
           '我们留下的东西要逐条交代：target 只写「哪台机器」，location 才是「删哪个东西」（文件路径 / 账号名 / webshell 路径 / 监听端口）。'),
+        loadErr ? h('div', { className: 'rt-err' }, '清单查询失败，下面显示的不是「没有清理项」：' + loadErr) : null,
         queryError ? h('div', { className: 'rt-err' }, '读库失败，清单不可信：' + queryError) : null,
         open ? h('div', { className: 'rt-pane', style: { marginBottom: 10 } },
           h('div', { className: 'rt-toolbar' },
@@ -93,7 +115,9 @@
         msg && msg.err ? h('div', { className: 'rt-err' }, msg.err) : null,
         msg && msg.ok ? h('div', { className: 'rt-ok' }, msg.ok) : null,
         items.length === 0
-          ? h('div', { className: 'rt-empty' }, '没有登记清理项。真留了 webshell / 账号 / 隧道却这里是空的，等于没交代。')
+          ? (loadErr
+            ? h('div', { className: 'rt-empty' }, '查询失败，清单内容未知 —— 不能当作「没有清理项」。')
+            : h('div', { className: 'rt-empty' }, '没有登记清理项。真留了 webshell / 账号 / 隧道却这里是空的，等于没交代。'))
           : h('div', { role: 'region', tabIndex: 0, 'aria-label': '清理项列表，支持滚动' }, items.map((c) => h('div', { key: 'cl' + c.id, className: 'rt-vrow' },
             h('span', { className: 'rt-tag' }, c.kind || 'other'),
             h('span', { className: 'rt-mono' }, c.target || '—'),

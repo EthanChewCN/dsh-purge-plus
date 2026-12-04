@@ -5,6 +5,10 @@
       + 'reportV2 的「资产归属证明」第一段就是拿这张表当证据，没记就写不出归属。',
     parameters: {
       action: { type: 'string', description: 'add / list，默认 list' },
+      /* R37 P0-4：技能里写的是 `redteam_data_proof op=add`。以前只认 action，
+         op 被忽略 → 落到默认 list → 返回一份空清单，看着像"没有数据"，
+         实际一条都没记。两个名字都收。 */
+      op: { type: 'string', description: 'action 的别名（add / list），技能里写的是 op=' },
       target: { type: 'string', description: '数据所在目标（IP / URL / 系统名）' },
       source: { type: 'string', description: 'api / db / file / backup' },
       interface: { type: 'string', description: '接口路径 / 库表 / 文件路径' },
@@ -25,7 +29,7 @@
       const t = covTarget(store, exec, args && args.engagement)
       if (t.error) return covAmbiguous(t.error)
       if (!t.id) return JSON.stringify({ ok: true, total: 0, items: [], note: '还没有靶标' }, null, 2)
-      const action = String((args && args.action) || 'list').trim()
+      const action = String((args && (args.action || args.op)) || 'list').trim()
       try {
         if (action === 'list') {
           return JSON.stringify(Object.assign({ ok: true, engagement: t.id }, store.listDataProofs(t.id, {

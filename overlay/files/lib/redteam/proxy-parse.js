@@ -213,7 +213,17 @@ function parseClashProxies(source, warnings) {
 function splitFragment(uri) {
   const at = uri.indexOf('#')
   if (at < 0) return { body: uri, name: '' }
-  return { body: uri.slice(0, at), name: decodeURIComponent(uri.slice(at + 1)) }
+  /* 节点名是用户随手写的，`#100%` 这种非法百分号编码会让 decodeURIComponent 抛
+     URIError，而它在 parseUriLine 的循环里 —— 一条坏名字就能让整批订阅导入失败，
+     返回的是异常而不是「这批里有 1 条名字没解开」。解不开就保留原串。 */
+  const raw = uri.slice(at + 1)
+  let name = raw
+  try {
+    name = decodeURIComponent(raw)
+  } catch {
+    name = raw
+  }
+  return { body: uri.slice(0, at), name }
 }
 
 function parseUriLine(uri, warnings) {

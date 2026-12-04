@@ -255,7 +255,22 @@ function downloadFile(url, dest, timeoutMs) {
         const code = res.statusCode || 0
         if (code >= 300 && code < 400 && res.headers.location) {
           res.resume()
-          visit(new URL(res.headers.location, target).href, hops + 1)
+          /* 重定向目标必须仍是 http(s)。`new URL('file:///etc/passwd', target)`
+             会成功解析，紧接着 `visit` 里 `lib.get` 就是 ERR_INVALID_PROTOCOL ——
+             而这段跑在宿主的响应回调里，抛出去没人接，直接掀掉进程。
+             同一个 `new URL` 也可能对畸形 Location 抛错，所以解析本身也要包起来。 */
+          let next = null
+          try {
+            next = new URL(res.headers.location, target)
+          } catch {
+            reject(new Error('重定向地址无法解析：' + String(res.headers.location).slice(0, 120)))
+            return
+          }
+          if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+            reject(new Error('重定向到非 HTTP(S) 协议：' + next.protocol))
+            return
+          }
+          visit(next.href, hops + 1)
           return
         }
         if (code !== 200) {
@@ -661,15 +676,20 @@ export async function ensureRedteamRuntime(options = {}) {
       } catch { /* ignore */ }
     }
   }
+  const tplStatus = templatesStatus(primaryRoot)
   const report = {
     root: primaryRoot,
     knowledgePath: join(primaryRoot, 'knowledge.db'),
     pocs,
     templatesDir,
-    templates: countYaml(templatesDir, 500),
+    /* [dsh-purge-plus] 两处必须同源。旧实现这里用 countYaml(dir, 500)，而
+       templatesStatus.count 用 20000 上限 —— 同一份磁盘，启动日志写「模板 500 个」，
+       面板写「14445 个」。500 是上限不是数量，看日志的人会以为模板丢了 97%。
+       现在两边都取 templatesStatus 的结果：它本来就要走一遍目录，没有额外开销。 */
+    templates: tplStatus.count,
     templatesDownloaded,
     templatesError,
-    templatesStatus: templatesStatus(primaryRoot),
+    templatesStatus: tplStatus,
     kev: kevStatus(primaryRoot),
   }
   logLine(primaryRoot, 'ensure done templates=' + report.templates + ' err=' + (templatesError || 'none'))

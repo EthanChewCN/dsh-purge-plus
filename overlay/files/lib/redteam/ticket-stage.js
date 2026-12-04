@@ -144,15 +144,26 @@ export function parseNeeds(value) {
 
 /**
  * Attach the best stage per owner for the session map.
+ *
+ * 会话 id（`agent-1`）只在**一个根会话内**唯一：两个靶标各有一个 `agent-1` 时，
+ * 旧实现按 ownerId 直接分组，A 的任务会拿到 B 的报告与 stage。这里改成
+ * `根 + owner` 分组，输出仍按 sessionId 归并 —— 同一 owner 撞到多个根时，
+ * 优先 `opts.root`，否则取根 id 最小的那个（稳定），并把撞车次数交给
+ * `opts.onConflict`，不静默丢掉另一个根。
  */
 export function boardBySession(tasks, reports, opts = {}) {
   const out = new Map()
   const list = Array.isArray(tasks) ? tasks : []
-  const byOwner = new Map()
+  const onlyRoot = opts.root === undefined || opts.root === null ? '' : String(opts.root)
+  const byScoped = new Map()
   for (const task of list) {
     if (!task || typeof task.ownerId !== 'string' || !task.ownerId) continue
-    const report = reports && typeof reports.get === 'function' ? reports.get(task.ownerId) || null : null
     const ownerRoot = rootId(task)
+    if (onlyRoot && ownerRoot && ownerRoot !== onlyRoot) continue
+    const scopedKey = ownerRoot ? ownerRoot + '\u0000' + task.ownerId : task.ownerId
+    const report = reports && typeof reports.get === 'function'
+      ? reports.get(scopedKey) || reports.get(task.ownerId) || null
+      : null
     const scopedTasks = ownerRoot
       ? list.filter((candidate) => rootId(candidate) === ownerRoot)
       : list
@@ -164,14 +175,30 @@ export function boardBySession(tasks, reports, opts = {}) {
       now: opts.now,
       claimedAt: typeof opts.claimedAt === 'function' ? opts.claimedAt(task) : opts.claimedAt,
     })
-    const seen = byOwner.get(task.ownerId)
+    const seen = byScoped.get(scopedKey)
     if (seen === undefined || (STAGE_RANK[next.stage] ?? 9) < (STAGE_RANK[seen.stage] ?? 9)) {
-      byOwner.set(task.ownerId, Object.assign({}, next, { task }))
+      byScoped.set(scopedKey, Object.assign({}, next, { task, root: ownerRoot }))
+    }
+  }
+  /* 同一个 ownerId 出现在多个根下：只输出一个，但要让调用方知道撞了。 */
+  const byOwner = new Map()
+  for (const entry of byScoped.values()) {
+    const owner = entry.task.ownerId
+    const prior = byOwner.get(owner)
+    if (!prior) { byOwner.set(owner, entry); continue }
+    if (String(prior.root || '') !== String(entry.root || '')) {
+      if (typeof opts.onConflict === 'function') opts.onConflict(owner, prior.root, entry.root)
+      const prefer = onlyRoot
+        ? (String(entry.root) === onlyRoot ? entry : prior)
+        : (String(entry.root || '') < String(prior.root || '') ? entry : prior)
+      byOwner.set(owner, prefer)
     }
   }
   for (const [sessionId, entry] of byOwner) out.set(sessionId, entry)
   if (reports && typeof reports.forEach === 'function') {
     for (const [sessionId, report] of reports) {
+      /* 复合键（`根\u0000owner`）只用于本函数内部匹配，不能当会话 id 输出。 */
+      if (String(sessionId).includes('\u0000')) continue
       if (out.has(sessionId)) continue
       out.set(sessionId, Object.assign({}, taskStage({ report, now: opts.now }), { task: null }))
     }

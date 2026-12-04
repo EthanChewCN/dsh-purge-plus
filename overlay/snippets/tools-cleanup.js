@@ -6,6 +6,10 @@
       + '还有 open 项就不算清理完毕 —— 报告里这一栏是给靶标方看的，不是给自己看的。',
     parameters: {
       action: { type: 'string', description: 'list / add / update，默认 list' },
+      /* R37 P0-4：技能里写的是 `redteam_cleanup op=add …`。以前只认 action，
+         op 被忽略 → 落到默认 list → 返回一份清单，看着像"登记成功"，
+         实际一条都没写。两个名字都收，避免同一件事有两种写法只有一种生效。 */
+      op: { type: 'string', description: 'action 的别名（list / add / update），技能里写的是 op=' },
       id: { type: 'number', description: 'update：清理项 id' },
       asset_id: { type: 'number', description: 'add：关联资产 id' },
       target: { type: 'string', description: 'add：主机或入口（IP / 域名 / 主机:端口）' },
@@ -25,7 +29,7 @@
       const t = covTarget(store, exec, args && args.engagement)
       if (t.error) return covAmbiguous(t.error)
       if (!t.id) return JSON.stringify({ ok: true, total: 0, items: [], note: '还没有靶标' }, null, 2)
-      const action = String((args && args.action) || 'list').trim()
+      const action = String((args && (args.action || args.op)) || 'list').trim()
       try {
         if (action === 'list') {
           return JSON.stringify(Object.assign({ ok: true, engagement: t.id }, store.listCleanup(t.id, {

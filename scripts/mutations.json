@@ -233,13 +233,13 @@
   {
     "id": "M31-attention-overview-degrade",
     "file": "client.js",
-    "find": "        api({ op: 'intelStatus' }).catch(function () { return null }),",
-    "replace": "        api({ op: 'intelStatus' }),",
+    "find": "const fail = function (name) { return { __dshFailed: name } }",
+    "replace": "const fail = function () { return null }",
     "test": "test-attention-badge.mjs",
     "groups": [
       18
     ],
-    "why": "态势首页六路取数少一路降级：intelStatus 一失败 Promise.all 整体 reject，首页从「六块汇总」变成整块红错误，而不是把这一路降成 null"
+    "why": "态势首页的失败标记被抹掉：查询失败重新变回 null，页面把「查不出来」渲染成「没有人等 / 0 条」，与「真的没有」无法区分（R38）"
   },
   {
     "id": "M32-report-v2-internal-entry",
@@ -799,7 +799,9 @@
     "find": "\"test-r11-fixes.mjs\": 46,",
     "replace": "\"test-r11-fixes.mjs\": 45,",
     "test": "test-assertion-baseline.mjs",
-    "args": ["--real-only"],
+    "args": [
+      "--real-only"
+    ],
     "groups": [
       60
     ],
@@ -811,7 +813,9 @@
     "find": "\"test-r11-fixes.mjs\": 46,",
     "replace": "\"test-r11-fixes.mjs\": 47,",
     "test": "test-assertion-baseline.mjs",
-    "args": ["--real-only"],
+    "args": [
+      "--real-only"
+    ],
     "groups": [
       60
     ],
@@ -900,7 +904,9 @@
     "find": "  if (shrunk.length > 0 && !allowShrink) {",
     "replace": "  if (false) {",
     "test": "test-assertion-baseline.mjs",
-    "args": ["--synthetic-only"],
+    "args": [
+      "--synthetic-only"
+    ],
     "groups": [
       60
     ],
@@ -934,7 +940,9 @@
     "find": "  if (!e.regex && want > 1) {",
     "replace": "  if (false) {",
     "test": "test-edit-effect.mjs",
-    "groups": [62],
+    "groups": [
+      62
+    ],
     "why": "多处编辑退回单处效果判据：count=2 的 NEW+OLD 半成品会被放行"
   },
   {
@@ -943,7 +951,9 @@
     "find": "  if (!e.regex && find === replace) {",
     "replace": "  if (false) {",
     "test": "test-edit-effect.mjs",
-    "groups": [62],
+    "groups": [
+      62
+    ],
     "why": "find===replace 的空操作重新落入 noCriterion 并判绿"
   },
   {
@@ -952,8 +962,12 @@
     "find": "const onDisk = listTestScripts(path.join(ROOT, \"scripts\"))",
     "replace": "const onDisk = fs.readdirSync(path.join(ROOT, \"scripts\")).filter((n) => /^test-[a-z0-9-]+\\.mjs$/.test(n))",
     "test": "test-assertion-baseline.mjs",
-    "args": ["--synthetic-only"],
-    "groups": [60],
+    "args": [
+      "--synthetic-only"
+    ],
+    "groups": [
+      60
+    ],
     "why": "[60] 恢复严格小写枚举，test-Weak.mjs 被构建和执行却不进断言基线"
   },
   {
@@ -962,7 +976,9 @@
     "find": "const files = listTestScripts(DIR);",
     "replace": "const files = fs.readdirSync(DIR).filter((n) => /^test-[a-z0-9-]+\\.mjs$/.test(n)).sort();",
     "test": "test-assertion-intent.mjs",
-    "groups": [61],
+    "groups": [
+      61
+    ],
     "why": "[61] 绕过共享枚举，混合大小写脚本重新逃出基线完整性"
   },
   {
@@ -971,7 +987,9 @@
     "find": "    sorted.unshift(latest);",
     "replace": "    void latest;",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "GitHub Latest 不再排到默认位置，列表里数字更大的旧 Release 重新冒充最新版"
   },
   {
@@ -980,7 +998,9 @@
     "find": "  if ((reason === 'auto' || !ref) && listed.stale) throw new Error(",
     "replace": "  if (!ref && listed.stale) throw new Error(",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "自动更新把 Latest 当显式 ref 后绕过二次读取 stale 闸门"
   },
   {
@@ -989,7 +1009,9 @@
     "find": "    if (generation !== forkGeneration) return false;",
     "replace": "    if (false) return false;",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "旧请求后完成时重新覆盖较新 Latest 缓存"
   },
   {
@@ -998,7 +1020,9 @@
     "find": "  if (previousCache.confirmedAt && Date.now() - previousCache.confirmedAt < FORK_STALE_TTL && previousCache.rows.length) {",
     "replace": "  if (previousCache.at && Date.now() - previousCache.at < FORK_STALE_TTL && previousCache.rows.length) {",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "stale 资格重新按最近失败检查时间计算，连续失败让 10 分钟窗口永久滑动"
   },
   {
@@ -1007,7 +1031,9 @@
     "find": "        if (replay.ok && replay.text === texts[0]) { effect += 1; continue; }",
     "replace": "        if (replay.ok) { effect += 1; continue; }",
     "test": "test-edit-effect.mjs",
-    "groups": [62],
+    "groups": [
+      62
+    ],
     "why": "多处编辑只重放却不再比对产物字节，半成品与共享 replace 缺失会洗绿"
   },
   {
@@ -1016,8 +1042,12 @@
     "find": "r.total === skipExpected",
     "replace": "r.total > 0",
     "test": "test-assertion-baseline.mjs",
-    "args": ["--synthetic-only"],
-    "groups": [60],
+    "args": [
+      "--synthetic-only"
+    ],
+    "groups": [
+      60
+    ],
     "why": "环境跳过重新接受任意非零缩减，而不是登记的精确 package 条数"
   },
   {
@@ -1026,7 +1056,9 @@
     "find": "Number.isFinite(floor) && nowTotal < floor",
     "replace": "false && nowTotal < floor",
     "test": "test-assertion-intent.mjs",
-    "groups": [61],
+    "groups": [
+      61
+    ],
     "why": "独立 callFloors 失效后，calls 单项可与源码同步下调"
   },
   {
@@ -1035,7 +1067,9 @@
     "find": "  if (generation !== checkGeneration) return { ...result, superseded: true };",
     "replace": "  if (false) return { ...result, superseded: true };",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "旧检查重新覆盖 lastUpdate，且不带 superseded 让自动调度消费"
   },
   {
@@ -1044,7 +1078,9 @@
     "find": "  if (token && (token.epoch !== _cacheEpoch || token.generation !== _requestGeneration.get(key))) return value;",
     "replace": "  if (false) return value;",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "底层 Atom/tags/head 旧响应重新越过 clear 与新请求写入缓存"
   },
   {
@@ -1053,7 +1089,9 @@
     "find": "    if (check.superseded) return { ...check, auto: true, skipped: \"superseded\" };",
     "replace": "    if (false) return { ...check, auto: true, skipped: \"superseded\" };",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "op:auto 重新消费过期检查并触发安装、覆盖结果记忆"
   },
   {
@@ -1062,7 +1100,53 @@
     "find": "token.generation !== _requestGeneration.get(key)",
     "replace": "false",
     "test": "test-update-latest.mjs",
-    "groups": [63],
+    "groups": [
+      63
+    ],
     "why": "只保留 clear epoch、删每键 generation 时，无 clear 的同键旧响应会覆盖新缓存"
+  },
+  {
+    "id": "M113-proxy-fragment-decode-throw",
+    "file": "lib/redteam/proxy-parse.js",
+    "find": "  let name = raw\n  try {\n    name = decodeURIComponent(raw)\n  } catch {\n    name = raw\n  }",
+    "replace": "  const name = decodeURIComponent(raw)",
+    "test": "test-r38-p2.mjs",
+    "groups": [
+      64
+    ],
+    "why": "去掉 decodeURIComponent 的 try：一个名字带非法百分号编码的节点会让整批订阅导入抛 URIError（test-r38-p2 [1] 变红）"
+  },
+  {
+    "id": "M114-team-mode-pin-before-append",
+    "file": "lib/redteam/team-mode.js",
+    "find": "  try {\n    session.append('team/mode', { enabled: true })\n  } catch {\n    return 'error'\n  }\n  markChecked(session)\n  return 'enabled'",
+    "replace": "  markChecked(session)\n  try {\n    session.append('team/mode', { enabled: true })\n  } catch {\n    return 'error'\n  }\n  return 'enabled'",
+    "test": "test-r38-p2.mjs",
+    "groups": [
+      64
+    ],
+    "why": "把 markChecked 挪回 append 之前：写入失败也钉死，下一轮直接 skip-already，team/mode 永远写不进去（test-r38-p2 [3] 变红）"
+  },
+  {
+    "id": "M115-cleanup-seq-guard",
+    "file": "client.js",
+    "find": "      api({ op: 'cleanup', engagement: eng }).then((r) => {\n        if (my !== seq.current) return",
+    "replace": "      api({ op: 'cleanup', engagement: eng }).then((r) => {\n        if (false) return",
+    "test": "test-r37-p0.mjs",
+    "why": "去掉序号守卫后，A 靶标的旧响应会覆盖 B 的列表；用户再点一条就是「A 的 id + B 的靶标」（P0-5）",
+    "groups": [
+      65
+    ]
+  },
+  {
+    "id": "M116-preset-diagnostic-guard-order",
+    "file": "lib/preset-diagnostic.js",
+    "find": "    if (remaining.test(prefix.value)) return \"present\";\n    // A template/expression can produce text that a static check cannot see.\n    if (/\\{\\{|\\$\\{/.test(prefix.value)) return \"unknown\";",
+    "replace": "    // A template/expression can produce text that a static check cannot see.\n    if (/\\{\\{|\\$\\{/.test(prefix.value)) return \"unknown\";\n    if (remaining.test(prefix.value)) return \"present\";",
+    "test": "test-preset-diagnostic.mjs",
+    "why": "把模板守卫挪回身份句之前（上游顺序）：官方身份句自带 {{model}}，于是「预设里确实有这句」恒判 unknown，面板说「解析不了」而不是「有活没干」，真漂移被当成噪声（test-preset-diagnostic [1] 变红）",
+    "groups": [
+      66
+    ]
   }
 ]

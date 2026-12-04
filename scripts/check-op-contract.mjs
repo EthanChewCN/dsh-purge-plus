@@ -52,6 +52,10 @@ function handledOps(dir) {
         if (e.name !== "node_modules") walk(fp);
       } else if (e.isFile() && e.name.endsWith(".js")) {
         const rel = path.relative(dir, fp);
+        /* 面板产物不算「服务端有人处理」。client.js 里也有 `op === 'x'` 这种
+           本地分支（决定要不要发请求），扫进来会让「服务端根本没这个 op」
+           的拼写错误被判成已处理 —— 正是这条检查要抓的东西。 */
+        if (e.name === "client.js" || e.name.endsWith(".client.js")) continue;
         const LIT = `(?:'([A-Za-z][\\w.]*)'|"([A-Za-z][\\w.]*)")`;
         for (const line of fs.readFileSync(fp, "utf8").split("\n")) {
           /* 只收「参与 op 比较的那个字面量」。
@@ -171,6 +175,22 @@ for (const op of ours.filter((o) => !ledger[o])) {
 }
 for (const op of Object.keys(ledger).filter((o) => !B.has(o)).sort()) {
   fail(`op-ledger.json 登记的 op 在产物中不存在：${op}`);
+}
+
+// C2. unionBaseline 必须与实际一致。
+//
+// 这块以前是死字段：写着 safe 84，实测 88，全仓没有一行代码读它，漂移两年也没人发现。
+// 它存在的意义是「分母」，分母错了会让「覆盖 88/88」看起来像 100% —— 所以让它参与校验。
+const baseline = ledgerFile.unionBaseline || null;
+if (!baseline) {
+  fail("op-ledger.json 缺 unionBaseline（分母没有记录，覆盖率的 100% 无法核对）");
+} else {
+  if (Number(baseline.community) !== C.size) {
+    fail(`unionBaseline.community=${baseline.community}，实测 ${C.size}：分母过期，请同步 op-ledger.json`);
+  }
+  if (Number(baseline.safe) !== S.size) {
+    fail(`unionBaseline.safe=${baseline.safe}，实测 ${S.size}：分母过期，请同步 op-ledger.json`);
+  }
 }
 
 // 报告

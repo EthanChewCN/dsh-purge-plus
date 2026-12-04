@@ -101,13 +101,19 @@
       const [stallDirty, setStallDirty] = React.useState(false)
       const [saved, setSaved] = React.useState('')
 
+      /* 请求序号：切靶标/刷新时旧请求可能后回来，把新靶标的数据覆盖成旧的。
+         `picked` 一变就会重发，两次响应的到达顺序没有保证。 */
+      const loadSeq = React.useRef(0)
+
       const load = (sid) => {
+        const my = ++loadSeq.current
         setBusy(true)
         setErr('')
         const req = { op: 'teamBoard' }
         const want = sid || preferred
         if (want) req.session = want
         api(req).then((r) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           if (!r || r.ok === false) { setErr((r && r.error) || '读取失败'); return }
           setData(r)
@@ -115,6 +121,7 @@
           /* 只在用户没动过输入框时回填，否则每次刷新都把手输的值冲掉。 */
           setStall((prev) => (stallDirty ? prev : (m === undefined || m === null ? '' : String(m))))
         }, (e) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           setErr(String((e && e.message) || e))
         })

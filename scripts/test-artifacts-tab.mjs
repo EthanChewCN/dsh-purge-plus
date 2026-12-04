@@ -67,6 +67,15 @@ function createRuntime() {
       s.hooks[i] = deps ? [...deps] : [];
       if (changed) effects.push(fn);
     },
+    /* R38：组件里用 useRef 做请求序号守卫（切靶标时丢弃过期响应）。
+       垫片必须提供同语义的稳定槽位，否则渲染直接 TypeError —— 那是垫片缺能力，
+       不是组件坏了。 */
+    useRef(init) {
+      const s = slot(CURRENT);
+      const i = "r" + s.idx++;
+      if (!(i in s.hooks)) s.hooks[i] = { current: init };
+      return s.hooks[i];
+    },
   };
 
   const h = (type, props, ...kids) => ({

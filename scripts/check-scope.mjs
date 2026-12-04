@@ -410,7 +410,17 @@ const parseFailures = [];
 const usingAst = acorn !== null;
 
 if (!usingAst) {
-  console.log("· 未找到 acorn，退化为 IIFE 泄漏检查（只覆盖 h2/api 这一种形状）");
+  /* 退路只查一种形状（IIFE 里的名字被顶层引用），而真仓库是 300+ 文件、11 万+ 引用。
+     以前它打印一行说明就 exit 0，等于「解析器没装」被记成「检查通过」。
+     要放行必须显式给 JNAD_ALLOW_SCOPE_FALLBACK=1 —— 和 test_base 的
+     JNAD_ALLOW_NO_BASE 同一套规矩：逃生口可以开，但必须是有人主动开的。 */
+  if (process.env.JNAD_ALLOW_SCOPE_FALLBACK !== "1") {
+    console.error("✗ 找不到 acorn：作用域闸门无法做 AST 级检查（退路只覆盖一种形状）。");
+    console.error("  装上 acorn（或设 DSH_ACORN_BASE 指向带 acorn 的 node_modules）；");
+    console.error("  确实要用退路就显式设 JNAD_ALLOW_SCOPE_FALLBACK=1，别让它默认放行。");
+    process.exit(2);
+  }
+  console.log("· 未找到 acorn，按 JNAD_ALLOW_SCOPE_FALLBACK=1 退化为 IIFE 泄漏检查（只覆盖 h2/api 这一种形状）");
 }
 
 /** 先按 ESM 解析，失败再按脚本解析：两种方言都在产物里存在。 */

@@ -284,7 +284,8 @@
             at: s.at || null, waiting: s.waiting || null, current: !!s.current,
             short: s.short || s.id,
             activity: s.activity || 'unknown', live: s.live === true,
-            subagent: !!s.parent,
+            subagent: !!s.parent, mode: s.mode || '',
+            depth: s.depth || 0,
           })
         }
         return out
@@ -530,6 +531,16 @@
                       selected.kind === 'session'
                         ? h('div', { className: 'rt-sm-kv' },
                             h('span', null, '绑定时间'), h('b', null, relTime(selected.at) || '—'))
+                        : null,
+                      /* 子代理行：宿主只对子会话给 parent/mode。一次性子代理结束后不能续话，
+                         这条信息决定了「能不能直接在这里追加指令」，不能只靠节点形状猜。 */
+                      selected.kind === 'session' && (selected.subagent || selected.depth > 0)
+                        ? h('div', { className: 'rt-sm-kv' },
+                            h('span', null, '子代理'),
+                            h('b', null, (selected.mode === 'continuable' ? '可续话'
+                              : selected.mode === 'one-shot' ? '一次性'
+                              : selected.mode || '未知模式')
+                              + (selected.depth > 0 ? ' · 第 ' + (selected.depth + 1) + ' 层' : '')))
                         : null,
                       selected.waiting
                         ? h('div', { className: 'rt-sm-kv' },

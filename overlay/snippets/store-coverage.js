@@ -315,12 +315,16 @@
     const args = []
     if (opts.asset_id !== undefined && opts.asset_id !== null) { where.push('asset_id = ?'); args.push(Number(opts.asset_id)) }
     if (opts.kind) { where.push('kind = ?'); args.push(String(opts.kind)) }
-    let rows = []
-    try {
-      rows = db.prepare('SELECT * FROM host_finding' + (where.length ? ' WHERE ' + where.join(' AND ') : '')
-        + ' ORDER BY id DESC LIMIT ?').all(...args, limit)
-    } catch { rows = [] }
-    return { total: rows.length, findings: rows }
+    const clause = where.length ? ' WHERE ' + where.join(' AND ') : ''
+    /* `total` 必须是过滤后的**总条数**，不是这一页的条数 —— 同文件其它 list 都是
+       `total: actions.length, items: slice(0, limit)` 的形状。以前这里写
+       `total: rows.length`，limit=50 时 60 条发现会回报 total:50，报告按它写就少 10 条。
+       查询也不再吞异常：表/列有问题要报出来，不能装成「一条发现都没有」。 */
+    const rows = db.prepare('SELECT * FROM host_finding' + clause
+      + ' ORDER BY id DESC LIMIT ?').all(...args, limit)
+    const counted = db.prepare('SELECT COUNT(*) AS n FROM host_finding' + clause).get(...args)
+    const total = Number(counted && counted.n) || 0
+    return { total, findings: rows, truncated: rows.length < total }
   }
 
   /**

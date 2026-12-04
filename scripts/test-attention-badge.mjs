@@ -139,8 +139,15 @@ if (promptSrc) {
 const overview = sliceFunction(rt, "OverviewTab");
 ok(overview !== null, "演练台有 OverviewTab");
 if (overview) {
-  const catches = (overview.match(/\.catch\(function \(\) \{ return null \}\)/g) || []).length;
-  ok(catches >= 6, "态势首页六路取数各自降级（实测 " + catches + " 处）");
+  /* R38：降级方式从「.catch → null」改成「失败也留标记」。
+     旧写法让「查询失败」和「真的是 0」渲染成同一个样子 —— attention 一挂，
+     首页就写「没有人等，也没有缺口：这一轮打完了」。现在断言的是新契约：
+     六路都走 grab()，且失败标记必须被渲染出来。 */
+  const grabs = (overview.match(/grab\(\{ op:/g) || []).length;
+  ok(grabs === 6, "态势首页六路取数都走统一失败标记（实测 " + grabs + " 处）");
+  ok(overview.includes("{ __dshFailed: name }"), "失败一路留下可识别标记，不与空数据混同");
+  ok(overview.includes("failed.attention"), "「在等谁」查不出来时明说，不写成「打完了」");
+  ok(overview.includes("failed.snapshot"), "规模统计查不出来时不渲染成 0");
   ok(overview.includes("if (!engagement)"), "没有靶标时给出去建靶标的提示，不是空白页");
   ok(overview.includes("coverage_available === false"), "覆盖度引擎不可用时明说，不把「看不到」说成「没有」");
 }
