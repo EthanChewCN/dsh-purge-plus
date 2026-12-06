@@ -52,6 +52,15 @@ function unquote(raw) {
   return s.trim()
 }
 
+/* 块式 YAML 的标量：先去掉引号；**不带引号**的值再切掉行内注释 ——
+   `secret: s3cr3t  # 备注` 原样取会得到 `s3cr3t  # 备注`，口令永远对不上；
+   而引号里的 `#` 是合法字符（`"a#b"`），不能切。 */
+function yamlScalar(raw) {
+  const s = text(raw).trim()
+  if (s.startsWith('"') || s.startsWith("'")) return unquote(s)
+  return unquote(s.replace(/\s+#.*$/, ''))
+}
+
 function safeDecodeBase64(raw) {
   const cleaned = text(raw).replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/')
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(cleaned) || cleaned.length < 4) return null
@@ -191,14 +200,14 @@ function parseClashProxies(source, warnings) {
       flush()
       current = {}
       label = `proxies[]`
-      current[item[1]] = unquote(item[2])
+      current[item[1]] = yamlScalar(item[2])
       label = `proxies[] ${current.name || current.server || ''}`.trim()
       continue
     }
     const kv = line.match(/^\s+([A-Za-z0-9_-]+):\s*(.*)$/)
     if (kv && current) {
-      current[kv[1]] = unquote(kv[2])
-      if (kv[1] === 'name') label = `proxies[] ${unquote(kv[2])}`
+      current[kv[1]] = yamlScalar(kv[2])
+      if (kv[1] === 'name') label = `proxies[] ${yamlScalar(kv[2])}`
       continue
     }
     /* 缩进回到 0 且不是列表项：结束 proxies 段。 */
@@ -284,7 +293,9 @@ function parseUriLine(uri, warnings) {
   const rest = body.slice(scheme.length + 3).split('?')[0]
   const at = rest.lastIndexOf('@')
   const userinfo = at >= 0 ? rest.slice(0, at) : ''
-  const hostPort = at >= 0 ? rest.slice(at + 1) : rest
+  /* 路径尾巴不属于 host:port：`hysteria2://u@h:8443/` 取到的端口是 `8443/`，
+     parsePort 判非法就把整条丢了 —— 而 hy2/tuic 明明在 ENGINE_PROTOCOLS 里。 */
+  const hostPort = (at >= 0 ? rest.slice(at + 1) : rest).split(/[?#]/)[0].replace(/\/+$/, '')
   const colon = hostPort.lastIndexOf(':')
   if (colon < 0) { warnings.push(`${protocol} 缺端口：${name || rest}`); return null }
   const host = hostPort.slice(0, colon)

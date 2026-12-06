@@ -4,6 +4,8 @@
  * 本包的接线方式（与上游不同的一处）：
  *   上游在 apply 里 `ensureRedteamRuntime({ download: true, background: true })` ——
  *   启动就可能在后台拉 100MB+ 的 nuclei 模板，并顺手刷新 CISA KEV。
+ *   本包没有 background 这个开关：那条按龄自动刷新链在本地永不可达（三个调用方都不传），
+ *   已整条删掉，只留 `stale` 报告。
  *   本包启动只做**本地那半**（知识库 DDL、pocs/toolkit 目录、平台配置），
  *   下载必须显式触发：op `runtimeEnsure` 带 download:true，或工具
  *   `redteam_intel action=runtime download=true`。
@@ -29,7 +31,7 @@ import {
   loadPlatformConfig, redteamRoot, resolveAllTools, savePlatformConfig, scanFolderForTools,
 } from './platform-config.js'
 /* 公告层（CISA KEV）与模板刷新同一个节奏：都是「情报保鲜」，失败一律静默 */
-import { kevStatus, refreshKevIfStale } from './kev.js'
+import { kevStatus } from './kev.js'
 
 const GIT_URLS = [
   'https://github.com/projectdiscovery/nuclei-templates.git',
@@ -136,31 +138,6 @@ function moveDir(src, dest) {
   }
 }
 
-/** 整目录替换：先备份旧库、再换新库；换失败把旧库放回去（宁可不更新，不能让机器上没模板）。 */
-function swapDir(src, dest) {
-  const backup = dest + '.old-' + process.pid
-  rmSync(backup, { recursive: true, force: true })
-  const had = existsSync(dest)
-  if (had) {
-    try { renameSync(dest, backup) } catch { cpSync(dest, backup, { recursive: true }) }
-  }
-  mkdirSync(dirname(dest), { recursive: true })
-  try {
-    try { renameSync(src, dest) } catch {
-      rmSync(dest, { recursive: true, force: true })
-      cpSync(src, dest, { recursive: true })
-    }
-  } catch (error) {
-    try {
-      rmSync(dest, { recursive: true, force: true })
-      if (had) renameSync(backup, dest)
-    } catch { /* 恢复失败只能保留副本，下一次启动会重新发现 */ }
-    throw error
-  }
-  rmSync(backup, { recursive: true, force: true })
-  rmSync(src, { recursive: true, force: true })
-}
-
 /** 只刷新"自己那份"模板库：用户在 ~/.local/nuclei-templates 或系统目录自己维护的，不碰。 */
 function ownsTemplatesDir(dir, root) {
   if (!dir) return false
@@ -199,7 +176,8 @@ export function templatesStatus(root = redteamRoot()) {
     count,
     refreshed_at: Number(cfg.templatesRefreshedAt) || 0,
     age_hours: age === null ? null : Math.round(age * 10) / 10,
-    /* 有库但从没刷新过 = 也是过期（老机器装完就没动过）；没有库不谈过期 */
+    /* 有库但从没刷新过 = 也是过期（老机器装完就没动过）；没有库不谈过期。
+       过期只报告，不自动修：没有后台刷新，刷新要显式调 intelUpdate。 */
     stale: age === null ? (dir !== '') : (limit > 0 && age >= limit),
     auto_refresh_hours: limit,
     owned: ownsTemplatesDir(dir, root),
@@ -397,111 +375,6 @@ async function pullTemplates(dest, timeoutMs, root) {
   throw new Error(last || '模板下载失败')
 }
 
-/**
- * 取（或刷新）模板库。
- *  - refresh=false：已有库直接返回（现状行为，首次安装用）；
- *  - refresh=true ：下到 staging，数量对得上才整目录换掉；对不上就保留旧库并抛错。
- */
-async function fetchTemplates(dest, timeoutMs, root, options = {}) {
-  const refreshMode = options.refresh === true
-  const had = looksLikeTemplates(dest)
-  if (had && !refreshMode) return { dir: dest, action: 'kept', count: countYaml(dest, 100000) }
-  const staging = join(dirname(dest), '.nuclei-staging-' + process.pid + '-' + Date.now())
-  rmSync(staging, { recursive: true, force: true })
-  try {
-    /* 现有三段回退链（git → tar → zip）原样复用：目的地是 staging，不是线上库 */
-    const got = await pullTemplates(staging, timeoutMs, root)
-    if (!looksLikeTemplates(got)) throw new Error('下载结果里没有模板')
-    const before = had ? countYaml(dest, 100000) : 0
-    const after = countYaml(got, 100000)
-    if (had && before > 0 && after < before * 0.9) {
-      throw new Error('刷新结果异常（' + after + ' < ' + before + '×0.9），保留旧库')
-    }
-    swapDir(got, dest)
-    return { dir: dest, action: had ? 'refreshed' : 'installed', count: after }
-  } finally {
-    rmSync(staging, { recursive: true, force: true })
-  }
-}
-
-/**
- * 启动时按龄刷新：只动自己那份库，只在自己拿得到锁时动，失败只记日志。
- * 返回 { action } —— kept / refreshed / skipped(disabled|fresh|no-templates|not-owned|locked)。
- */
-export async function refreshTemplatesIfStale(options = {}) {
-  const hours = templateRefreshHours()
-  if (hours === 0) return { action: 'skipped', reason: 'disabled' }
-  const homes = collectHomes()
-  const primaryRoot = join(homes[0], 'redteam')
-  const cfg = loadPlatformConfig(primaryRoot)
-  const status = templatesStatus(primaryRoot)
-  if (!status.dir) return { action: 'skipped', reason: 'no-templates' }
-  if (!status.owned) return { action: 'skipped', reason: 'not-owned', dir: status.dir }
-  const age = templatesAgeHours(cfg)
-  if (age !== null && age < hours) return { action: 'skipped', reason: 'fresh', age_hours: Math.round(age * 10) / 10 }
-  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 180000
-  const lockPath = join(primaryRoot, 'toolkit', '.nuclei-templates.lock')
-  if (!tryLock(lockPath)) return { action: 'skipped', reason: 'locked' }
-  try {
-    logLine(primaryRoot, 'templates refresh start')
-    const out = await fetchTemplates(status.dir, timeoutMs, primaryRoot, { refresh: true })
-    savePlatformConfig({
-      templatesRefreshedAt: Date.now(),
-      templatesCount: out.count,
-      templatesCommit: gitHeadOf(out.dir),
-      templatesLastError: '',
-    }, primaryRoot)
-    /* 内容变了，检索缓存必须作废（路径没变，writeConfig 的早退删不掉它） */
-    try { unlinkSync(join(primaryRoot, 'pocs', '.nuclei-index.json')) } catch { /* ignore */ }
-    logLine(primaryRoot, 'templates refresh done count=' + out.count)
-    return out
-  } catch (error) {
-    const msg = String(error && error.message ? error.message : error)
-    logLine(primaryRoot, 'templates refresh fail: ' + msg)
-    try { savePlatformConfig({ templatesLastError: msg }, primaryRoot) } catch { /* ignore */ }
-    return { action: 'failed', error: msg }
-  } finally {
-    releaseLock(lockPath)
-  }
-}
-
-/**
- * 手动刷新（工具 redteam_template_refresh / 面板按钮共用）。
- * force=false 时按龄节流；true 时无条件重下。全程 try/catch，绝不抛到调用方。
- */
-export async function refreshTemplateLibrary(options = {}) {
-  const homes = collectHomes()
-  const primaryRoot = join(homes[0], 'redteam')
-  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 180000
-  const before = templatesStatus(primaryRoot)
-  if (!before.dir) return { action: 'skipped', reason: 'no-templates', status: before }
-  if (!before.owned) return { action: 'skipped', reason: 'not-owned', status: before }
-  if (options.force !== true) {
-    const out = await refreshTemplatesIfStale({ timeoutMs })
-    return Object.assign({ status: templatesStatus(primaryRoot) }, out)
-  }
-  const lockPath = join(primaryRoot, 'toolkit', '.nuclei-templates.lock')
-  if (!tryLock(lockPath)) return { action: 'skipped', reason: 'locked', status: before }
-  try {
-    const out = await fetchTemplates(before.dir, timeoutMs, primaryRoot, { refresh: true })
-    savePlatformConfig({
-      templatesRefreshedAt: Date.now(),
-      templatesCount: out.count,
-      templatesCommit: gitHeadOf(out.dir),
-      templatesLastError: '',
-    }, primaryRoot)
-    try { unlinkSync(join(primaryRoot, 'pocs', '.nuclei-index.json')) } catch { /* ignore */ }
-    logLine(primaryRoot, 'templates manual refresh done count=' + out.count)
-    return Object.assign({ action: out.action }, out, { status: templatesStatus(primaryRoot) })
-  } catch (error) {
-    const msg = String(error && error.message ? error.message : error)
-    logLine(primaryRoot, 'templates manual refresh fail: ' + msg)
-    try { savePlatformConfig({ templatesLastError: msg }, primaryRoot) } catch { /* ignore */ }
-    return { action: 'failed', error: msg, status: templatesStatus(primaryRoot) }
-  } finally {
-    releaseLock(lockPath)
-  }
-}
 /** git 分支的 HEAD（没有 git / 不是 git 库就返回空串，只作溯源展示）。 */
 function gitHeadOf(dir) {
   try {
@@ -569,17 +442,16 @@ function writeConfig(root, templatesDir) {
 }
 
 /**
- * @param options {{ download?: boolean, background?: boolean, timeoutMs?: number }}
+ * @param options {{ download?: boolean, timeoutMs?: number }}
  */
 export async function ensureRedteamRuntime(options = {}) {
   const download = options.download !== false
-  const background = options.background === true
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 180000
   const homes = collectHomes()
   const primaryHome = homes[0]
   const primaryRoot = join(primaryHome, 'redteam')
   mkdirSync(primaryRoot, { recursive: true })
-  logLine(primaryRoot, 'ensure start download=' + download + ' background=' + background)
+  logLine(primaryRoot, 'ensure start download=' + download)
 
   let pocs = 0
   try { pocs = seedKnowledge(primaryRoot) } catch (error) {
@@ -598,19 +470,7 @@ export async function ensureRedteamRuntime(options = {}) {
       logLine(primaryRoot, 'templates ready ' + got)
       return got
     }
-    if (background) {
-      templatesDir = dest
-      templatesError = 'downloading'
-      void (async () => {
-        if (!tryLock(lockPath)) return
-        try { await runPull() } catch (error) {
-          logLine(primaryRoot, 'bg fail: ' + String(error && error.message ? error.message : error))
-        } finally {
-          releaseLock(lockPath)
-          try { writeConfig(primaryRoot, dest) } catch { /* ignore */ }
-        }
-      })()
-    } else if (!tryLock(lockPath)) {
+    if (!tryLock(lockPath)) {
       try {
         templatesDir = await waitForTemplates(dest, timeoutMs)
       } catch (error) {
@@ -644,7 +504,7 @@ export async function ensureRedteamRuntime(options = {}) {
     }
   }
 
-  /* 首次装好就记一次时间戳，否则第一次自动刷新判断会永远是"没有记录" */
+  /* 首次装好就记一次时间戳，否则 stale 判断会永远是「没有记录」 */
   if (looksLikeTemplates(templatesDir)) {
     const cfgNow = loadPlatformConfig(primaryRoot)
     if (!Number(cfgNow.templatesRefreshedAt)) {
@@ -658,24 +518,8 @@ export async function ensureRedteamRuntime(options = {}) {
     }
   }
 
-  /* 按龄刷新：后台跑，失败只进 bootstrap.log。没有模板 / 不是自己那份 / 关闭都直接跳过。
-     `download:false` 的调用方（例如"应用清洗"这类不该联网的路径）一律不触发刷新。 */
-  if (looksLikeTemplates(templatesDir)) {
-    const kick = () => {
-      void refreshTemplatesIfStale({ timeoutMs }).then((out) => {
-        logLine(primaryRoot, 'templates auto refresh ' + out.action + (out.reason ? '/' + out.reason : ''))
-      }).catch(() => { /* refreshTemplatesIfStale 自己吞错，这里只是兜底 */ })
-    }
-    if (background && download) {
-      try {
-        kick()
-        /* 公告层跟模板一个后台 kick：它不在"刷新成功"路径里，单独跑，互不牵连 */
-        void refreshKevIfStale({ root: primaryRoot }).then((out) => {
-          logLine(primaryRoot, 'kev refresh ' + out.action + (out.reason ? '/' + out.reason : ''))
-        }).catch(() => { /* 公告层自己吞错 */ })
-      } catch { /* ignore */ }
-    }
-  }
+  /* 这里没有「按龄自动刷新」：README 没承诺过，工具说明也写着「update 才会真下载」，
+     过期只在 templatesStatus().stale 里报告，由人决定什么时候刷。 */
   const tplStatus = templatesStatus(primaryRoot)
   const report = {
     root: primaryRoot,

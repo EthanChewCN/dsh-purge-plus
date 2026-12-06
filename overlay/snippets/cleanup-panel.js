@@ -16,6 +16,9 @@
       const [msg, setMsg] = React.useState(null)
       const [open, setOpen] = React.useState(false)
       const [form, setForm] = React.useState({ kind: 'webshell', target: '', location: '', title: '', detail: '', priority: 'medium' })
+      /* 「不处理」的理由走行内输入：Electron 壳不实现 window.prompt，调用即抛。 */
+      const [wontfixFor, setWontfixFor] = React.useState(0)
+      const [wontfixWhy, setWontfixWhy] = React.useState('')
 
       /* R37 P0-5：切靶标时的请求竞态。cleanup_item.id 是**每个库各自自增**的，
          旧实现没有序号守卫：在 A 靶标点「标记已清理」后立刻切到 B，A 的响应回来
@@ -66,20 +69,32 @@
         }, (e) => { setBusy(false); setMsg({ err: String(e) }) })
       }
 
-      const settle = (row, status) => {
-        let detail = row.detail || ''
-        if (status === 'wontfix') {
-          const why = globalThis.prompt('不处理的理由（必填 —— 报告里这一栏是给靶标方看的）：', detail)
-          if (why === null) return
-          if (!String(why).trim()) { setMsg({ err: '「不处理」必须写理由，否则和「忘了做」在报告里分不出来' }); return }
-          detail = String(why).trim()
-        }
+      const applySettle = (row, status, detail) => {
         api({ op: 'updateCleanup', engagement: eng, id: row.id, status, detail }).then((r) => {
           if (!r || r.ok === false) { setMsg({ err: (r && r.error) || '更新失败' }); return }
           setMsg({ ok: '已更新 #' + row.id })
           load()
           if (typeof props.onChanged === 'function') props.onChanged()
         }, (e) => setMsg({ err: String(e) }))
+      }
+
+      /* 「不处理」不弹窗：理由在这一行下面就地填，提交路径与原来一致。 */
+      const settle = (row, status) => {
+        if (status === 'wontfix') {
+          setMsg(null)
+          setWontfixFor(row.id)
+          setWontfixWhy(String(row.detail || ''))
+          return
+        }
+        setWontfixFor(0)
+        applySettle(row, status, row.detail || '')
+      }
+
+      const confirmWontfix = (row) => {
+        const why = String(wontfixWhy || '').trim()
+        if (!why) { setMsg({ err: '「不处理」必须写理由，否则和「忘了做」在报告里分不出来' }); return }
+        setWontfixFor(0)
+        applySettle(row, 'wontfix', why)
       }
 
       const items = (data && data.items) || []
@@ -118,15 +133,32 @@
           ? (loadErr
             ? h('div', { className: 'rt-empty' }, '查询失败，清单内容未知 —— 不能当作「没有清理项」。')
             : h('div', { className: 'rt-empty' }, '没有登记清理项。真留了 webshell / 账号 / 隧道却这里是空的，等于没交代。'))
-          : h('div', { role: 'region', tabIndex: 0, 'aria-label': '清理项列表，支持滚动' }, items.map((c) => h('div', { key: 'cl' + c.id, className: 'rt-vrow' },
-            h('span', { className: 'rt-tag' }, c.kind || 'other'),
-            h('span', { className: 'rt-mono' }, c.target || '—'),
-            h('span', { className: 'rt-mono', title: c.location || '' }, c.location || '（未写位置）'),
-            h('span', { style: { flex: 1, minWidth: 0 } }, c.title || '—'),
-            h('span', { className: 'rt-tag' }, c.status === 'done' ? '已清理' : c.status === 'wontfix' ? '不处理' : '未处理'),
-            c.status === 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'done') }, '标记已清理') : null,
-            c.status === 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'wontfix') }, '不处理') : null,
-            c.status !== 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'open') }, '重新打开') : null)))
+          : h('div', { role: 'region', tabIndex: 0, 'aria-label': '清理项列表，支持滚动' }, items.map((c) => h(React.Fragment, { key: 'cl' + c.id },
+            h('div', { className: 'rt-vrow' },
+              h('span', { className: 'rt-tag' }, c.kind || 'other'),
+              h('span', { className: 'rt-mono' }, c.target || '—'),
+              h('span', { className: 'rt-mono', title: c.location || '' }, c.location || '（未写位置）'),
+              h('span', { style: { flex: 1, minWidth: 0 } }, c.title || '—'),
+              h('span', { className: 'rt-tag' }, c.status === 'done' ? '已清理' : c.status === 'wontfix' ? '不处理' : '未处理'),
+              c.status === 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'done') }, '标记已清理') : null,
+              c.status === 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'wontfix') }, '不处理') : null,
+              c.status !== 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'open') }, '重新打开') : null),
+            c.id === wontfixFor ? h('div', { className: 'rt-toolbar', style: { marginTop: 4 } },
+              h('span', { className: 'rt-tag' }, '不处理理由'),
+              h('input', {
+                className: 'rt-input',
+                style: { flex: 1, minWidth: 0 },
+                placeholder: '为什么不做（必填 —— 报告里这一栏是给靶标方看的）',
+                value: wontfixWhy,
+                autoFocus: true,
+                onChange: (e) => setWontfixWhy(e.target.value),
+                onKeyDown: (e) => {
+                  if (e.key === 'Enter') confirmWontfix(c)
+                  if (e.key === 'Escape') setWontfixFor(0)
+                },
+              }),
+              h('button', { className: 'rt-btn rt-btn-primary', onClick: () => confirmWontfix(c) }, '确认不处理'),
+              h('button', { className: 'rt-btn', onClick: () => setWontfixFor(0) }, '取消')) : null)))
       )
     }
 

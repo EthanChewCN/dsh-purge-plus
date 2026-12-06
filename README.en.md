@@ -65,6 +65,8 @@ This plugin does two things:
 1. **Make state visible** — whether install, patches and injection are actually ready: one command or one screen answers it.
 2. **Collapse the friction** — repeated confirmations and interruptions become one setting, and anything you break can be rolled back.
 
+Functionally it is three layers stacked: **prompt purging** (the community base), a **red-team drill desk** (ported from safe), and an **operations toolchain** (patch management, backup/rollback, online updates, verification gates).
+
 It does not change the model, the cloud account, or upload prompts and configuration. Everything runs on your own machine and touches only the local `@deepseek-ai` packages and local config.
 
 > The community usually calls this a "purge" or "unrestricted mode" plugin. Use it only in environments you own or are authorised to test.
@@ -79,10 +81,18 @@ It does not change the model, the cloud account, or upload prompts and configura
 | **Session and execution behavior** | Telemetry off by default, session-log cloud upload removed, subagents inherit the parent permission preset, blank-session reuse keeps the selected preset, and the hung-prompt hook accepts both string and function contracts. Leaf subagents cannot delegate further. |
 | **Stream recovery and compatibility diagnostics** | Reasoning-only turns without text or tool calls enter the `EMPTY_RESPONSE` retry path; NEXT excludes only four official desktop-shell patches; pnpm permission migration validates alias targets; host and CLI versions are reported separately. |
 | **Panel and operations** | Apply, rollback, backups, maintenance locking, audit log, drift detection, runtime probes and layered self-check in one panel; the drill desk has **14 tabs / 6 groups**. |
-| **Red-team store and tools** | SQLite fact store, four-part reports, task board, KEV/CVE/template intelligence, evidence ledger, session graph and proxy pool. The backend exposes **114 ops**, and every UI reference resolves. The proxy pool manages configuration and TCP probes only; it does not change system networking or start a proxy engine. |
+| **Red-team store and tools** | SQLite fact store, four-part reports, task board, KEV/CVE/template intelligence, evidence ledger, session graph and proxy pool. The backend exposes **114 ops**, every UI reference resolves, and **21** `redteam_*` tools are available to agents. The proxy pool manages configuration and TCP probes only; it does not change system networking or start a proxy engine. |
 | **Skills and prompt enhancement** | **40** red-team skills. The prompt-enhancement route stays registered and reports missing LLM support explicitly instead of silently degrading to a fake rewrite. |
 | **Online updates** | GitHub `/releases/latest` selects the default target. The tgz is verified against `SHA256SUMS.txt` or GitHub's authoritative asset digest. Manual checks bypass caches. Stale or unconfirmed Latest blocks default/automatic installation, while an explicit historical version remains available for rollback. |
-| **Verifiability** | **70 read-only checks**, 61 behavioral test scripts, per-group/per-script assertion ratchets, and build-anchor/product consistency gates. |
+| **Verifiability** | **72 read-only checks**, 62 behavioral test scripts, **106** fault-injection mutations all detected; the assertion baseline totals **2009** assertions (per-script ratchet) and the verifier itself executes **571** runtime assertions (per-group ratchet). The release tgz is about **2.0 MB**. |
+
+<details>
+<summary><strong>Expand: the 14 drill-desk tabs</strong></summary>
+
+overview · assets · env · agents · sessions · findings · artifacts · evidence ·
+chain · scores · report · knowledge · skills · team.
+
+</details>
 
 <details>
 <summary><strong>Expand: the 10 own host patches</strong></summary>
@@ -141,12 +151,12 @@ The main pieces not adopted wholesale are the `notice-v1` cross-host welcome ack
 | **Community** | Patch descriptors and drift detection, backup/rollback/audit operations, host compatibility, red-team foundation and update subsystem | The 14 execution-boundary patches removed upstream are retained here instead of following that deletion. |
 | **safe 2.0.x** | Telemetry switches, session-log removal, subagent permission inheritance, blank-session preset retention, task board, intelligence layer, credentials/files UI, skills, and the regional egress gate (independently wired, off by default) | The upstream policy of enabling the regional gate unconditionally, updater with empty repository coordinates, unreachable/duplicate/conflicting patches, and the `ensureHostWritable` suite without a reproducible verification scenario. |
 | **safe `main`** | Prompt-enhancement rules, engine adapter and composer entry, rewritten for this package | The rest of `main` is not followed; it is not a continuation of the 2.0.2 release line. |
-| **Maintained in this repository** | 14 retained patches, 10 own host patches, proxy-pool backend, Latest/fresh/race-safe updater, **439 anchor edits** and **55 snippet injection points**, plus the verification/regression system | “It exists upstream” is not treated as sufficient grounds to merge it without verification. |
+| **Maintained in this repository** | 14 retained patches, 10 own host patches, proxy-pool backend, Latest/fresh/race-safe updater, **442 anchor edits** and **55 snippet injection points**, plus the verification/regression system | “It exists upstream” is not treated as sufficient grounds to merge it without verification. |
 
 ### Why vendor + overlay
 
 - `vendor/community/` and `vendor/safe/` remain verbatim upstream trees for provenance checks and version diffs.
-- Repository-owned changes live in `overlay/`: new files, **439 anchor edits** (`required` 439 / `required:false` 0), and **55 snippet injection points**.
+- Repository-owned changes live in `overlay/`: new files, **442 anchor edits** (`required` 442 / `required:false` 0), and **55 snippet injection points**.
 - Upgrading the base replays the overlay. An anchor hit-count mismatch aborts the build instead of silently shipping semantic drift.
 - safe and community do not share a fully compatible patch-id namespace or prompt-injection contract, so neither wholesale replacement nor id-based merging is safe.
 
@@ -253,10 +263,10 @@ One `OK` line means the original archive; `FAILED` means a broken download — f
 
 ### Option B: command line
 
-Remove the old plugin first (only if you had one):
+Remove the old plugin first (only if you had one). Work inside the profile you want to modify:
 
 ```bash
-cd ~/.dsh/profiles/desktop
+cd ~/.dsh/profiles/<profile>   # replace with your profile name
 pnpm remove dsh-purge-community
 ```
 
@@ -293,7 +303,7 @@ Requires Node ≥ 22.5 (see prerequisite 3).
 git clone https://github.com/EthanChewCN/dsh-purge-plus.git
 cd dsh-purge-plus
 node scripts/build.mjs      # → dist/dsh-purge-plus-<version>.tgz
-node scripts/verify.mjs     # 70 read-only checks, host untouched
+node scripts/verify.mjs     # 72 read-only checks, host untouched
 ```
 
 When both are green, feed the produced tgz through steps ③④⑤ of option A:
@@ -435,15 +445,20 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Stage | Action | On failure |
 | :--- | :--- | :--- |
 | Swap vendor | replace `vendor/community` wholesale | — |
-| Replay overlay | apply 439 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
+| Replay overlay | apply 442 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
-| Verify | 70 read-only checks | any red → non-zero exit |
+| Verify | 72 read-only checks | any red → non-zero exit |
 
 "Exactly N hits" is a hard constraint: 0 hits means the anchor rotted after a host upgrade; ≥2 means it would patch the wrong place. Both fail the build.
 
 `required: false` count: **0** — since R24 every anchor is hard. There used to be 3 (two user-visible
 strings plus the update request's user-agent); a miss only printed a ⚠ and continued, while the user
 was told to install the wrong package. The build now fails on `warned > 0`, so the category is empty.
+
+> A de-duplication refactor landed in December 2026: dead code removed, the release tarball slimmed
+> from 3.16 MB to about 2.0 MB, and verification layers that re-ran the very same scripts as the
+> roll-up were dropped. The behavior contract (patches / ops / tools / tabs) was reconciled item by
+> item and did not change. The working notes stay out of the public repo — see the Git history.
 
 ---
 
@@ -453,7 +468,7 @@ was told to install the wrong package. The build now fails on `warned > 0`, so t
 node scripts/verify.mjs
 ```
 
-All 70 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
+All 72 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
 
 | # | Check | A failure means |
 | :--- | :--- | :--- |
@@ -465,21 +480,34 @@ All 70 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (t
 | 6 | Entry loads under DSH's resolution context | export shape changed |
 | 7 | Update channel (tag whitelist / version compare / asset name / coordinate leftovers) | in-app upgrade would break |
 | 8 | `cordis.patch.yml` plugin name matches the package name | bundle would be silently skipped |
-| 26 | Doc numbers vs recomputed code counts (439 / 98 / 74 / 14 / 10) | the docs started lying |
+| 26 | Doc numbers vs recomputed code counts (442 / 98 / 74 / 14 / 10) | the docs started lying |
 | 28 | Op contract (upstream union 88 vs product 114) | an upstream capability is missing, or the UI names a wrong op |
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
-| 33 | Regression roll-up (all 61 `test-*.mjs` run together) | behaviour is broken while verification stays green |
+| 33 | Regression roll-up (all 62 `test-*.mjs` run together) | behaviour is broken while verification stays green |
+| 34 | `engines.node` aligned with the `node:sqlite` import in the code | the declared Node version crashes on install |
+| 46 | Fault-injection mutations (all 106 detected) | a regression script rots and nobody notices — the suite freewheels |
 | 47 | Proof classes + **per-group assertion floors** | one group is hollowed out while the total still passes |
+| 48 | Mutation-claim coverage (every behavioral group and every declared script has a mutation) | a fix is silently claimed by no verification group |
 | 49 | Single source of build inputs (`build-inputs.mjs`) | the list is copied a second time (any quoting style) |
 | 60 | Per-script assertion ratchet | assertions were deleted from a test |
 | 61 | Assertion shape (inversion / extra args / weak / source-text / hollow / throw allow-list) | an assertion exists but tests nothing |
-| 62 | Edits reach the product (all 439 anchor edits) | an edit was added but never applied (R23 §5) |
+| 62 | Edits reach the product (all 442 anchor edits) | an edit was added but never applied |
 | 63 | Updater follows GitHub Latest; manual checks bypass caches | an old list or largest semver impersonates the latest release |
-| 34 | `engines.node` aligned with the `node:sqlite` import in the code | the declared Node version crashes on install |
 
-**Why [33] exists**: the first 32 groups only inspect structure; none of them runs the `test-*.mjs` behavioural scripts. So "verify is green" and "nothing is broken" were two different claims — break `dispatch` and everything stays green as long as you avoid the verification assertions. The full run takes a few seconds, so there is no reason to skip it.
+**Why [33] exists**: the first 32 groups only inspect structure; none of them runs the `test-*.mjs` behavioural scripts. So "verify is green" and "nothing is broken" were two different claims — break `dispatch` and everything stays green as long as you avoid the verification assertions. A full run takes a few minutes, so there is no reason to skip it.
 
 Everything is read-only: no host writes, no state changes.
+
+**How the three assertion ratchets relate** (each owns one thing; none can replace another):
+
+| Layer | What it pins | Baseline file |
+| --- | --- | --- |
+| [60] assertion baseline | how many assertions each regression script produces | `assertion-baseline.json` |
+| [61] assertion shape | whether a source-level assertion actually tests something | `assertion-intent-baseline.json` |
+| [47] per-group ratchet | how many assertions each group of `verify.mjs` itself has | `group-assertions-baseline.json` |
+
+All three baselines shrink only through `--update --allow-shrink` ([60]/[61]) or `--update-groups --allow-shrink` ([47]),
+and **only land on disk when every other check is green** — running `--update` during a red run cannot fossilise that shrink into a new baseline.
 
 ---
 
@@ -495,12 +523,12 @@ overlay/files/             new files (copied over the product)
   ├─ skills/redteam/           skill library (40 .md files)
   └─ NOTICE-PLUS.md            attribution and per-file change record
 overlay/snippets/          long code blocks injected into the product (tabs, charts, report rendering …)
-overlay/edits.mjs          439 anchor edits
+overlay/edits.mjs          442 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         70 read-only checks
+scripts/verify.mjs         72 read-only checks
 scripts/check-rebuild.mjs  clone-rebuild consistency (before release)
-scripts/test-*.mjs         61 behavioural regressions (run by verify [33])
+scripts/test-*.mjs         62 behavioural regressions (run by verify [33])
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → local CVE base DB
 scripts/sync-upstream.sh   upgrade: swap vendor → replay → rebuild → verify
 ```

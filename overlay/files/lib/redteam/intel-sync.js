@@ -77,7 +77,16 @@ function fetchBuffer(url, timeoutMs, hops = 0) {
       const code = res.statusCode || 0
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume()
-        resolve(fetchBuffer(new URL(res.headers.location, url).href, timeoutMs, hops + 1))
+        /* 畸形 Location（如 `http://[`）会让 new URL 抛 ERR_INVALID_URL；这段跑在
+           响应回调里，抛出去没人接，直接掀掉宿主进程。 */
+        let next = null
+        try {
+          next = new URL(res.headers.location, url)
+        } catch {
+          reject(new Error('重定向地址非法: ' + String(res.headers.location).slice(0, 120)))
+          return
+        }
+        resolve(fetchBuffer(next.href, timeoutMs, hops + 1))
         return
       }
       if (code !== 200) { res.resume(); reject(new Error('HTTP ' + code)); return }

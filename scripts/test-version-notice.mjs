@@ -94,17 +94,11 @@ eq(VersionNotice({}), null, "没有 info 参数时不提示");
 
 /* 5) 两份产物（面板 / 全屏）都要有，且行为一致 —— 只修一份是这一页的老毛病 */
 {
-  const rt = fs.readFileSync(path.join(PKG, "lib", "redteam", "client.js"), "utf8");
-  const rtSrc = sliceFn(rt, "VersionNotice");
-  if (!rtSrc) {
-    /* 全屏那份可能不含设置页；不含就不要求。含了就必须与面板一致。 */
-    ok(true, "全屏产物不含 VersionNotice（跳过一致性）");
-  } else {
-    const RT = new Function("h", `${rtSrc}; return VersionNotice;`)(h);
-    eq(RT({ info: { ok: true, plugin_version: VERSION } }), null, "全屏产物：版本一致时不提示");
-    const t = textOf(RT({ info: { ok: true, plugin_version: "9.9.9" } }));
-    ok(t.includes("9.9.9") && t.includes(VERSION), "全屏产物：版本不一致时提示两个版本");
-  }
+  /* R39：lib/redteam/client.js 是上游源占位文件（运行时从不加载），构建已裁掉它。
+     「两份必须一致」原本守的是一份没人看见的副本。哪天占位文件回到产物里，
+     这条断言就红 —— 届时要么再裁掉，要么把删掉的一致性检查恢复。 */
+  const rtPath = path.join(PKG, "lib", "redteam", "client.js");
+  ok(!fs.existsSync(rtPath), "全屏占位文件已裁出产物");
 }
 
 for (const f of fails) console.log(`✗ ${f}`);

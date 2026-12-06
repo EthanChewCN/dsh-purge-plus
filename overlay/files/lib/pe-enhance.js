@@ -383,6 +383,13 @@ export async function handle(scope, ctx, readJsonBody, request, response, sendJs
   };
   if (request.socket) request.socket.once("close", onClientGone);
   response.once("close", onClientGone);
+  /* keep-alive 下 socket 的 close 可能永远不来，监听会一直挂着并持有 response。
+     响应任一方向结束就把它摘掉，别让一个连接累积一串闭包。 */
+  const detachSocketListener = () => {
+    try { if (request.socket) request.socket.off("close", onClientGone); } catch { /* ignore */ }
+  };
+  response.once("finish", detachSocketListener);
+  response.once("close", detachSocketListener);
   const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(TIMEOUT_MS)]);
   try {
     if (request.method !== "POST") {

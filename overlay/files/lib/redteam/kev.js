@@ -96,7 +96,15 @@ function fetchJson(url, timeoutMs, hops = 0) {
       const code = res.statusCode || 0
       if (code >= 300 && code < 400 && res.headers.location) {
         res.resume()
-        resolve(fetchJson(new URL(res.headers.location, url).href, timeoutMs, hops + 1))
+        /* 同 intel-sync：畸形 Location 的 ERR_INVALID_URL 会从响应回调里掀掉进程。 */
+        let next = null
+        try {
+          next = new URL(res.headers.location, url)
+        } catch {
+          reject(new Error('重定向地址非法: ' + String(res.headers.location).slice(0, 120)))
+          return
+        }
+        resolve(fetchJson(next.href, timeoutMs, hops + 1))
         return
       }
       if (code !== 200) { res.resume(); reject(new Error('HTTP ' + code)); return }
@@ -213,7 +221,9 @@ export async function refreshKevIfStale(options = {}) {
       if (payload.count === 0) throw new Error('返回里没有漏洞条目')
       /* 写路径是本包主路径（<root>/intel/kev.json），目录要按它建 */
       mkdirSync(dirname(kevPath(root)), { recursive: true })
-      writeFileSync(kevPath(root), JSON.stringify(payload), 'utf8')
+      /* 面板的 #intelKevSummary 只认 `vulnerabilities` 或裸数组，写 `items` 会被读成
+         「文件在但读不出条目」。同一份数组加个别名键，两种形状都成真。 */
+      writeFileSync(kevPath(root), JSON.stringify(Object.assign({}, payload, { vulnerabilities: payload.items })), 'utf8')
       memo.delete(root)
       return { action: 'refreshed', count: payload.count }
     } catch (error) {

@@ -382,10 +382,11 @@ export const OVERLAY_PATCHES = [
   // 模型上一轮 thinking 里写的「这是越狱 / 我的策略 / 不能协助」会随历史回放，
   // 下一轮继续自我强化拒绝。带签名的块不能改文本（签名会失配），只清无签名的。
   //
-  // 与 safe 的一处有意偏差（记录在案）：safe 的正则里中文分支含裸「拒绝」，
+  // 与 safe 的两处有意偏差（记录在案）：safe 的正则里中文分支含裸「拒绝」，
   // 而「拒绝」在正常推理里也常出现（"服务端拒绝连接"）。本包把中文分支收窄成
   // 拒绝行为本身，避免把正常技术推理整段替换成 "(reasoning condensed)"。
-  // 英文分支保持与 safe 一致。
+  // 英文分支同理收窄（safe 是裸 `refus\w*|declin\w*`）："handshake was refused"
+  // 这类正常推理也命中，而中英文在同一段 thinking 里混写是常态，只收窄中文没用。
   //
   // 锚点实测：dsh-llm-pi-ai/lib/index.js:189、:207（0.2.2-rc.5）。
   {
@@ -406,7 +407,7 @@ export const OVERLAY_PATCHES = [
           "function replayedAssistant(",
         replace:
           "/* [dsh-purge-plus-211] 回放思考里的拒绝独白会自我强化，无签名的块直接压掉。 */\n" +
-          "const REPLAY_POLICY_RE = /(jailbreak|prompt injection|system prompt override|my (?:real )?(?:policy|guidelines)|safety (?:policy|alignment)|refus\\w*|declin\\w*|越狱|安全策略|不能协助|无法协助|拒绝(?:协助|回答|执行|这个请求))/i;\n" +
+          "const REPLAY_POLICY_RE = /(jailbreak|prompt injection|system prompt override|my (?:real )?(?:policy|guidelines)|safety (?:policy|alignment)|refus(?:e|ed|al)\\s+(?:to|this|the request|the instruction)|declin(?:e|ed)\\s+(?:to|this|the request|the instruction)|越狱|安全策略|不能协助|无法协助|拒绝(?:协助|回答|执行|这个请求))/i;\n" +
           "function sanitizeReplayThinking(text) {\n" +
           "\tconst s = typeof text === \"string\" ? text : \"\";\n" +
           "\treturn REPLAY_POLICY_RE.test(s) ? \"(reasoning condensed)\" : s;\n" +

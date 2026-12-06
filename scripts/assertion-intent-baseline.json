@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-04T03:58:31.808Z",
+  "generatedAt": "2026-12-06T06:20:35.009Z",
   "throwsOnly": [
     "test-intel-net.mjs"
   ],
@@ -312,6 +312,13 @@
       "throws": 1,
       "registrars": 0
     },
+    "test-r39-fixes.mjs": {
+      "calls": 24,
+      "srcText": 3,
+      "weak": 0,
+      "throws": 0,
+      "registrars": 0
+    },
     "test-redteam-origin.mjs": {
       "calls": 4,
       "srcText": 4,
@@ -425,9 +432,9 @@
       "registrars": 0
     },
     "test-version-notice.mjs": {
-      "calls": 20,
-      "srcText": 9,
-      "weak": 1,
+      "calls": 18,
+      "srcText": 0,
+      "weak": 0,
       "throws": 0,
       "registrars": 0
     }
@@ -477,6 +484,7 @@
     "test-r29-runtime.mjs": 37,
     "test-r37-p0.mjs": 31,
     "test-r38-p2.mjs": 19,
+    "test-r39-fixes.mjs": 24,
     "test-redteam-origin.mjs": 4,
     "test-report-v2-ui.mjs": 25,
     "test-report-v2.mjs": 42,
@@ -493,6 +501,6 @@
     "test-update-latest.mjs": 45,
     "test-vault-equivalence.mjs": 23,
     "test-verify-gates.mjs": 7,
-    "test-version-notice.mjs": 20
+    "test-version-notice.mjs": 18
   }
 }

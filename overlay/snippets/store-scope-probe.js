@@ -115,8 +115,18 @@
         return finish(false, 'SOCKS5 连接被拒（rep=' + buf[1] + '）')
       })
     })
-    const probes = []
-    for (const target of list) probes.push(await one(target))
+    /* 串行 50 个 × 单目标 6s 上限 = 一次调用最长 5 分钟，面板早就转圈转到超时。
+       8 路并发、结果按下标回填：顺序与字段完全不变，只是总耗时封顶在 ceil(n/8) 轮。 */
+    const probes = new Array(list.length)
+    let cursor = 0
+    const worker = async () => {
+      while (true) {
+        const i = cursor++
+        if (i >= list.length) return
+        probes[i] = await one(list[i])
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(8, list.length) }, () => worker()))
     return {
       listen,
       total: probes.length,

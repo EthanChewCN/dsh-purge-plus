@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { resolveRepo } from "../overlay/edits.mjs";
@@ -56,13 +56,30 @@ const AI_BASE = process.env.DSH_BASE
 
 let failed = 0;
 let skipped = 0;
-const ok = (s) => console.log(`  ✓ ${s}`);
-const bad = (s) => { console.error(`  ✗ ${s}`); failed++; };
+/* R39：运行时逐组计数。
+   [47] 数的是**源码文本**里的 ok(/bad(，所以把整组包进 `if (false) { … }` 时，
+   断言一条都不执行，而账分毫不差（实测：47 条断言停摆，门禁仍报 OK）。
+   这里在 ok/bad 里数**真实执行**次数，收尾（[69]）与基线比对。 */
+const RT = { cur: null, groups: Object.create(null) };
+const __consoleLog = console.log;
+console.log = (...args) => {
+  const head = typeof args[0] === "string" ? args[0] : "";
+  const m = /^\s*\[(\d+[a-z]?)\]/.exec(head);
+  if (m) { RT.cur = m[1]; RT.groups[m[1]] ??= 0; }
+  __consoleLog(...args);
+};
+const ok = (s) => { if (RT.cur) RT.groups[RT.cur] += 1; console.log(`  ✓ ${s}`); };
+const bad = (s) => { if (RT.cur) RT.groups[RT.cur] += 1; console.error(`  ✗ ${s}`); failed++; };
 /* 仓库侧才有原文（vendor/ 上游副本、dist/ 里的 tgz）。装好的包里没有这些，
    对应的组**明确报「不适用」并计数**，不静默跳过 —— 跳过在验收里就是恒绿。
    上限见文件末尾：不适用组数超过 SKIP_CAP 就是有人在拿「不适用」当挡箭牌。 */
 const IN_REPO = ROOT !== PKG && fs.existsSync(path.join(ROOT, "vendor", "community"));
 const na = (m) => { skipped += 1; console.log(`  ○ 不适用：${m}`); };
+/* 因「仓库侧才有 vendor/」而报的不适用单独记账：这类恰好 7 条，等于把 SKIP_CAP
+   填满 —— 删掉 vendor 就能让七组结构检查集体消失而验收全绿（R39 实测）。
+   仓库模式下它们一条都不该出现。 */
+let skippedVendor = 0;
+const naVendor = (m) => { skippedVendor += 1; na(m); };
 
 if (!fs.existsSync(path.join(PKG, "package.json"))) {
   console.error(`${PKG} 不是产物目录（没有 package.json）。仓库里先跑 node scripts/build.mjs。`);
@@ -351,7 +368,7 @@ if (!fs.existsSync(PROFILE_NM)) {
 // 找错仓库就会拉到 community 的包，或者找不到资产。
 console.log("[7] 在线更新通道");  // 结构
 if (!IN_REPO) {
-  na("在线更新通道要拿 vendor/community 的上游坐标与 dist/ 里的 tgz 对账（仓库侧）");
+  naVendor("在线更新通道要拿 vendor/community 的上游坐标与 dist/ 里的 tgz 对账（仓库侧）");
 } else {
   const repo = resolveRepo();
   const slug = `${repo.owner}/${repo.repo}`;
@@ -527,7 +544,7 @@ console.log("[10] client.js 界面版本");  // 回归 test-version-notice.mjs
     : ok("页脚不含上游版本号");
   // 界面版本必须是本包版本；基座版本号不该在界面里留残影。
   if (!IN_REPO) {
-    na("基座版本残留比对需要 vendor/community 的 package.json（仓库侧）");
+    naVendor("基座版本残留比对需要 vendor/community 的 package.json（仓库侧）");
   } else {
     const baseVer = JSON.parse(fs.readFileSync(path.join(ROOT, "vendor/community/package.json"), "utf8")).version;
     const stale = [...new Set((js.match(new RegExp(baseVer.replace(/\./g, "\\.") + "[0-9.\\-a-z]*", "g")) || []))];
@@ -1291,7 +1308,7 @@ console.log("\n[23] P20/P21 报告文档视图 · 会话关系图 · 字段级�
 
   /* 23.16 构建守卫必须与「构建时刻」无关，否则守卫常红等于没有守卫 */
   if (!IN_REPO) {
-    na("构建摘要守卫要看 build.mjs 原文（仓库侧）");
+    naVendor("构建摘要守卫要看 build.mjs 原文（仓库侧）");
   } else {
     const buildSrc = fs.readFileSync(path.join(ROOT, "scripts", "build.mjs"), "utf8");
     /* R37 P0-1：stableBytes 挪到了 scripts/build-manifest.mjs（build 与 verify 共用），
@@ -1314,7 +1331,7 @@ console.log("\n[23] P20/P21 报告文档视图 · 会话关系图 · 字段级�
 // 这三条是**回归守卫**：将来谁把 docs 加回 git 或复制回包，验收立刻红。
 console.log("[24] 维护文档只在本机");  // 结构
 if (!IN_REPO) {
-  na("「维护文档不进仓库也不进包」要比对仓库的 docs/ 与 .gitignore（仓库侧）");
+  naVendor("「维护文档不进仓库也不进包」要比对仓库的 docs/ 与 .gitignore（仓库侧）");
 } else {
   const localDocs = path.join(ROOT, "docs");
   const localMd = fs.existsSync(localDocs)
@@ -1408,7 +1425,7 @@ console.log("[25] 待办角标");  // 回归 test-attention-badge.mjs
 // 同一个数字，加一条编辑/补丁而不改文档就会在这里红。
 console.log("[26] 计数口径（文档 vs 代码复算）");  // 结构
 if (!IN_REPO) {
-  na("计数复算要读 build.mjs 的 SNIPPETS 表与 docs 原文（仓库侧）");
+  naVendor("计数复算要读 build.mjs 的 SNIPPETS 表与 docs 原文（仓库侧）");
 } else {
   const { buildEdits } = await import("../overlay/edits.mjs");
   const edits = buildEdits(resolveRepo());
@@ -1570,7 +1587,7 @@ console.log("[27] 装配包 scripts 路径存在");  // 结构
 
 console.log("[28] op 契约（两家上游能力面 vs 产物）");  // 结构
 if (!IN_REPO) {
-  na("op 契约要读 vendor/ 里两家上游的 store-core（仓库侧）");
+  naVendor("op 契约要读 vendor/ 里两家上游的 store-core（仓库侧）");
 } else {
   // 「覆盖社区版与 safe 版的全部能力」的分母是后端 op，不是 UI：
   // store-core 的 dispatch 是扁平 if 链，UI 只是它的消费者。这一组把分母
@@ -2117,7 +2134,6 @@ console.log("[35] 模块可达性（移植过来但没人 import = 等于没移�
 
   /* 不是「没人 import」而是「入口不是 import」的白名单：浏览器 bundle、子进程 sidecar、CLI。 */
   const NON_IMPORT_ENTRIES = {
-    "lib/redteam/client.js": "上游源占位文件（文件头自述不加载），保留原样作 build 定位用",
     "lib/child-process-hide.mjs": "子进程 sidecar（--require 预载）",
     "lib/official-installer.mjs": "子进程 sidecar（官方安装器）",
     "lib/reapply-cli.js": "CLI 入口（bin 脚本 spawn）",
@@ -2855,7 +2871,7 @@ console.log("[49] 构建输入受版本控制");  // 回归 test-tracked.mjs, te
        所以「vendor 被换成没登记过的版本」同样会红。 */
     const vendorDir = path.join(ROOT, "vendor", "community");
     if (!fs.existsSync(vendorDir)) {
-      na("没有 vendor/community（不在仓库侧或已被清理），vendor pin 无法核对");
+      naVendor("没有 vendor/community（不在仓库侧或已被清理），vendor pin 无法核对");
     } else {
       try {
         const vpkg = JSON.parse(fs.readFileSync(path.join(vendorDir, "package.json"), "utf8"));
@@ -2967,30 +2983,9 @@ console.log("[50] R11–R15 审计缺陷回归");  // 回归 test-r11-fixes.mjs,
   const wrongScript = TABLE.filter(([id, script]) => byId.has(id) && byId.get(id).test !== script).map(([id]) => id);
   wrongScript.length === 0 ? ok("表里记的脚本与清单一致") : bad(`脚本对不上：${wrongScript.join("、")}`);
 
-  /* 现场跑四条脚本：断言数下限防止「脚本被改成空壳但退出 0」。 */
-  const scripts = [...new Set(TABLE.map(([, s]) => s))];
-  const MIN = { "test-r11-fixes.mjs": 40, "test-r13-fixes.mjs": 25, "test-r14-fixes.mjs": 30, "test-r15-tools.mjs": 12 };
-  let total = 0;
-  for (const name of scripts) {
-    let out = "";
-    let code = 0;
-    try {
-      out = execFileSync(process.execPath, [path.join(ROOT, "scripts", name)], { cwd: ROOT, encoding: "utf8", timeout: 180000 });
-    } catch (e) {
-      out = `${e.stdout || ""}${e.stderr || ""}`;
-      code = e.status ?? 1;
-    }
-    const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
-    if (code !== 0 || !m || Number(m[2]) !== 0) {
-      bad(`${name} 没跑绿：${(m ? m[0] : out.trim().split("\n").slice(-2).join(" "))}`);
-    } else if (Number(m[1]) < (MIN[name] || 1)) {
-      bad(`${name} 只有 ${m[1]} 条断言（下限 ${MIN[name]}）—— 可能被改成空壳`);
-    } else {
-      total += Number(m[1]);
-      ok(`${name}：${m[1]} 条断言全绿`);
-    }
-  }
-  console.log(`     四条脚本合计 ${total} 条断言，覆盖 ${TABLE.length} 条审计缺陷`);
+  /* R3 重构：本组曾现场重跑四条脚本并手写下限（40/25/30/12），与 [33] 逐字重复。
+     「防空壳」增值已被 [60] 断言棘轮全域覆盖且更严（快照 46/29/34/15，少一条即红，
+     见 docs/refactor/R3-oracle-map.md），故删除重跑层；本组只保留清单/TABLE 一致性。 */
 }
 
 // 审计 R19 的两条教训：
@@ -3642,29 +3637,12 @@ function parseStatusPaths(text) {
   return map;
 }
 
-console.log("[57] R23 上游 1.7.26 六处移植（行为断言，不是存在性断言）");  // 回归 test-r23-port.mjs
+console.log("[57] R23 上游 1.7.26 六处移植（产物接线落点）");  // 回归 test-r23-port.mjs
 {
-  /* 这一组存在的理由：R23 移植的六条，每一条都是「上游为了让行为对才改的」。
-     用「那行在不在」去验，等于只验自己抄写了什么。
-     所以这里真跑：真喂 chunk 流、真造 pnpm 目录树、真调 patchAppliesHere。 */
-  let r23 = { pass: 0, fail: 0, out: "" };
-  try {
-    const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", "test-r23-port.mjs")], {
-      encoding: "utf8", timeout: 120000,
-    });
-    r23.out = String(r.stdout || "") + String(r.stderr || "");
-    const m = r23.out.match(/R23 移植回归：(\d+) 通过 \/ (\d+) 失败/);
-    if (m) { r23.pass = Number(m[1]); r23.fail = Number(m[2]); }
-    else r23.fail = 1;
-  } catch (e) {
-    r23.fail = 1;
-    r23.out = String((e && e.message) || e);
-  }
-  /* 计数下限：44 条是当前真实条数，只许加不许减。
-     有人删掉一半断言只留下能过的，这里会红。 */
-  r23.fail === 0 && r23.pass >= 44
-    ? ok(`R23 移植回归 ${r23.pass} 条全过（下限 44）`)
-    : bad(`R23 移植回归失败 ${r23.fail} 条 / 通过 ${r23.pass} 条\n${r23.out.split("\n").filter((l) => l.includes("✗")).join("\n")}`);
+  /* R3 重构：本组曾 spawnSync 重跑 test-r23-port.mjs 并卡 44 条下限，与 [33] 重复；
+     行为守护由 [33] 真跑 + [60] 快照棘轮（44 条，少一条即红）覆盖，重跑层已删。
+     下面保留结构兜底：行为测试跑得到，但接线被整个删掉时会因找不到文件
+     提前退出，这里再钉一次产物里的落点。 */
 
   /* 结构兜底：六处移植的「接线在哪」——行为测试跑得到，但接线被整个删掉时
      行为测试会因为找不到文件而提前退出，这里再钉一次产物里的落点。 */
@@ -3704,81 +3682,50 @@ console.log("[58] 锚点幂等性（同一份 vendor 上应用两次，字节必
      判据是棘轮：存量 126 条登记在 scripts/anchor-idempotent-baseline.json（继承自上游
      1.7.25，靠「构建从干净拷贝开始」兜住，未造成实际故障），新增的一条都不许有。 */
   const script = path.join(ROOT, "scripts", "test-anchor-idempotent.mjs");
-  if (!fs.existsSync(script)) {
-    bad("缺少 scripts/test-anchor-idempotent.mjs，幂等性闸门不存在");
-  } else {
-    let out = "";
-    let code = 0;
-    try {
-      out = execFileSync(process.execPath, [script], {
-        encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
-      });
-    } catch (e) {
-      code = e.status === undefined ? 1 : e.status;
-      out = String(e.stdout || "") + String(e.stderr || "");
-    }
-    code === 0
-      ? ok("锚点幂等性通过（新增锚点零违规）")
-      : bad(`锚点幂等性失败：\n${out.split("\n").filter((l) => l.includes("✗")).join("\n")}`);
+  fs.existsSync(script)
+    ? ok("test-anchor-idempotent.mjs 在（二次应用字节比对由 [33] 真跑、[60] 棘轮守）")
+    : bad("缺少 scripts/test-anchor-idempotent.mjs，幂等性闸门不存在");
+  /* R3 重构：本组曾就地重跑该脚本（只看 exit code），与 [33] 逐字重复，已删。 */
 
-    /* 基线文件本身也要钉：没有它，闸门就退化成「全部放行」。 */
-    const baseFile = path.join(ROOT, "scripts", "anchor-idempotent-baseline.json");
-    if (!fs.existsSync(baseFile)) {
-      bad("缺少 anchor-idempotent-baseline.json，棘轮基线不存在");
-    } else {
-      try {
-        const doc = JSON.parse(fs.readFileSync(baseFile, "utf8"));
-        const known = Array.isArray(doc.known) ? doc.known : [];
-        const files = Array.isArray(doc.changed_files) ? doc.changed_files : [];
-        /* R37 P0-1：旧判据是 `0 < n <= 200`。`--write-baseline` 会把**当前全部**
-           二次命中重写成基线，所以「新增 74 条违规 + 重跑一次基线」= n 仍是 200，
-           闸门照绿 —— 「只许减不许加」当时只写在注释里，代码没守。
-           现在上限就是此刻的真实条数：要放宽必须改这里的常量，
-           那是一次可见的、必须解释的改动，而不是一条命令。 */
-        const CEILING_KNOWN = 80;
-        const CEILING_FILES = 15;
-        known.length > 0 && known.length <= CEILING_KNOWN
-          ? ok(`幂等性基线 ${known.length} 条（上限 ${CEILING_KNOWN}，只许减不许加）`)
-          : bad(`幂等性基线 ${known.length} 条，超过上限 ${CEILING_KNOWN} —— 有人在往基线里塞新违规`);
-        files.length <= CEILING_FILES
-          ? ok(`基线登记的变化文件 ${files.length} 个（上限 ${CEILING_FILES}）`)
-          : bad(`基线登记的变化文件 ${files.length} 个，超过上限 ${CEILING_FILES}`);
-        Number(doc.count) === known.length
-          ? ok("基线 count 字段与 known 实际条数一致")
-          : bad(`基线 count=${doc.count} 与 known 实际 ${known.length} 条不符（手改过？）`);
-      } catch (e) {
-        bad(`幂等性基线读不出来：${String(e.message || e)}`);
-      }
+  /* 基线文件本身也要钉：没有它，闸门就退化成「全部放行」。 */
+  const baseFile = path.join(ROOT, "scripts", "anchor-idempotent-baseline.json");
+  if (!fs.existsSync(baseFile)) {
+    bad("缺少 anchor-idempotent-baseline.json，棘轮基线不存在");
+  } else {
+    try {
+      const doc = JSON.parse(fs.readFileSync(baseFile, "utf8"));
+      const known = Array.isArray(doc.known) ? doc.known : [];
+      const files = Array.isArray(doc.changed_files) ? doc.changed_files : [];
+      /* R37 P0-1：旧判据有上限但没有「只许减不许加」的硬守，重写基线即可绕过；
+         现在上限就是此刻的真实条数：要放宽必须改这里的常量，
+         那是一次可见的、必须解释的改动，而不是一条命令。 */
+      const CEILING_KNOWN = 80;
+      const CEILING_FILES = 15;
+      known.length > 0 && known.length <= CEILING_KNOWN
+        ? ok(`幂等性基线 ${known.length} 条（上限 ${CEILING_KNOWN}，只许减不许加）`)
+        : bad(`幂等性基线 ${known.length} 条，超过上限 ${CEILING_KNOWN} —— 有人在往基线里塞新违规`);
+      files.length <= CEILING_FILES
+        ? ok(`基线登记的变化文件 ${files.length} 个（上限 ${CEILING_FILES}）`)
+        : bad(`基线登记的变化文件 ${files.length} 个，超过上限 ${CEILING_FILES}`);
+      Number(doc.count) === known.length
+        ? ok("基线 count 字段与 known 实际条数一致")
+        : bad(`基线 count=${doc.count} 与 known 实际 ${known.length} 条不符（手改过？）`);
+    } catch (e) {
+      bad(`幂等性基线读不出来：${String(e.message || e)}`);
     }
   }
 }
 
 console.log("[59] R23 审计修复（写侧静默失败 / 只读侧静默漂移）");  // 回归 test-r23-audit.mjs
 {
-  /* 这一组守的是「没做到，但返回体说做到了」这一类：
-     cleanup 的 action 被吞、得分点缺省字段被清零、当前靶标静默漂移、
-     模板索引收 CI 文件、软链技能被跳过。五条全部真跑，不 grep。 */
-  const script = path.join(ROOT, "scripts", "test-r23-audit.mjs");
-  if (!fs.existsSync(script)) {
-    bad("缺少 scripts/test-r23-audit.mjs，R23 审计修复回归不存在");
-  } else {
-    let out = "";
-    let code = 0;
-    try {
-      out = execFileSync(process.execPath, [script], {
-        encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
-      });
-    } catch (e) {
-      code = e.status === undefined ? 1 : e.status;
-      out = String(e.stdout || "") + String(e.stderr || "");
-    }
-    const m = out.match(/R23 审计修复回归：(\d+) 通过 \/ (\d+) 失败/);
-    const passed59 = m ? Number(m[1]) : 0;
-    /* 下限 39 是当前真实条数，只许加不许减 —— 删断言只留能过的会被这里拦住。 */
-    code === 0 && passed59 >= 39
-      ? ok(`R23 审计修复回归 ${passed59} 条全过（下限 39）`)
-      : bad(`R23 审计修复回归失败：${out.split("\n").filter((l) => l.includes("✗")).join(" | ") || "没有跑到汇总行"}`);
-  }
+  /* 这一组守的是「没做到，但返回体说做到了」：cleanup 的 action 被吞、得分点
+     缺省字段被清零、当前靶标静默漂移、模板索引收 CI 文件、软链技能被跳过。
+     R3 重构：原组内重跑与 [33] 重复、39 条下限被 [60] 快照棘轮精确覆盖，已删；
+     本组保留为存在性 + 变异认领挂载点（M77–M82）。 */
+  const script59 = path.join(ROOT, "scripts", "test-r23-audit.mjs");
+  fs.existsSync(script59)
+    ? ok("test-r23-audit.mjs 在（行为由 [33] 真跑、[60] 棘轮守）")
+    : bad("缺少 scripts/test-r23-audit.mjs，R23 审计修复回归不存在");
 }
 
 // [62] 编辑进产物（R23 审计 §5：加了编辑、构建却没应用，一条断言都没有）
@@ -3837,89 +3784,50 @@ console.log("[62] 编辑进产物（锚点编辑必须真的落进产物）");  
 console.log("[63] 在线更新跟随 Latest / 手动检查强刷");  // 回归 test-update-latest.mjs
 {
   /* R28：不再把数字最大的 Release 冒充 GitHub Latest；真实 GET/POST 手动入口
-     都强刷，陈旧缓存与 Latest 失败不能进入默认安装。 */
+     都强刷，陈旧缓存与 Latest 失败不能进入默认安装。
+     R3 重构：原组内重跑与 [33] 重复、41 条下限被 [60] 快照棘轮精确覆盖，已删；
+     本组保留为存在性 + 变异认领挂载点（M102–M112）。 */
   const script63 = path.join(ROOT, "scripts", "test-update-latest.mjs");
-  if (!fs.existsSync(script63)) {
-    bad("缺少 scripts/test-update-latest.mjs（Latest 更新通道回归）");
-  } else {
-    let out63 = "";
-    let code63 = 0;
-    try {
-      out63 = execFileSync(process.execPath, [script63], {
-        cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
-      });
-    } catch (e) {
-      code63 = e.status ?? 1;
-      out63 = `${e.stdout || ""}${e.stderr || ""}`;
-    }
-    const m63 = out63.match(/(\d+) 通过 \/ (\d+) 失败/);
-    code63 === 0 && m63 && Number(m63[2]) === 0 && Number(m63[1]) >= 41
-      ? ok(`Latest / fresh / 缓存失败 / 资产校验 / 安装门槛 ${m63[1]} 条断言全绿`)
-      : bad(`Latest 更新通道回归失败：${out63.split("\n").filter((l) => l.includes("✗")).join(" | ") || out63.trim().slice(-200)}`);
-  }
+  fs.existsSync(script63)
+    ? ok("test-update-latest.mjs 在（行为由 [33] 真跑、[60] 棘轮守）")
+    : bad("缺少 scripts/test-update-latest.mjs（Latest 更新通道回归）");
 }
 
 console.log("[64] 静默出错类修复（订阅解码 / 任务板分根 / team-mode 重试 / total 语义）");  // 回归 test-r38-p2.mjs
 {
-  /* 这一组的判据是**行为**，不是源码形状：真跑一遍 test-r38-p2.mjs，
-     它内部用真模块跑四个场景（坏百分号编码、同 ownerId 跨根、append 失败重试、
-     limit=50 时 total 仍是 60）。这里只看它是否真的跑了、且每条都过。 */
-  let out = "";
-  let code = 0;
-  try {
-    out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "test-r38-p2.mjs")], {
-      cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
-    });
-  } catch (e) {
-    code = e.status ?? 1;
-    out = `${e.stdout || ""}${e.stderr || ""}`;
-  }
-  const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
-  code === 0 && m && Number(m[1]) >= 17 && Number(m[2]) === 0
-    ? ok(`R38 四条修复回归 ${m[1]} 条全过（下限 17）`)
-    : bad(`R38 回归未通过：exit ${code} ${m ? m[0] : "（没有汇总行）"} ${out.split("\n").filter((l) => l.includes("✗")).join(" | ")}`);
+  /* 判据是行为：test-r38-p2.mjs 内部用真模块跑四个场景（坏百分号编码、
+     同 ownerId 跨根、append 失败重试、limit=50 时 total 仍是 60）。
+     R3 重构：原组内重跑与 [33] 重复、17 条下限被 [60] 快照棘轮精确覆盖，已删；
+     本组保留为存在性 + 变异认领挂载点（M113/M114）。 */
+  const script64 = path.join(ROOT, "scripts", "test-r38-p2.mjs");
+  fs.existsSync(script64)
+    ? ok("test-r38-p2.mjs 在（行为由 [33] 真跑、[60] 棘轮守）")
+    : bad("缺少 scripts/test-r38-p2.mjs，R38 修复回归不存在");
 }
 
 console.log("[65] P0 五条修复（构建凭据 / #12 锚点 / 得分命中列 / op 别名 / 切靶标竞态）");  // 回归 test-r37-p0.mjs
 {
-  /* 同 [64]：判据是行为。test-r37-p0 真起 sqlite、真加载 CleanupPanel、
-     真跑 filePatchOutcome，宿主缺失时按「不适用」放行而不是静默变绿。 */
-  let out = "";
-  let code = 0;
-  try {
-    out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "test-r37-p0.mjs")], {
-      cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
-    });
-  } catch (e) {
-    code = e.status ?? 1;
-    out = `${e.stdout || ""}${e.stderr || ""}`;
-  }
-  const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
-  code === 0 && m && Number(m[1]) >= 20 && Number(m[2]) === 0
-    ? ok(`P0 五条修复回归 ${m[1]} 条全过（下限 20）`)
-    : bad(`P0 回归未通过：exit ${code} ${m ? m[0] : "（没有汇总行）"} ${out.split("\n").filter((l) => l.includes("✗")).join(" | ")}`);
+  /* test-r37-p0 真起 sqlite、真加载 CleanupPanel、真跑 filePatchOutcome，
+     宿主缺失时按「不适用」放行而不是静默变绿。
+     R3 重构：原组内重跑与 [33] 重复、20 条下限被 [60] 快照（25 条）覆盖，已删；
+     本组保留为存在性 + 变异认领挂载点（M115）。 */
+  const script65 = path.join(ROOT, "scripts", "test-r37-p0.mjs");
+  fs.existsSync(script65)
+    ? ok("test-r37-p0.mjs 在（行为由 [33] 真跑、[60] 棘轮守）")
+    : bad("缺少 scripts/test-r37-p0.mjs，P0 五条修复回归不存在");
 }
 
 console.log("[66] 预设身份句判定（#76 的 guard 顺序）");  // 回归 test-preset-diagnostic.mjs
 {
-  /* 这一组守的是「面板说 #76 解析不了」到底是真的解析不了，还是判定器自己看不见。
-     上游先查 {{...}} / ${...} 再查身份句，而官方身份句自带 {{model}} ——
-     最该报警的那一类预设恒返回 unknown，且**不报错、不崩、不写盘**，
-     只能靠一条会变红的断言发现。同 [64]/[65]：判据是行为，不是源码字符串。 */
-  let out = "";
-  let code = 0;
-  try {
-    out = execFileSync(process.execPath, [path.join(ROOT, "scripts", "test-preset-diagnostic.mjs")], {
-      cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 180000,
-    });
-  } catch (e) {
-    code = e.status ?? 1;
-    out = `${e.stdout || ""}${e.stderr || ""}`;
-  }
-  const m = out.match(/(\d+)\s*通过\s*\/\s*(\d+)\s*失败/);
-  code === 0 && m && Number(m[1]) >= 21 && Number(m[2]) === 0
-    ? ok(`预设判定回归 ${m[1]} 条全过（下限 21）`)
-    : bad(`预设判定回归未通过：exit ${code} ${m ? m[0] : "（没有汇总行）"} ${out.split("\n").filter((l) => l.includes("✗")).join(" | ")}`);
+  /* 守的是「面板说 #76 解析不了」是真解析不了还是判定器看不见：上游先查模板
+     占位再查身份句，官方身份句自带占位符，最该报警的一类恒 unknown，
+     且不报错、不崩、不写盘。
+     R3 重构：原组内重跑与 [33] 重复、21 条下限被 [60] 快照棘轮精确覆盖，已删；
+     本组保留为存在性 + 变异认领挂载点（M116）。 */
+  const script66 = path.join(ROOT, "scripts", "test-preset-diagnostic.mjs");
+  fs.existsSync(script66)
+    ? ok("test-preset-diagnostic.mjs 在（行为由 [33] 真跑、[60] 棘轮守）")
+    : bad("缺少 scripts/test-preset-diagnostic.mjs，预设身份句判定回归不存在");
 }
 
 console.log("[67] 红队包迁移块（B-2：包内零迁移行 + 墓碑注释 + 本机层同源）");  // 结构
@@ -3993,6 +3901,41 @@ console.log("[67] 红队包迁移块（B-2：包内零迁移行 + 墓碑注释 +
   }
 }
 
+console.log("[68] R39 合并保真与运行期修复");  // 回归 test-r39-fixes.mjs
+{
+  const patchOverlay = fs.readFileSync(path.join(PKG, "lib", "patches", "overlay.mjs"), "utf8");
+  const presetDefault = fs.readFileSync(path.join(PKG, "lib", "preset-default.js"), "utf8");
+  /* 收窄后的英文分支必须还在：裸 refus\w* 会把 "connection refused" 当拒绝独白，
+     整段 thinking 被替换成 "(reasoning condensed)"（实测）。 */
+  patchOverlay.includes("refus(?:e|ed|al)")
+    ? ok("回放思考清洗只认拒绝行为，不认技术用语")
+    : bad("REPLAY_POLICY_RE 退回裸 refus\\w*：技术推理会被整段压掉");
+  patchOverlay.includes("(reasoning condensed)")
+    ? ok("清洗动作仍在（不是把正则删掉了事）")
+    : bad("清洗动作消失：正则留着但没人用它");
+  /* 这条守的是 R39 发现的那次真实丢失：整段替换 apply() 时把上游的 ctx.effect 丢了。 */
+  fs.readFileSync(path.join(PKG, "client.js"), "utf8").includes("ctx.effect(() => ctx.locale.register")
+    ? ok("apply() 保留了上游的 ctx.effect 生命周期包装")
+    : bad("apply() 丢了 ctx.effect：插件重载时 locale 不注销");
+  presetDefault.includes("redteam(?![")
+    ? ok("预设 id 替换有右边界（redteam-lite 不被改写）")
+    : bad("预设 id 正则缺右边界：redteam-lite 会被改成 standard-lite，宿主启动硬抛");
+}
+
+console.log("[69] 每组都真的执行了断言");  // 结构
+{
+  /* [47] 数源码文本，看不见 `if (false) { ...80 条... }`：断言一条不跑，账分毫不差。
+     这里只看一件事：有没有哪一组一条都没执行。 */
+  /* RT.cur 此刻就是 69 自己：组头一打印它就进了账，而它的 ok() 还没跑。
+     不排除掉，本组永远把自己报成零执行（R39 收尾实测）。 */
+  const zero = Object.keys(RT.groups).filter((k) => RT.groups[k] === 0 && k !== "69");
+  const ids = Object.keys(RT.groups);
+  zero.length === 0
+    ? ok(`${ids.length} 组每组都执行了断言（合计 ${ids.reduce((n, k) => n + RT.groups[k], 0)} 条）`)
+    : bad(`这些组一条断言都没执行（被 if (false) 包起来了？）：${zero.join(", ")}`);
+  console.log(`  逐组运行时 ${ids.length} 组（合计 ${ids.reduce((n, k) => n + RT.groups[k], 0)}，零执行组 ${zero.length}）`);
+}
+
 console.log("");
 /* 收尾判定必须在**最后**。
    R26 审计实测：这一块原本在 [57]/[58]/[59] 之前（那三组是后来追加到文件末尾的），
@@ -4002,6 +3945,14 @@ console.log("");
 /* 「不适用」的总额度也在这里判，不放在 [47] 里：
    [49] 的 na（已安装的包没有 .git）发生在 [47] 之后，放在 [47] 里会漏数一个。 */
 const SKIP_CAP = 7;
+/* vendor 缺失这一类单独设零容忍：仓库侧 vendor 在，它们就不该出现。 */
+IN_REPO
+  ? (skippedVendor === 0
+      ? ok("仓库侧无 vendor 型不适用（vendor 在，七组结构检查必须真跑）")
+      : bad(`仓库侧出现 ${skippedVendor} 组 vendor 型不适用 —— vendor 被改名/删除，七组结构检查正在静默消失`))
+  : (skippedVendor <= 7
+      ? ok(`包内 vendor 型不适用 ${skippedVendor} 组（无 vendor，上限 7）`)
+      : bad(`包内 vendor 型不适用 ${skippedVendor} 组，超过 7`));
 skipped <= SKIP_CAP
   ? console.log(`  ✓ 全程不适用 ${skipped} 组（上限 ${SKIP_CAP}）`)
   : bad(`不适用 ${skipped} 组，超过上限 ${SKIP_CAP} —— 「不适用」正在被当挡箭牌`);

@@ -51,7 +51,8 @@
         out.unknowns = list.slice(0, limit)
       } catch (e) { out.errors.push('unknowns: ' + String((e && e.message) || e)) }
       /* 三个数字都是 0 且一条记录都没有 → 是"还没开始记账"，不是"全部核实完毕"。
-         这两种状态在面板上必须长得不一样，否则空白页会被读成绿灯。 */
-      out.empty = out.total === 0 && out.unknown_total === 0
+         这两种状态在面板上必须长得不一样，否则空白页会被读成绿灯。
+         查询失败时数字也是 0 —— 那是"核不了"，不是"账本空"，不能算 empty。 */
+      out.empty = out.total === 0 && out.unknown_total === 0 && out.errors.length === 0
       return out
     }

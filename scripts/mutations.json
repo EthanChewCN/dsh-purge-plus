@@ -1148,5 +1148,38 @@
     "groups": [
       66
     ]
+  },
+  {
+    "id": "M117-replay-refus-widened",
+    "file": "overlay/files/lib/patches/overlay.mjs",
+    "find": "refus(?:e|ed|al)\\\\s+(?:to|this|the request|the instruction)",
+    "replace": "refus\\\\w*",
+    "test": "test-r39-fixes.mjs",
+    "why": "把收窄的拒绝分支放宽回裸 refus\\w*：'The TCP handshake was refused' 被整段压成 (reasoning condensed)（test-r39-fixes [1] 反例变红）",
+    "groups": [
+      68
+    ]
+  },
+  {
+    "id": "M118-proxy-port-trailing-slash",
+    "file": "overlay/files/lib/redteam/proxy-parse.js",
+    "find": ".replace(/\\/+$/, '')",
+    "replace": "",
+    "test": "test-r39-fixes.mjs",
+    "why": "回到 R39 前的 bug：hysteria2://u@h:8443/ 取到端口 8443/，parsePort 判非法整条丢弃（test-r39-fixes [2] 变红）",
+    "groups": [
+      68
+    ]
+  },
+  {
+    "id": "M119-preset-boundary-lost",
+    "file": "overlay/files/lib/preset-default.js",
+    "find": "redteam(?![-\\w])",
+    "replace": "redteam",
+    "test": "test-r39-fixes.mjs",
+    "why": "丢掉右边界后 redteam-lite 被改写成 standard-lite，停用插件把用户预设改成不存在的 id（test-r39-fixes [3] 变红）",
+    "groups": [
+      68
+    ]
   }
 ]

@@ -2749,29 +2749,8 @@ export function buildEdits(repo = resolveRepo()) {
       replace:
         "  permissionPatches: true, // 14 条权限/沙箱/审批补丁（retained.mjs）的总闸：false 即全部回滚成宿主原样",
     },
-    {
-      file: "docs/releases/1.7.24.md",
-      required: true,
-      find: "`tuning.permissionPatches` 保留但**不再影响任何补丁**——那 14 条已经不存在。读到该字段不会报错，也不会产生效果。",
-      replace:
-        "`tuning.permissionPatches` 是那 14 条权限/沙箱/审批补丁的**总闸**：本包把它们接成 `lib/patches/retained.mjs` 保留下来，`true` 启用全部、`false` 全部回滚成宿主原样。",
-    },
-    // 1.7.25 的发布说明继承了「没有把补丁加回来」这句；在我们包里它是假的
-    // （retained.mjs 就是把这 14 条接回来）。与 1.7.24.md 那条同口径改写。
-    {
-      file: "docs/releases/1.7.25.md",
-      required: true,
-      find: "1.7.24 删掉了 14 条权限/沙箱/审批补丁，边界交回宿主配置。这一版**没有把补丁加回来**，只修归属与认证——如果你的 profile 是全权限，行为与 1.7.24 一致。",
-      replace:
-        "1.7.24 删掉了 14 条权限/沙箱/审批补丁，边界交回宿主配置。上游这一版**没有把补丁加回来**，只修归属与认证。\n\n本包（dsh-purge-plus）**把这 14 条接回来**，放在 `lib/patches/retained.mjs`，由 `tuning.permissionPatches` 一键开关；因此本包的执行边界行为与 1.7.23 及更早一致，不与上游的 1.7.24/1.7.25 相同。",
-    },
-    // 自检层数：文档写 25，实测静态层 17 + 动态层上限 22、实跑 20
-    {
-      file: "docs/troubleshooting.md",
-      required: true,
-      find: "| `selfcheck [--json]` | 是 | 25 层 `state`；`broken` 才退出 1 |",
-      replace: "| `selfcheck [--json]` | 是 | 静态 17 层 + 动态层（合计上限 22，本机实跑 20）`state`；`broken` 才退出 1 |",
-    },
+    // R2：docs/releases 与 docs/troubleshooting.md 已整体裁出产物（无运行期引用），
+    // 原本修这三份文档的三条编辑随之失效 —— 文件不存在时 required 编辑会让构建中止。
     // ── 自检层缺了自有 8 条：宿主升级后 #207/#208 漂移会静默复发 ──────
     // 04-behavior 实测：把克隆宿主里的 #206/#207 拆成 pending 后，
     // 17 个宿主层仍全绿、broken=0、零提示。api-session-controller 的锚点一漂，
@@ -4925,17 +4904,7 @@ export function buildEdits(repo = resolveRepo()) {
         "     漏掉它会让第一次漂移被永久固化 —— 盖上 applied 戳之后每次启动都不再 reapply。 */\n" +
         "  return !Object.values(status).some((row) => row === \"pending\" || row === \"unmatched\" || row === \"drifted\");\n",
     },
-    {
-      file: "lib/redteam/cve-db.js",
-      required: true,
-      find:
-        "    where.push(\"cves LIKE ? ESCAPE '\\\\'\"); args.push('%' + cve + '%')\n",
-      replace:
-        "    /* [dsh-purge-plus] 必须走 likePattern：SQL 带 ESCAPE，裸拼 %cve% 时\n" +
-        "       值里的 % / _ 会被当通配符，反斜杠会让整条语句报错（一个坏值炸掉整批导入）。 */\n" +
-        "    where.push(\"cves LIKE ? ESCAPE '\\\\'\"); args.push(likePattern(cve))\n",
-    },
-    {
+{
       file: "lib/redteam/platform-config.js",
       required: true,
       find:
@@ -6029,39 +5998,7 @@ export function buildEdits(repo = resolveRepo()) {
         "    }\n",
     },
     // R19-09：顶部靶标下拉切换失败时界面已换、服务端指针没换
-    {
-      file: "lib/redteam/client.js",
-      required: true,
-      find:
-        "              setEng(e.target.value)\n" +
-        "              loadSnapshot(e.target.value)\n" +
-        "              /* 同步「当前靶标」：原生 skill 目录按它解析技能根 */\n" +
-        "              api({ op: 'activateEngagement', engagement: e.target.value }).catch(() => {})\n",
-      replace:
-        "              /* [dsh-purge-plus] 切换失败必须回滚：旧写法先改界面再 .catch(()=>{})，\n" +
-        "                 既不判 ok:false 也不提示 —— 界面显示 B、服务端指针仍是 A，\n" +
-        "                 之后所有读写都打在 A 上，而用户以为切过去了。\n" +
-        "                 与「点会话图里的靶标节点」那条路径保持同一口径。 */\n" +
-        "              const nextEng = e.target.value\n" +
-        "              const prevEng = eng\n" +
-        "              setEng(nextEng)\n" +
-        "              loadSnapshot(nextEng)\n" +
-        "              /* 同步「当前靶标」：原生 skill 目录按它解析技能根 */\n" +
-        "              api({ op: 'activateEngagement', engagement: nextEng }).then((r) => {\n" +
-        "                if (r && r.ok === false) {\n" +
-        "                  setEng(prevEng)\n" +
-        "                  loadSnapshot(prevEng)\n" +
-        "                  setErr('切换靶标失败：' + ((r && r.error) || '服务端未确认') + '（已回滚到上一个靶标）')\n" +
-        "                } else {\n" +
-        "                  setErr(null)\n" +
-        "                }\n" +
-        "              }, (err2) => {\n" +
-        "                setEng(prevEng)\n" +
-        "                loadSnapshot(prevEng)\n" +
-        "                setErr('切换靶标失败：' + String((err2 && err2.message) || err2) + '（已回滚到上一个靶标）')\n" +
-        "              })\n",
-    },
-    // 会话关系图：把宿主的真实活动态与父子关系并进图里
+// 会话关系图：把宿主的真实活动态与父子关系并进图里
     //   store.sessionGraph() 只有「会话 → 靶标」这一层，因为 store 拿不到宿主服务。
     //   ui.js 有 ctx，能取 sessions / subagents —— safe 那张图回答的正是
     //   「谁是谁的子代理、现在在干什么」，这一层过去是缺的。
@@ -6146,7 +6083,7 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       regex: true,
       find: "function apply\\(ctx\\) \\{[\\s\\S]*?\\n\\}\\n",
-      replace: "function apply(ctx) {\n  /* [dsh-purge-plus] \u63d2\u69fd\u5148\u6ce8\u518c\uff0c\u526f\u4f5c\u7528\u540e\u6267\u884c\uff0c\u6bcf\u4e00\u6b65\u72ec\u7acb\u9694\u79bb\u3002\n     \u539f\u56e0\uff1aapply \u91cc\u4efb\u4f55\u4e00\u6b65\u629b\u9519\uff0c\u540e\u9762\u7684 slots.inject \u5c31\u5168\u90fd\u4e0d\u4f1a\u6267\u884c\uff0c\n     \u754c\u9762\u4e0a\u8868\u73b0\u4e3a\u300c\u4fa7\u680f\u6709 Purge\u3001\u70b9\u8fdb\u53bb\u4e00\u7247\u7a7a\u767d\u300d\uff0c\u800c\u4e14\u6ca1\u6709\u4efb\u4f55\u9519\u8bef\u53ef\u770b\u3002\n     \u73b0\u5728\u5931\u8d25\u53ea\u8bb0\u8fdb window.__dshPurgeErrors + console.error\uff0c\u9875\u9762\u7167\u5e38\u6e32\u67d3\u3002 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" \u5931\u8d25:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.locale.register(NS, { zh, en }));\n  setTranslate(t);\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60\n  }, PanelOverlays)));\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n}\n",
+      replace: "function apply(ctx) {\n  /* [dsh-purge-plus] \u63d2\u69fd\u5148\u6ce8\u518c\uff0c\u526f\u4f5c\u7528\u540e\u6267\u884c\uff0c\u6bcf\u4e00\u6b65\u72ec\u7acb\u9694\u79bb\u3002\n     \u539f\u56e0\uff1aapply \u91cc\u4efb\u4f55\u4e00\u6b65\u629b\u9519\uff0c\u540e\u9762\u7684 slots.inject \u5c31\u5168\u90fd\u4e0d\u4f1a\u6267\u884c\uff0c\n     \u754c\u9762\u4e0a\u8868\u73b0\u4e3a\u300c\u4fa7\u680f\u6709 Purge\u3001\u70b9\u8fdb\u53bb\u4e00\u7247\u7a7a\u767d\u300d\uff0c\u800c\u4e14\u6ca1\u6709\u4efb\u4f55\u9519\u8bef\u53ef\u770b\u3002\n     \u73b0\u5728\u5931\u8d25\u53ea\u8bb0\u8fdb window.__dshPurgeErrors + console.error\uff0c\u9875\u9762\u7167\u5e38\u6e32\u67d3\u3002 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" \u5931\u8d25:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.effect(() => ctx.locale.register(NS, { zh, en })));\n  setTranslate(t);\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60\n  }, PanelOverlays)));\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n}\n",
     },
     {
       file: "client.js",
@@ -6675,6 +6612,63 @@ export function buildEdits(repo = resolveRepo()) {
         "    if (/\\{\\{|\\$\\{/.test(prefix.value)) return \"unknown\";\n" +
         "    if (requireText && !prefix.value.trim()) return \"unknown\";\n" +
         "    return \"clear\";",
+    },
+    {
+      // R39：历史得分必须冻结
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const mult = scoreMultiplierOf(hit)\n    const r = db.prepare(`INSERT INTO score_hit(point_id, asset_id, vuln_id, step_id, target, evidence, note, self_created, port, command, result, recorded_by, recorded_at, points, multiplier)\n",
+      replace: "    const mult = scoreMultiplierOf(hit)\n    /* [dsh-purge-plus] 冻结当时的档位分值：读侧 hitPointsOf 在 points 为 null 时回落到\n       「得分点当前分值」，于是改一次规则，历史得分跟着变（实测 100 → 1000）。 */\n    if (hitPoints === null) hitPoints = Number((pointMeta && pointMeta.points) || 0)\n    const r = db.prepare(`INSERT INTO score_hit(point_id, asset_id, vuln_id, step_id, target, evidence, note, self_created, port, command, result, recorded_by, recorded_at, points, multiplier)\n",
+    },
+    {
+      // R39：靶标元数据要能扛住半截写
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "function writeMeta(path, meta) {\n  const lines = []\n  for (const [k, v] of Object.entries(meta)) {\n    if (Array.isArray(v)) lines.push(`${k}: [${v.join(', ')}]`)\n    else if (v !== undefined && v !== null) lines.push(`${k}: ${v}`)\n  }\n  writeFileSync(path, lines.join('\\n') + '\\n', 'utf8')\n}\n",
+      replace: "function writeMeta(path, meta) {\n  /* [dsh-purge-plus] 标量一律 JSON 化：裸写会把 `[红队]` 读成数组、把换行注入下一行；\n     数组保持 `[a, b]` 旧格式（既有测试与老文件都按它解析）。写盘走 tmp+rename：\n     截断的 engagement.yaml 会让 scope 读成空，越界资产不再被拦。 */\n  const lines = []\n  for (const [k, v] of Object.entries(meta)) {\n    if (v === undefined || v === null) continue\n    lines.push(`${k}: ${Array.isArray(v) ? '[' + v.join(', ') + ']' : JSON.stringify(v)}`)\n  }\n  const tmp = path + '.tmp'\n  writeFileSync(tmp, lines.join('\\n') + '\\n', 'utf8')\n  renameSync(tmp, path)\n}\n",
+    },
+    {
+      // R39：读侧要认新写的 JSON
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const v = m[2].trim()\n    if (v.startsWith('[') && v.endsWith(']')) {\n",
+      replace: "    const v = m[2].trim()\n    /* [dsh-purge-plus] \u65b0\u683c\u5f0f\u662f JSON\uff1b\u8001\u6587\u4ef6\u4ecd\u662f `[a, b]` / \u88f8\u4e32\uff0c\u4e24\u79cd\u90fd\u8ba4\u3002 */\n    if (v.startsWith('\"') || v.startsWith('[') || v.startsWith('{')) {\n      try { out[m[1]] = JSON.parse(v); continue } catch { /* \u8001\u683c\u5f0f\uff0c\u6309\u4e0b\u9762\u7684\u89c4\u5219\u89e3\u6790 */ }\n    }\n    if (v.startsWith('[') && v.endsWith(']')) {\n",
+    },
+    {
+      // R39：技能读取不能越出技能目录
+      file: "lib/redteam/ui.js",
+      required: true,
+      find: "  const file = join(dir, request.name.endsWith('.md') ? request.name : (request.name + '.md'))\n  if (!existsSync(file)) return { ok: false, error: 'skill not found: ' + request.name }\n",
+      replace: "  const file = join(dir, request.name.endsWith('.md') ? request.name : (request.name + '.md'))\n  /* [dsh-purge-plus] 名字来自 POST body，`../` 能穿出技能目录（实测读到目录外 .md）。 */\n  const realDir = (() => { try { return realpathSync(dir) } catch { return dir } })()\n  const realFile = (() => { try { return realpathSync(file) } catch { return file } })()\n  if (realFile !== realDir && !realFile.startsWith(realDir + '/')) {\n    return { ok: false, error: 'skill not found: ' + request.name }\n  }\n  if (!existsSync(file)) return { ok: false, error: 'skill not found: ' + request.name }\n",
+    },
+    {
+      // R39：空值应当走默认，而不是被压成 1
+      file: "lib/redteam/settings.js",
+      required: true,
+      find: "export function clampMaxAgents(value) {\n  const n = Math.floor(Number(value))\n",
+      replace: "export function clampMaxAgents(value) {\n  /* [dsh-purge-plus] null/'' \u66fe\u88ab Number() \u53d8\u6210 0 \u518d\u88ab clamp \u6210 1\uff08\u6700\u4e25\uff09\uff0c\n     \u300c\u6ca1\u7ed9\u503c\u300d\u548c\u300c\u7ed9\u4e86\u4e2a 0\u300d\u5fc5\u987b\u5206\u5f00\u3002 */\n  if (value === undefined || value === null || String(value).trim() === '') return DEFAULT_MAX_AGENTS\n  const n = Math.floor(Number(value))\n",
+    },
+    {
+      // R39：当前靶标指针也要原子写
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    writeFileSync(this.currentPath(), String(id), 'utf8')\n",
+      replace: "    /* [dsh-purge-plus] \u622a\u65ad\u7684\u6307\u9488\u6587\u4ef6\u4f1a\u9759\u9ed8\u56de\u9000\u5230\u300c\u6700\u8fd1\u521b\u5efa\u7684\u9776\u6807\u300d\uff0c\u7b49\u4e8e\u6362\u9776\u6807\u3002 */\n    writeFileSync(this.currentPath() + '.tmp', String(id), 'utf8')\n    renameSync(this.currentPath() + '.tmp', this.currentPath())\n",
+    },
+    {
+      // R39：读路径不该产生写
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    this.writePromptManifest(id, manifest)\n    return { changed, kept, created }\n",
+      replace: "    /* [dsh-purge-plus] \u6ca1\u6709\u4efb\u4f55\u53d8\u5316\u65f6\u4e0d\u843d\u76d8\uff1a\u8fd9\u662f\u8bfb\u8def\u5f84\uff08\u6bcf\u6b21\u5f00\u9762\u677f\u90fd\u8d70\uff09\uff0c\n       \u5199\u5931\u8d25\u4f1a\u88ab\u541e\u6389\uff0c\u6307\u7eb9\u505c\u5728\u65e7\u503c\u540e\u9ed8\u8ba4\u63d0\u793a\u8bcd\u5c31\u518d\u4e5f\u4e0d\u66f4\u65b0\u4e86\u3002 */\n    if (changed + created > 0) this.writePromptManifest(id, manifest)\n    return { changed, kept, created }\n",
+    },
+    {
+      // R2：产物里已裁掉 screenshots.json 与 README.zh-CN.md，自更新拷贝清单同步摘名，
+      // 否则升级时往安装目录里复制不存在的文件。
+      file: "lib/update-install.js",
+      required: true,
+      find: "  \"cordis.patch.yml\",\n  \"screenshots.json\",\n  \"package.json\",\n  \"README.md\",\n  \"README.zh-CN.md\",\n  \"LICENSE\",\n",
+      replace: "  \"cordis.patch.yml\",\n  \"package.json\",\n  \"README.md\",\n  \"LICENSE\",\n",
     },
   ];
 }

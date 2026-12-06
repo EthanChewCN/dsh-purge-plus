@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **439 条**（required 439 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **442 条**（required 442 / required:false 0）
 //       - snippet 注入点：§3c **55 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -104,6 +104,53 @@ fs.cpSync(OVERLAY_FILES, PKG, { recursive: true });
   walk(OVERLAY_FILES, "");
 }
 log(`✓ overlay/files 覆盖完成`);
+
+/* R39：社区版的 lib/redteam/client.js 是**源占位文件** —— 文件头自述不再作为独立
+   浏览器模块加载，package.json 也没有导出它，271 KB、运行时零加载。
+   代价是它会骗人：一条本该修线上靶标下拉框的编辑打在了它身上（#398），
+   于是线上 bug 连续几版都"已修"。直接从产物里去掉，留着还会有人往里写。 */
+for (const rel of ["lib/redteam/client.js"]) {
+  const fp = path.join(PKG, rel);
+  if (!fs.existsSync(fp)) die(`裁剪：${rel} 不存在 —— 上游改了结构，先核对再删这条`);
+  fs.rmSync(fp);
+  log(`✓ 裁剪不加载的源占位文件 ${rel}`);
+}
+
+/* R2 产物瘦身：vendor 快照把上游开发期内容原样带进了包 —— 59 个上游 CI/安装
+   脚本、150+ 篇上游维护/发布文档、locale 目录、市场元数据，合计约 3 MB（过半 tgz）。
+   保留规则只有一条：运行期有引用才留下（逐个 grep 产物 lib/bin/client.js 取证，
+   清单与证据见 docs/refactor/02-r2-trim.md）：
+   · scripts/ 只留 redteam-setup.sh（installSetupScript 的落盘源）与
+     export-engagement-report.mjs（导出报告 CLI）—— §2d 会把本仓验收脚本
+     重新拷进来，这里先整目录清掉，不留「两份 scripts」；
+   · docs/ 只留许可硬约束两件（docs/LICENSING.md §2「绝不能删」）与
+     INSTALLATION.md（lib/install-registry.js 的报错文案指到它）；
+   · locale/、screenshots.json、README.zh-CN.md 无任何运行期引用
+     （README.zh-CN.md 是上游社区版文案，留着只会让人以为装错了包）。
+   上游升级若新增了被运行期引用的文件，往对应 keep 集合里补名。 */
+{
+  const trimDir = (rel, keep) => {
+    const dir = path.join(PKG, rel);
+    for (const name of keep) {
+      if (!fs.existsSync(path.join(dir, name))) die(`裁剪：${rel}/${name} 不存在 —— 上游改了结构，先核对再裁`);
+    }
+    let dropped = 0;
+    for (const name of fs.readdirSync(dir)) {
+      if (keep.includes(name)) continue;
+      fs.rmSync(path.join(dir, name), { recursive: true, force: true });
+      dropped += 1;
+    }
+    log(`✓ ${rel}/ 裁剪 ${dropped} 项（保留 ${keep.length}：${keep.join("、")}）`);
+  };
+  trimDir("scripts", ["redteam-setup.sh", "export-engagement-report.mjs"]);
+  trimDir("docs", ["redteam-upstream-LICENSE", "redteam-upstream-DISCLOSURE", "INSTALLATION.md"]);
+  for (const rel of ["locale", "screenshots.json", "README.zh-CN.md"]) {
+    const fp = path.join(PKG, rel);
+    if (!fs.existsSync(fp)) die(`裁剪：${rel} 不存在 —— 上游改了结构，先核对再删这条`);
+    fs.rmSync(fp, { recursive: true });
+    log(`✓ 裁剪无引用项 ${rel}`);
+  }
+}
 
 /* 随包的数据文件与独立构建器：清单同样来自 build-inputs.mjs 的 SHIPPED_DATA。
    R26 之前这里是三段手写的拷贝代码，各自一句 log —— 新增一个数据文件就得记得
@@ -296,10 +343,8 @@ log(`✓ 用户可见文案去上游品牌（${BRAND_FIXES.length} 条）`);
 // ── 3c. 演练台：移植 safe 的「凭据与文件」页 ────────────────────────
 // 代码块放在 overlay/snippets/artifacts-tab.js（长段 JSX，不适合塞进字符串数组）。
 //
-// 同一个 UI 在本包里有**两份编译产物**：
-//   lib/redteam/client.js  独立全屏窗口用，hyperscript 叫 h，hooks 走 React.useState
-//   client.js              面板内嵌那份，hyperscript 叫 h2，hooks 走 import_react2.default.useState
-// 两份都要改，否则「面板里点开」和「全面浏览新窗口」会看到不一样的页签。
+// R39 起本包只有一份 UI 产物：lib/redteam/client.js（上游源占位）已在 §2b 裁掉，
+// 55 条 SNIPPETS 全部注入 client.js（dialect 恒为 "panel"）。
 const SNIPPET_DIR = path.join(ROOT, "overlay", "snippets");
 const snippetCache = new Map();
 function readSnippet(name) {
@@ -307,8 +352,6 @@ function readSnippet(name) {
   if (!snippetCache.has(key)) snippetCache.set(key, fs.readFileSync(path.join(SNIPPET_DIR, key), "utf8"));
   return snippetCache.get(key);
 }
-const SNIPPET_SRC = readSnippet("artifacts-tab.js");
-
 /** 把 snippet 适配到某一份产物的方言。 */
 /* 演练台 IIFE 的作用域边界。
  *
@@ -330,8 +373,7 @@ function drillSpan(text) {
   return start < 0 ? null : [start, end];
 }
 
-function adaptSnippet(text, dialect, scope = "drill") {
-  if (dialect === "redteam") return text;
+function adaptSnippet(text, scope = "drill") {
   const dedent = (s) =>
     s.split("\n").map((line) => (line.startsWith("  ") ? line.slice(2) : line)).join("\n");
   if (scope === "top") {
@@ -984,7 +1026,7 @@ for (const sn of SNIPPETS) {
   const at = src.indexOf(sn.anchor);
   const scope = at > span[0] && at < span[1] ? "drill" : "top";
   if (sn.src && sn.dialect === "panel") scopeCount[scope] = (scopeCount[scope] || 0) + 1;
-  const body = sn.text !== undefined ? sn.text : adaptSnippet(readSnippet(sn.src || "artifacts-tab.js"), sn.dialect, scope);
+  const body = sn.text !== undefined ? sn.text : adaptSnippet(readSnippet(sn.src || "artifacts-tab.js"), scope);
   const next = sn.mode === "before" ? src.replace(sn.anchor, () => body + sn.anchor)
     : sn.mode === "replace" ? src.replace(sn.anchor, () => body)
     : src.replace(sn.anchor, () => sn.anchor + body);
@@ -1046,6 +1088,11 @@ pkg.plus = {
 // Apache-2.0 §4(a)(c)(d)：许可全文与 NOTICE 必须随发行物走。
 for (const extra of ["NOTICE-PLUS.md", "NOTICE-SAFE.txt", "LICENSE-SAFE-APACHE-2.0.txt", "LICENSE-PLUS.txt", "NOTICE"]) {
   if (Array.isArray(pkg.files) && !pkg.files.includes(extra)) pkg.files.push(extra);
+}
+// R2：被 §2b 裁掉的条目同步移出 files，免得清单指向不存在的路径。
+if (Array.isArray(pkg.files)) {
+  const trimmed = new Set(["screenshots.json", "README.zh-CN.md", "locale"]);
+  pkg.files = pkg.files.filter((f) => !trimmed.has(f));
 }
 // [dsh-purge-plus] 剔除装配包里的死脚本。
 // vendor 快照不含 test/ 与 packages/purge-panel/，但基座 package.json 的

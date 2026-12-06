@@ -58,8 +58,11 @@ function repairSelectedDefaultInYaml(text, fallback = FALLBACK_PRESET) {
      `acme/standard` 去找会找不到（预设是按包命名空间解析的）。
      fallback 自己带斜杠时不再加前缀，避免 `acme/acme/standard`。 */
   const keepPrefix = !String(fallback).includes("/");
+  /* 右边界必须有：`redteam-lite` 也是以 `redteam` 开头，只改前半截会得到
+     `standard-lite` —— 一个不存在的预设，宿主 resolve() 直接硬抛。
+     与 isOwnedPresetId 同口径（它也是精确匹配，不认前缀）。 */
   const next = src.replace(
-    /(selectedDefault\s*:\s*)(["']?)((?:[\w.-]+\/)?)redteam\2/gi,
+    /(selectedDefault\s*:\s*)(["']?)((?:[\w.-]+\/)?)redteam(?![-\w])\2/gi,
     (_m, head, quote, prefix) => `${head}${quote}${keepPrefix ? prefix : ""}${fallback}${quote}`,
   );
   return { text: next, changed: next !== src };
