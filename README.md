@@ -83,7 +83,7 @@ DeepSeek Harness 不只是把提示词转发给模型。它会在运行期重写
 | **红队事实库与工具** | SQLite 事实库、四段式报告、任务板、KEV/CVE/模板情报、证据账本、会话图与代理池；后端 **114 个 op**，UI 引用均可解析；另有 **85 个** `redteam_*` 工具供 agent 直接调用。代理池只做配置与 TCP 探测，不改系统网络、不启动代理引擎。 |
 | **技能与提示词增强** | **40 个**红队技能；提示词增强路由常驻，缺少 LLM 时返回明确错误，不静默退化成假改写。 |
 | **在线更新** | 以 GitHub `/releases/latest` 为默认目标，tgz 必须通过 `SHA256SUMS.txt` 或 GitHub 官方资产 digest 的 SHA-256 校验；手动检查强刷缓存，陈旧或未确认 Latest 时阻止默认/自动安装，人工显式选择版本仍可回滚。 |
-| **可验证性** | **72 组只读验收**、62 个行为回归脚本、**106 条**变异故障注入全检出；断言基线合计 **2009 条**（逐脚本棘轮，少一条即红），验收自身另有逐组运行时棘轮（哪一组一条断言都没执行会被抓）。发行包约 **2.0 MB**。 |
+| **可验证性** | **73 组只读验收**、62 个行为回归脚本、**107 条**变异故障注入全检出；断言基线合计 **2013 条**（逐脚本棘轮，少一条即红），验收自身另有逐组运行时棘轮（哪一组一条断言都没执行会被抓）。发行包约 **2.0 MB**。 |
 
 <details>
 <summary><strong>展开：14 个演练台页签</strong></summary>
@@ -298,7 +298,7 @@ dsh plugin --profile desktop add "$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
 git clone https://github.com/EthanChewCN/dsh-purge-plus.git
 cd dsh-purge-plus
 node scripts/build.mjs      # → dist/dsh-purge-plus-<版本>.tgz
-node scripts/verify.mjs     # 72 组只读验收，不动宿主
+node scripts/verify.mjs     # 73 组只读验收，不动宿主
 ```
 
 两条都绿之后，用产物 tgz 走方式 A 的第 ③④⑤ 步：
@@ -436,7 +436,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | 换 vendor | 整目录替换 `vendor/community` | — |
 | 重放 overlay | 442 条锚点编辑逐条插入 | 命中数不符 → **构建中止**，打印文件与锚点 |
 | 重建 | vendor + overlay → `dist/package` → tgz | 断言不符 → 中止 |
-| 验收 | 72 组只读检查 | 任一组红 → 非零退出 |
+| 验收 | 73 组只读检查 | 任一组红 → 非零退出 |
 
 锚点「恰好命中 N 次」是硬约束：命中 0 次 = 宿主升级后锚点烂了；命中 ≥2 次 = 会打歪。两种情况都直接失败。
 
@@ -456,7 +456,17 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 node scripts/verify.mjs
 ```
 
-全部 72 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）：
+全部 73 组都写在 `scripts/verify.mjs` 里，下面只是**节选**（挑读者最可能踩的几条）。
+
+**没有 DSH 的机器**（第三方复核、CI、别的操作系统）加 `--no-host`：
+
+```bash
+node scripts/verify.mjs --no-host
+```
+
+宿主相关的 4 组（[3] 宿主定位 / [4] 补丁状态 / [5] 锚点预演 / [6] 入口加载）会明确报
+「不适用（--no-host）」并**单独计数**，不占「不适用」的总额度；其余组照跑 ——
+产物完整性、契约、补丁表、文档对账都不依赖宿主。
 
 | # | 检查 | 失败意味着 |
 | :--- | :--- | :--- |
@@ -473,7 +483,7 @@ node scripts/verify.mjs
 | 32 | 文档与产物一致性（页签数 / 分组数 / 自有补丁清单 / 悬空文件引用） | README 描述的东西产物里没有 |
 | 33 | 回归测试汇总（62 个 `test-*.mjs` 一起跑） | 行为坏了而验收照样绿 |
 | 34 | `engines.node` 与代码里 `node:sqlite` 的 import 对齐 | 声明支持的 Node 版本装下去会直接崩 |
-| 46 | 变异故障注入（106 条变异全部被检出） | 回归脚本被改坏都没人发现，验收空转 |
+| 46 | 变异故障注入（107 条变异全部被检出） | 回归脚本被改坏都没人发现，验收空转 |
 | 47 | 行为归属 + **逐组断言下限** | 某组断言被掏空但总量还够、或用注释把计数凑齐 |
 | 48 | 变异认领覆盖（每个行为组、每条回归脚本都有变异守护） | 某条修复实际上没有任何验收组认领 |
 | 49 | 构建输入单源（`build-inputs.mjs` 只有一份清单） | 清单被抄第二份（单/双引号/拼接都算） |
@@ -514,7 +524,7 @@ overlay/snippets/          注入产物的长段代码（页签、图表、报�
 overlay/edits.mjs          442 条锚点编辑清单
 overlay/repo.json          仓库坐标 + 本仓库修订号
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         72 组只读验收
+scripts/verify.mjs         73 组只读验收
 scripts/check-rebuild.mjs  克隆重建一致性（发布前跑一次）
 scripts/test-*.mjs         62 个行为回归（被 verify [33] 汇总执行）
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → 本机 CVE 底库

@@ -56,6 +56,15 @@ const AI_BASE = process.env.DSH_BASE
 
 let failed = 0;
 let skipped = 0;
+/* 「不适用」的总额度。判定在文件末尾，定义放这里是因为 [70] 也要读它。 */
+const SKIP_CAP = 7;
+/* --no-host：在没有 DSH 的机器上跑验收（第三方复核、CI、别的操作系统）。
+   宿主相关的四组（[3] 定位 / [4] 补丁状态 / [5] 锚点预演 / [6] 入口加载）
+   明确报「不适用（--no-host）」并**单独计数**：它们挤进 SKIP_CAP 的话，
+   包内 7 组已满，无宿主立刻撞上限 —— --no-host 自己变成红（审计 P2）。
+   其余组照跑：产物完整性、契约、补丁表、文档对账都不依赖宿主。 */
+const NO_HOST = process.argv.includes("--no-host");
+let skippedHost = 0;
 /* R39：运行时逐组计数。
    [47] 数的是**源码文本**里的 ok(/bad(，所以把整组包进 `if (false) { … }` 时，
    断言一条都不执行，而账分毫不差（实测：47 条断言停摆，门禁仍报 OK）。
@@ -79,6 +88,13 @@ const IN_REPO = ROOT !== PKG && fs.existsSync(path.join(ROOT, "vendor", "communi
    会被 [69] 误判成零执行组而红（2026-12-08 包内自证实测）。 */
 const naGroups = new Set();
 const na = (m) => { skipped += 1; if (RT.cur) naGroups.add(RT.cur); console.log(`  ○ 不适用：${m}`); };
+/* --no-host 跳过的宿主检查：与 na 分开记账，否则「没有宿主」这件事会吃掉
+   本已用满的 7 组额度，把 --no-host 变成必然失败。 */
+const naHost = (m) => {
+  skippedHost += 1;
+  if (RT.cur) naGroups.add(RT.cur);
+  console.log(`  ○ 不适用（--no-host）：${m}`);
+};
 /* 因「仓库侧才有 vendor/」而报的不适用单独记账：这类恰好 7 条，等于把 SKIP_CAP
    填满 —— 删掉 vendor 就能让七组结构检查集体消失而验收全绿（R39 实测）。
    仓库模式下它们一条都不该出现。 */
@@ -183,21 +199,26 @@ console.log("[2b] 预设模板插件名");  // 结构
 // ── 3. 宿主定位 ─────────────────────────────────────────────────
 console.log("[3] 真实宿主 --status");  // 结构
 let status = "";
-try {
-  status = execFileSync(process.execPath, ["bin/dsh-purge.js", "--status"], {
-    cwd: PKG, encoding: "utf8",
-    env: { ...process.env, DSH_SURFACE: "desktop", DSH_BASE: AI_BASE },
-  });
-  ok("--status 执行成功");
-} catch (e) {
-  bad(`--status 失败：${e.stderr || e.message}`);
+if (NO_HOST) {
+  naHost("不读真实宿主（--no-host）");
+} else {
+  try {
+    status = execFileSync(process.execPath, ["bin/dsh-purge.js", "--status"], {
+      cwd: PKG, encoding: "utf8",
+      env: { ...process.env, DSH_SURFACE: "desktop", DSH_BASE: AI_BASE },
+    });
+    ok("--status 执行成功");
+  } catch (e) {
+    bad(`--status 失败：${e.stderr || e.message}`);
+  }
+  if (status.includes(`插件根 / root  ${AI_BASE}`)) ok("宿主根解析正确");
+  else bad("宿主根未解析到预期路径（DSH_SURFACE=desktop 生效？）");
 }
-if (status.includes(`插件根 / root  ${AI_BASE}`)) ok("宿主根解析正确");
-else bad("宿主根未解析到预期路径（DSH_SURFACE=desktop 生效？）");
 
 // ── 4. 自有补丁状态 ─────────────────────────────────────────────
 console.log("[4] 自有补丁状态");  // 结构
-for (const p of r.ours) {
+if (NO_HOST) naHost("补丁状态来自宿主（--no-host）");
+else for (const p of r.ours) {
   const line = status.split("\n").find((l) => l.includes(`[#${p.id}]`));
   if (!line) { bad(`#${p.id} 未出现在状态输出`); continue; }
   /* 只认 applied / already。
@@ -328,7 +349,9 @@ console.log(`  · 本次逐条核了 ${anchorsChecked} 个（补丁 × 文件 ×
      · fileMap 有键却一个锚点都没核到 → 真失败（说明锚点全烂或补丁表全 na）。 */
 const fileMapKeys = Object.keys(fileMap).length;
 if (fileMapKeys === 0) {
-  na("宿主根未定位到 @deepseek-ai 目录，锚点预演无法进行（[3] 已报）");
+  NO_HOST
+    ? naHost("锚点预演要读宿主文件（--no-host）")
+    : na("宿主根未定位到 @deepseek-ai 目录，锚点预演无法进行（[3] 已报）");
 } else if (anchorsChecked === 0) {
   bad(`锚点预演逐条核了 0 个（fileMap 有 ${fileMapKeys} 个键）—— 这一组等于恒绿`);
 }
@@ -340,7 +363,11 @@ if (fileMapKeys === 0) {
 console.log("[6] 插件入口加载（DSH 解析上下文）");  // 结构
 const PROFILE_NM = process.env.DSH_NODE_MODULES
   || path.join(process.env.HOME || "", ".dsh", "profiles", "desktop", "node_modules");
-if (!fs.existsSync(PROFILE_NM)) {
+if (NO_HOST) {
+  /* 无条件跳过，不按「profile 在不在」分叉：--no-host 的语义是「这台机器不验宿主」，
+     宿主恰好在也不能偷偷多验一组，否则同一个参数在不同机器上判据不同。 */
+  naHost("入口加载要 profile 的 node_modules（--no-host）");
+} else if (!fs.existsSync(PROFILE_NM)) {
   bad(`找不到 profile 的 node_modules: ${PROFILE_NM}（设 DSH_NODE_MODULES 覆盖）`);
 } else {
   /* 放临时目录而不是 ROOT/dist：包内模式时 ROOT 就是包根，
@@ -2798,10 +2825,22 @@ console.log("[47] 行为归属（每个验收组都要说明凭什么算数）")
     const structNow = Number(m[2]);
     const floorSrc = fs.readFileSync(path.join(ROOT, "scripts", "check-proof-classes.mjs"), "utf8");
     const floorM = floorSrc.match(/const MIN_STRUCTURAL = (\d+);/);
-    const expectMsg = floorM ? `结构组只有 ${structNow - 1} 个，下限 ${floorM[1]}` : null;
-    expectMsg && challengeOut47.includes(expectMsg)
-      ? ok(`自挑战继续走完整归属统计（${structNow - 1} < 下限 ${floorM[1]}）`)
-      : bad(`自挑战只走了专用错误分支，没有复用完整归属判定（期望 "${expectMsg ?? "找不到 MIN_STRUCTURAL"}"）`);
+    const floor = floorM ? Number(floorM[1]) : null;
+    /* 摘掉 [1] 后结构组 -1。**低于**下限时判定器才会额外报那条下限消息；
+       刚好等于下限（如 30-1=29，下限 29）时不会触发 —— 那时改判「仍打印了完整统计行」，
+       否则每加一个结构组、只要跨过下限边界，这条就假红一次。 */
+    if (floor === null) {
+      bad("找不到 MIN_STRUCTURAL：判定器的下限常量改名了");
+    } else if (structNow - 1 < floor) {
+      const expectMsg = `结构组只有 ${structNow - 1} 个，下限 ${floor}`;
+      challengeOut47.includes(expectMsg)
+        ? ok(`自挑战继续走完整归属统计（${structNow - 1} < 下限 ${floor}）`)
+        : bad(`自挑战只走了专用错误分支，没有复用完整归属判定（期望 "${expectMsg}"）`);
+    } else {
+      challengeOut47.includes("行为归属：") && challengeOut47.includes(`结构 ${structNow - 1}`)
+        ? ok(`自挑战走完整归属统计（结构 ${structNow - 1} 不低于下限 ${floor}，改判统计行）`)
+        : bad(`自挑战输出里没有完整归属统计（结构 ${structNow - 1}）：只走了专用错误分支`);
+    }
   }
   /* 「不适用」的总额度不在这里判 —— [49] 的 na 发生在本组之后，放在这里会漏数一个
      （R26 审计实测：上限报 6、真实 7）。判定统一挪到文件末尾。 */
@@ -3937,6 +3976,36 @@ console.log("[68] R39 合并保真与运行期修复");  // 回归 test-r39-fixe
     : bad("预设 id 正则缺右边界：redteam-lite 会被改成 standard-lite，宿主启动硬抛");
 }
 
+console.log("[70] --no-host 的记账边界");  // 结构
+{
+  /* --no-host 的用途是「这台机器没有 DSH，别把宿主检查算成产物缺陷」。
+     两种失效方式都要红：
+       ① 参数没生效 —— 宿主检查照跑，第三方机器上照样必红，参数等于不存在；
+       ② 生效了却挤进 SKIP_CAP —— 包内 7 组已满，再加一组就撞上限，
+          于是 --no-host 自己成了红。
+     所以宿主型不适用必须与普通不适用分开计数。
+     放在 [69] 之前：本组若被 `if (false)` 包起来，[69] 的零执行判据要能看见它。 */
+  const hostGroups = ["3", "4", "5", "6"];
+  if (NO_HOST) {
+    const missed = hostGroups.filter((g) => !naGroups.has(g));
+    missed.length === 0
+      ? ok(`--no-host：${hostGroups.length} 组宿主检查全部按不适用记账`)
+      : bad(`--no-host 未生效：[${missed.join(",")}] 仍按宿主在场判定`);
+    skippedHost === hostGroups.length
+      ? ok(`宿主型不适用单独计数 ${skippedHost} 组（不占上限 ${SKIP_CAP}）`)
+      : bad(`宿主型不适用计数 ${skippedHost} ≠ ${hostGroups.length}：混进了普通额度或漏记`);
+  } else {
+    /* 参数在 argv 里却没被认出来 —— 门控等于没接（把 NO_HOST 写成 false 就是这种形状）。 */
+    process.argv.includes("--no-host")
+      ? bad("argv 里有 --no-host 但 NO_HOST 没生效：参数成了摆设")
+      : ok("argv 里没有 --no-host，与 NO_HOST=false 一致");
+    skippedHost === 0
+      ? ok("未加 --no-host 时宿主型不适用为 0（宿主检查真跑了）")
+      : bad(`没加 --no-host 却记了 ${skippedHost} 组宿主型不适用`);
+    ok(`--no-host 未启用，宿主检查按在场判定（上限 ${SKIP_CAP} 只数普通不适用）`);
+  }
+}
+
 console.log("[69] 每组都真的执行了断言");  // 结构
 {
   /* [47] 数源码文本，看不见 `if (false) { ...80 条... }`：断言一条不跑，账分毫不差。
@@ -3957,9 +4026,9 @@ console.log("");
    于是它们红了也照样打印「验收通过」并 exit 0 —— README 写的「任一组红 → 非零退出」
    在 [57]–[59] 上是假的。把判定挪到文件末尾，顺序问题从根上消失。 */
 
-/* 「不适用」的总额度也在这里判，不放在 [47] 里：
-   [49] 的 na（已安装的包没有 .git）发生在 [47] 之后，放在 [47] 里会漏数一个。 */
-const SKIP_CAP = 7;
+/* 「不适用」的总额度在这里判，不放在 [47] 里：
+   [49] 的 na（已安装的包没有 .git）发生在 [47] 之后，放在 [47] 里会漏数一个。
+   SKIP_CAP 的定义在文件头部 —— [70] 也要读它。 */
 /* vendor 缺失这一类单独设零容忍：仓库侧 vendor 在，它们就不该出现。 */
 IN_REPO
   ? (skippedVendor === 0
@@ -3971,7 +4040,10 @@ IN_REPO
 skipped <= SKIP_CAP
   ? console.log(`  ✓ 全程不适用 ${skipped} 组（上限 ${SKIP_CAP}）`)
   : bad(`不适用 ${skipped} 组，超过上限 ${SKIP_CAP} —— 「不适用」正在被当挡箭牌`);
+if (NO_HOST) console.log(`  ○ --no-host：${skippedHost} 组宿主相关检查未执行（不计入上限 ${SKIP_CAP}）`);
 
 console.log("");
 if (failed) { console.error(`验收失败：${failed} 项`); process.exit(1); }
-console.log("验收通过（本次全程只读，宿主未被修改）。");
+console.log(NO_HOST
+  ? `验收通过（--no-host：产物自证通过，${skippedHost} 组宿主相关检查未执行）。`
+  : "验收通过（本次全程只读，宿主未被修改）。");

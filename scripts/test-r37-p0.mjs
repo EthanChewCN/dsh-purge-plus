@@ -52,9 +52,32 @@ console.log("[1] 构建凭据（半成品目录不再被当成产物）");
     eq(written.digest, d2, "凭据里记的是写凭据那一刻的摘要");
     eq(mod.readManifest(tmp).version, "0.1.999", "凭据可读回版本号");
 
-    /* tgz 往返：解包后的摘要必须与产物摘要相同 —— 这是 verify 比对 tgz 的依据 */
+    /* 打包参数按 tar 实现选（审计 P1）：`--no-mac-metadata` 是 bsdtar 专有，
+       GNU tar 不认它直接 exit 2 —— 构建死在最后一步。三条判据各自能红：
+         · bsdtar 上必须探测到它 —— 抓「改成读 --help」（bsdtar 的帮助不列隐藏选项）；
+         · 探测返回的每个 flag 都必须被本机 tar 接受 —— 抓硬编码（GNU tar 上会红）；
+         · 真打包能成功且解包摘要一致 —— 抓「探测对了但没传进去」。 */
+    const { tarXattrFlags } = await import(path.join(PKG, "scripts", "tar-flags.mjs"));
+    const flags = tarXattrFlags();
+    Array.isArray(flags) ? ok(`tar 参数按能力探测（${flags.length} 项）`) : bad("tarXattrFlags 没返回数组");
+    const tarVer = execFileSync("tar", ["--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    if (/bsdtar|libarchive/i.test(tarVer)) {
+      flags.includes("--no-mac-metadata")
+        ? ok("bsdtar 上探测到 --no-mac-metadata（读能力，不读 --help）")
+        : bad("bsdtar 上没探测到 --no-mac-metadata：参数剥不掉，产物会重新长出 AppleDouble");
+    } else {
+      ok(`本机 tar 非 bsdtar（${String(tarVer).split("\n")[0].slice(0, 40)}），该判据不适用`);
+    }
+    for (const f of flags) {
+      try {
+        execFileSync("tar", [f, "-cf", os.devNull, "-C", tmp, "package"], { stdio: "ignore" });
+        ok(`tar 接受探测出的 ${f}`);
+      } catch {
+        bad(`探测返回了 tar 不接受的 ${f} —— 硬编码参数会让构建在打包时 exit 2`);
+      }
+    }
     const tgz = path.join(tmp, "t.tgz");
-    execFileSync("tar", ["--no-xattrs", "--no-mac-metadata", "-czf", tgz, "-C", tmp, "package"], { stdio: "ignore" });
+    execFileSync("tar", [...flags, "-czf", tgz, "-C", tmp, "package"], { stdio: "ignore" });
     const ex = path.join(tmp, "ex");
     fs.mkdirSync(ex);
     execFileSync("tar", ["-xzf", tgz, "-C", ex], { stdio: "ignore" });

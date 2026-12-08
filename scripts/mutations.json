@@ -1181,5 +1181,16 @@
     "groups": [
       68
     ]
+  },
+  {
+    "id": "M120-tar-probe-empty",
+    "file": "scripts/tar-flags.mjs",
+    "find": "cached = [\"--no-xattrs\", \"--no-mac-metadata\"].filter((f) => accepts(f, dir));",
+    "replace": "cached = [];",
+    "test": "test-r37-p0.mjs",
+    "why": "探测恒空 = 回到「不传参数」：bsdtar 会重新把 com.apple.provenance 写进每个成员，pnpm 解包后长出 AppleDouble 边车（test-r37-p0 的「bsdtar 上探测到 --no-mac-metadata」变红）",
+    "groups": [
+      65
+    ]
   }
 ]

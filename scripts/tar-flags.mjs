@@ -1,0 +1,49 @@
+// [dsh-purge-plus] tar 的「别把 macOS xattr 写进产物」参数，按 tar 实现的能力选。
+//
+// 为什么不能硬编码（审计 P1，2026-12-08 在 Linux 上复核）：
+//   `--no-mac-metadata` 是 bsdtar(libarchive) 专有选项。GNU tar 不认它，
+//   直接 `tar: unrecognized option '--no-mac-metadata'` 退出 2 —— 构建跑完全部
+//   锚点与注入，死在最后一步打包上。而这条参数的存在理由是真实的：
+//   BSD tar 默认给每个成员写 LIBARCHIVE.xattr.com.apple.provenance，pnpm 的
+//   hoisted 链接器会把它落成 AppleDouble 边车（403 个成员的包装完变 787 个文件，
+//   本机标识也被写进公开产物）。
+//
+// 为什么不用 `tar --help` 探测：
+//   macOS 自带的 bsdtar 3.5.3 **不把这两个选项列进帮助**（实测
+//   `tar --help | grep -- --no-mac-metadata` 退出 1），按帮助判断会把
+//   「支持」误判成「不支持」，产物重新长出 AppleDouble。
+//   所以这里真打一个空归档去试：认这个选项就 exit 0，不认就非 0。
+//   探测只写 os.devNull，不落任何文件。
+
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+
+/** 该 tar 实现是否接受这个选项。给一个真实成员：GNU tar 对空归档会
+    「Cowardly refusing to create an empty archive」退出 2，那会把
+    「支持选项」误判成「不支持」。 */
+function accepts(flag, probeDir) {
+  try {
+    execFileSync("tar", [flag, "-cf", os.devNull, "-C", probeDir, "probe"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let cached = null;
+
+/** 返回 `tar -c` 可用的 xattr 抑制参数；一个都不支持时返回空数组（不传即是安全默认：
+    不写 AppleDouble 的实现本来就不需要这些开关）。 */
+export function tarXattrFlags() {
+  if (cached) return cached;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plus-tar-probe-"));
+  try {
+    fs.writeFileSync(path.join(dir, "probe"), "");
+    cached = ["--no-xattrs", "--no-mac-metadata"].filter((f) => accepts(f, dir));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return cached;
+}

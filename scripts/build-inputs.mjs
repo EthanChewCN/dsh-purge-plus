@@ -38,6 +38,9 @@ export const SHIPPED_HELPERS = [
   /* R37 P0-1：verify 与 build 共用同一份内容摘要/完成凭据实现。
      必须随包分发 —— 装好的包里跑 verify 时它 import 的就是这一个。 */
   "build-manifest.mjs",
+  /* 审计 P1：build 与 test-r37-p0 共用同一份「tar 支持哪些 xattr 开关」的探测。
+     必须随包 —— 包内跑 test-r37-p0 时 import 的就是这一个。 */
+  "tar-flags.mjs",
   "content-digest.mjs",
   "mutate-check.mjs",
   "mutations.json",

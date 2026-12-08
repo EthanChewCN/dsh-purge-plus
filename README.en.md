@@ -84,7 +84,7 @@ It does not change the model, the cloud account, or upload prompts and configura
 | **Red-team store and tools** | SQLite fact store, four-part reports, task board, KEV/CVE/template intelligence, evidence ledger, session graph and proxy pool. The backend exposes **114 ops**, every UI reference resolves, and **85** `redteam_*` tools are available to agents. The proxy pool manages configuration and TCP probes only; it does not change system networking or start a proxy engine. |
 | **Skills and prompt enhancement** | **40** red-team skills. The prompt-enhancement route stays registered and reports missing LLM support explicitly instead of silently degrading to a fake rewrite. |
 | **Online updates** | GitHub `/releases/latest` selects the default target. The tgz is verified against `SHA256SUMS.txt` or GitHub's authoritative asset digest. Manual checks bypass caches. Stale or unconfirmed Latest blocks default/automatic installation, while an explicit historical version remains available for rollback. |
-| **Verifiability** | **72 read-only checks**, 62 behavioral test scripts, **106** fault-injection mutations all detected; the assertion baseline totals **2009** assertions (per-script ratchet; one fewer turns it red), and the verifier keeps a separate per-group runtime ratchet that catches any group executing zero assertions. The release tgz is about **2.0 MB**. |
+| **Verifiability** | **73 read-only checks**, 62 behavioral test scripts, **107** fault-injection mutations all detected; the assertion baseline totals **2013** assertions (per-script ratchet; one fewer turns it red), and the verifier keeps a separate per-group runtime ratchet that catches any group executing zero assertions. The release tgz is about **2.0 MB**. |
 
 <details>
 <summary><strong>Expand: the 14 drill-desk tabs</strong></summary>
@@ -303,7 +303,7 @@ Requires Node ≥ 22.5 (see prerequisite 3).
 git clone https://github.com/EthanChewCN/dsh-purge-plus.git
 cd dsh-purge-plus
 node scripts/build.mjs      # → dist/dsh-purge-plus-<version>.tgz
-node scripts/verify.mjs     # 72 read-only checks, host untouched
+node scripts/verify.mjs     # 73 read-only checks, host untouched
 ```
 
 When both are green, feed the produced tgz through steps ③④⑤ of option A:
@@ -447,7 +447,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Swap vendor | replace `vendor/community` wholesale | — |
 | Replay overlay | apply 442 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
-| Verify | 72 read-only checks | any red → non-zero exit |
+| Verify | 73 read-only checks | any red → non-zero exit |
 
 "Exactly N hits" is a hard constraint: 0 hits means the anchor rotted after a host upgrade; ≥2 means it would patch the wrong place. Both fail the build.
 
@@ -468,7 +468,18 @@ was told to install the wrong package. The build now fails on `warned > 0`, so t
 node scripts/verify.mjs
 ```
 
-All 72 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
+All 73 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
+
+On a machine **without DSH** (third-party review, CI, another OS), add `--no-host`:
+
+```bash
+node scripts/verify.mjs --no-host
+```
+
+The four host-dependent groups ([3] host lookup / [4] patch status / [5] anchor dry-run /
+[6] entry loading) report "not applicable (--no-host)" and are counted **separately**, so they
+do not consume the "not applicable" allowance. Every other group still runs: artifact integrity,
+contracts, the patch table and doc reconciliation do not need a host.
 
 | # | Check | A failure means |
 | :--- | :--- | :--- |
@@ -485,7 +496,7 @@ All 72 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (t
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
 | 33 | Regression roll-up (all 62 `test-*.mjs` run together) | behaviour is broken while verification stays green |
 | 34 | `engines.node` aligned with the `node:sqlite` import in the code | the declared Node version crashes on install |
-| 46 | Fault-injection mutations (all 106 detected) | a regression script rots and nobody notices — the suite freewheels |
+| 46 | Fault-injection mutations (all 107 detected) | a regression script rots and nobody notices — the suite freewheels |
 | 47 | Proof classes + **per-group assertion floors** | one group is hollowed out while the total still passes |
 | 48 | Mutation-claim coverage (every behavioral group and every declared script has a mutation) | a fix is silently claimed by no verification group |
 | 49 | Single source of build inputs (`build-inputs.mjs`) | the list is copied a second time (any quoting style) |
@@ -526,7 +537,7 @@ overlay/snippets/          long code blocks injected into the product (tabs, cha
 overlay/edits.mjs          442 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         72 read-only checks
+scripts/verify.mjs         73 read-only checks
 scripts/check-rebuild.mjs  clone-rebuild consistency (before release)
 scripts/test-*.mjs         62 behavioural regressions (run by verify [33])
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → local CVE base DB

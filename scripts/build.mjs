@@ -19,6 +19,7 @@ import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
 import { isTestScript, listTestScripts } from "./verify-groups.mjs";
 import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
 import { contentDigest, writeManifest } from "./build-manifest.mjs";
+import { tarXattrFlags } from "./tar-flags.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -1412,7 +1413,11 @@ if (fs.existsSync(tgz)) {
   // provenance token），pnpm 的 hoisted 链接器解包时会把它落成 AppleDouble
   // 边车文件：一个 403 成员的包装完变成 787 个文件，连 skills/ 和 presets/
   // 里都是 `._xxx`。既是污染，也把本机标识写进了公开产物。
-  execFileSync("tar", ["--no-xattrs", "--no-mac-metadata", "-czf", tgz + ".tmp", "-C", BUILD, "package"], {
+  //
+  // 参数按 tar 实现选，不能硬编码（审计 P1）：`--no-mac-metadata` 是 bsdtar
+  // 专有，GNU tar 不认，传了就 exit 2 —— 构建死在最后一步。探测放在
+  // scripts/tar-flags.mjs，test-r37-p0 用同一份实现做断言。
+  execFileSync("tar", [...tarXattrFlags(), "-czf", tgz + ".tmp", "-C", BUILD, "package"], {
     stdio: "inherit",
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });
