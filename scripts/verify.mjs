@@ -74,7 +74,11 @@ const bad = (s) => { if (RT.cur) RT.groups[RT.cur] += 1; console.error(`  ✗ ${
    对应的组**明确报「不适用」并计数**，不静默跳过 —— 跳过在验收里就是恒绿。
    上限见文件末尾：不适用组数超过 SKIP_CAP 就是有人在拿「不适用」当挡箭牌。 */
 const IN_REPO = ROOT !== PKG && fs.existsSync(path.join(ROOT, "vendor", "community"));
-const na = (m) => { skipped += 1; console.log(`  ○ 不适用：${m}`); };
+/* 明确报「不适用」的组号。[69] 要排除它们：这些组一条断言都不跑是**声明过的**，
+   与「被 if (false) 静默包起来」是两件事。不记这一笔，包内模式下的 [7]/[24]/[26]/[28]
+   会被 [69] 误判成零执行组而红（2026-12-08 包内自证实测）。 */
+const naGroups = new Set();
+const na = (m) => { skipped += 1; if (RT.cur) naGroups.add(RT.cur); console.log(`  ○ 不适用：${m}`); };
 /* 因「仓库侧才有 vendor/」而报的不适用单独记账：这类恰好 7 条，等于把 SKIP_CAP
    填满 —— 删掉 vendor 就能让七组结构检查集体消失而验收全绿（R39 实测）。
    仓库模式下它们一条都不该出现。 */
@@ -1481,6 +1485,16 @@ if (!IN_REPO) {
     : bad("overlay/edits.mjs 读不出条目");
   snippets > 0 ? ok(`§3c snippet 注入点 ${snippets} 处`) : bad("snippet 计数失败");
 
+  /* 工具数也是契约：README 写「N 个 redteam_* 工具供 agent 调用」，这个 N 必须与
+     产物里 defineTool 的注册数一致。2026-12-08 实测 README 停在 21、产物是 85 ——
+     没有任何门禁对过这个账，是逐项核对契约数字时人工发现的。 */
+  const toolsSrc = fs.readFileSync(path.join(PKG, "lib", "redteam", "tools.js"), "utf8");
+  const toolNames = [...toolsSrc.matchAll(/defineTool\(\{\s*\n\s*name:\s*'([a-z0-9_]+)'/g)].map((m) => m[1]);
+  const toolCount = new Set(toolNames).size;
+  toolCount === toolNames.length && toolCount > 0
+    ? ok(`redteam_* 工具 ${toolCount} 个（无重名）`)
+    : bad(`工具注册异常：${toolNames.length} 次定义 / ${toolCount} 个唯一名`);
+
   const readme = fs.readFileSync(path.join(ROOT, "README.md"), "utf8");
   const must = [
     [`${edits.length} 条`, "锚点编辑条数"],
@@ -1488,6 +1502,7 @@ if (!IN_REPO) {
     ["74 条", "上游补丁条数"],
     ["14 条", "保留的退役补丁条数"],
     [`${allIds.length} 条`, "补丁合计"],
+    [`${toolCount} 个`, "redteam_* 工具数"],
   ];
   for (const [needle, label] of must) {
     readme.includes(needle) ? ok(`README 含正确数字：${label} = ${needle}`) : bad(`README 缺失正确数字：${label}（应含「${needle}」）`);
@@ -1497,7 +1512,7 @@ if (!IN_REPO) {
   }
   // 英文版同一口径。上一轮审计抓到过「英文徽章漏改」——只查中文等于只查一半。
   const readmeEn = fs.readFileSync(path.join(ROOT, "README.en.md"), "utf8");
-  for (const [needle, label] of [[`${edits.length} anchor edits`, "锚点编辑条数"], [`${snippets} snippet injection`, "snippet 注入点"]]) {
+  for (const [needle, label] of [[`${edits.length} anchor edits`, "锚点编辑条数"], [`${snippets} snippet injection`, "snippet 注入点"], [`**${toolCount}** ` + "`redteam_*`", "redteam_* 工具数"]]) {
     readmeEn.includes(needle) ? ok(`README.en 含正确数字：${label}`) : bad(`README.en 缺失正确数字：${label}（应含「${needle}」）`);
   }
 
@@ -3928,7 +3943,7 @@ console.log("[69] 每组都真的执行了断言");  // 结构
      这里只看一件事：有没有哪一组一条都没执行。 */
   /* RT.cur 此刻就是 69 自己：组头一打印它就进了账，而它的 ok() 还没跑。
      不排除掉，本组永远把自己报成零执行（R39 收尾实测）。 */
-  const zero = Object.keys(RT.groups).filter((k) => RT.groups[k] === 0 && k !== "69");
+  const zero = Object.keys(RT.groups).filter((k) => RT.groups[k] === 0 && k !== "69" && !naGroups.has(k));
   const ids = Object.keys(RT.groups);
   zero.length === 0
     ? ok(`${ids.length} 组每组都执行了断言（合计 ${ids.reduce((n, k) => n + RT.groups[k], 0)} 条）`)
