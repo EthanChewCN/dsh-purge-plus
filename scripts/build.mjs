@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **442 条**（required 442 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **493 条**（required 493 / required:false 0）
 //       - snippet 注入点：§3c **55 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -19,7 +19,7 @@ import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
 import { isTestScript, listTestScripts } from "./verify-groups.mjs";
 import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
 import { contentDigest, writeManifest } from "./build-manifest.mjs";
-import { tarXattrFlags } from "./tar-flags.mjs";
+import { tarXattrFlags, tarGzipFlags } from "./tar-flags.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -1074,7 +1074,10 @@ pkg.dsh.compatibility.dshReleases = {
 pkg.plus = {
   base: { name: basePkg.name, version: baseVersion },
   overlayRevision: plusRev,
-  generatedAt: new Date().toISOString(),
+  /* [dsh-purge-plus] 构建时刻会让同源码两次构建的 tgz 字节不同（R39 审计 #10）。
+     这个字段在产物里没有任何消费者（build-manifest 本来就把它从摘要里剔除），
+     固定成常量即可让发布哈希可复现。 */
+  generatedAt: "2020-01-01T00:00:00.000Z",
   // [dsh-purge-plus] 兼容性口径（2026-11-23）：rc.5 的 compatible 断言保留，
   // 因为本机确实在 0.2.2-rc.5 上跑过验收与全量回归；但把「证据在哪」写清楚，
   // 不让它看起来像仓库内可复核的结论。降格成「未验证」会把用户面板的
@@ -1345,8 +1348,8 @@ const r = JSON.parse(probeOut);
 if (r.dup.length) die(`补丁 id 重复: ${r.dup.join(",")}`);
 if (r.ours !== 10) die(`自有补丁数应为 10，实际 ${r.ours}`);
 if (r.retained !== 14) die(`保留的退役补丁应为 14 条，实际 ${r.retained}`);
-if (r.upstream !== 74) die(`上游补丁数应为 74（1.7.24 起，1.7.25 未变），实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
-if (r.total !== 74 + 14 + 10) die(`补丁总数应为 98，实际 ${r.total}`);
+if (r.upstream !== 73) die(`上游补丁数应为 73（1.7.28 删除了 #84，其语义并入 #83），实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
+if (r.total !== 73 + 14 + 10) die(`补丁总数应为 97，实际 ${r.total}`);
 if (r.upstreamMax !== 96) die(`上游补丁最大 id 应为 96，实际 ${r.upstreamMax}（基座可能变了，需复核 PORT-MATRIX）`);
 log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.retained} + 自有 ${r.ours} 条 ≥201，最大 id ${r.upstreamMax}），id 无重复`);
 
@@ -1417,7 +1420,22 @@ if (fs.existsSync(tgz)) {
   // 参数按 tar 实现选，不能硬编码（审计 P1）：`--no-mac-metadata` 是 bsdtar
   // 专有，GNU tar 不认，传了就 exit 2 —— 构建死在最后一步。探测放在
   // scripts/tar-flags.mjs，test-r37-p0 用同一份实现做断言。
-  execFileSync("tar", [...tarXattrFlags(), "-czf", tgz + ".tmp", "-C", BUILD, "package"], {
+  /* [dsh-purge-plus] 同源码两次构建必须得到同一个 sha256。tar 会把每个成员的
+     mtime 写成构建时刻，于是内容指纹一致、tgz 哈希每次都变 —— SHA256SUMS 只能证
+     「下载未被改」，证不了「这份包就是这个版本」。打包前把成员时间戳归一
+     （PKG 是构建产物，改它没有副作用）。
+     bsdtar 3.5.3 不认 SOURCE_DATE_EPOCH（实测两次仍不同），所以直接 utimes。 */
+  const FIXED_MTIME = new Date("2020-01-01T00:00:00Z");
+  const normalizeMtime = (p) => {
+    const st = fs.lstatSync(p);
+    if (st.isDirectory()) {
+      for (const name of fs.readdirSync(p)) normalizeMtime(path.join(p, name));
+    }
+    if (st.isSymbolicLink()) fs.lutimesSync(p, FIXED_MTIME, FIXED_MTIME);
+    else fs.utimesSync(p, FIXED_MTIME, FIXED_MTIME);
+  };
+  normalizeMtime(PKG);
+  execFileSync("tar", [...tarXattrFlags(), ...tarGzipFlags(), "-czf", tgz + ".tmp", "-C", BUILD, "package"], {
     stdio: "inherit",
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });

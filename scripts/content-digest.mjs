@@ -27,7 +27,9 @@ const walk = (rel) => {
   const abs = path.join(dir, rel);
   const entries = fs.readdirSync(abs, { withFileTypes: true })
     .map((d) => d.name)
-    .filter((name) => !name.startsWith("._")) // macOS AppleDouble 不属于内容
+    // macOS 元数据不属于内容：._* 是 AppleDouble，.DS_Store 是 Finder 目录索引。
+    // 后者会随 Finder 浏览目录随时生成/变化，不排除的话 vendor pin 会无故变红。
+    .filter((name) => !name.startsWith("._") && name !== ".DS_Store")
     .sort();
   for (const name of entries) {
     const childRel = rel ? `${rel}/${name}` : name;

@@ -73,6 +73,8 @@ export const BUILD_INPUTS = [...SHIPPED_SCRIPTS, "build.mjs"];
 export const NON_BUILD_FILES = [
   /* 仓库侧的重建一致性检查：要整棵仓库 + 干净工作树，构建不读它。 */
   "check-rebuild.mjs",
+  /* 文档数字同步：读 overlay/edits.mjs 的条数改写 README/build 注释，构建不读它。 */
+  "sync-doc-counts.mjs",
   /* 一次性生成 retained.mjs 的辅助脚本（退役补丁从上游 1.7.23 抓出来那次用的）。 */
   "gen-retained.mjs",
   /* 换 vendor 用的 shell：构建只读 vendor，从不跑它。 */

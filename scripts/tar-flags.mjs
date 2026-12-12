@@ -47,3 +47,26 @@ export function tarXattrFlags() {
   }
   return cached;
 }
+/* gzip 头里的 MTIME 默认是「压缩那一刻」——同源码两次构建 tgz 字节不同，
+   SHA256SUMS 只能证「下载未被改」，证不了「这份包就是这个版本」。
+   bsdtar 3.5.3 不认 SOURCE_DATE_EPOCH（实测两次仍不同），但有 `--options gzip:!timestamp`：
+   实测 MTIME 归零、exit 0。GNU tar 不认这个选项，所以同样要探测。 */
+let cachedGzip = null;
+export function tarGzipFlags() {
+  if (cachedGzip) return cachedGzip;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plus-tar-gz-"));
+  try {
+    fs.writeFileSync(path.join(dir, "probe"), "");
+    const out = path.join(dir, "probe.tgz");
+    try {
+      execFileSync("tar", ["--options", "gzip:!timestamp", "-czf", out, "-C", dir, "probe"], { stdio: "ignore" });
+      cachedGzip = ["--options", "gzip:!timestamp"];
+    } catch {
+      cachedGzip = [];
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return cachedGzip;
+}
+

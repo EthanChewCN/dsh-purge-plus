@@ -227,20 +227,6 @@
          是 passive 的，里面调 preventDefault 只会得到一条浏览器警告，页面照样滚动。
          只在带修饰键（触控板捏合 / Ctrl+滚轮）时缩放，普通滚轮仍然滚动画布 ——
          这是「看图」与「翻页」两种意图的分界。 */
-      React.useEffect(() => {
-        const el = graphRef.current
-        if (!el || typeof el.addEventListener !== 'function') return undefined
-        const onWheel = (ev) => {
-          if (!ev.ctrlKey && !ev.metaKey) return
-          ev.preventDefault()
-          setZoom((prev) => {
-            const next = prev * (ev.deltaY < 0 ? 1.1 : 1 / 1.1)
-            return Math.min(2, Math.max(0.35, Math.round(next * 100) / 100))
-          })
-        }
-        el.addEventListener('wheel', onWheel, { passive: false })
-        return () => el.removeEventListener('wheel', onWheel)
-      })
 
       React.useEffect(() => {
         const onFullscreenChange = () => {
@@ -298,6 +284,25 @@
       } catch (e) {
         layoutErr = String((e && e.message) || e)
       }
+
+      /* [dsh-purge-plus] wheel 监听必须放在图容器「可能已渲染」之后：graphRef 挂在
+         !layoutErr && items.length > 0 的条件分支里，首帧 items 为空、ref 是 null。
+         以前用 [] 依赖 → effect 只跑一次、ref 永远 null → Ctrl+滚轮/捏合缩放永久失效；
+         无依赖数组则每次渲染重挂（5s 轮询 + 1s tick）。依赖这两个值最精确。 */
+      React.useEffect(() => {
+        const el = graphRef.current
+        if (!el || typeof el.addEventListener !== 'function') return undefined
+        const onWheel = (ev) => {
+          if (!ev.ctrlKey && !ev.metaKey) return
+          ev.preventDefault()
+          setZoom((prev) => {
+            const next = prev * (ev.deltaY < 0 ? 1.1 : 1 / 1.1)
+            return Math.min(2, Math.max(0.35, Math.round(next * 100) / 100))
+          })
+        }
+        el.addEventListener('wheel', onWheel, { passive: false })
+        return () => el.removeEventListener('wheel', onWheel)
+      }, [items.length > 0, layoutErr])
       const selected = graph === null ? null : (graph.nodes.find((n) => n.id === selectedId) || null)
       const q = query.trim().toLowerCase()
       /* 活动态筛选只淡出、不删节点：删节点会改变布局，用户刚拖好的位置全乱；
@@ -378,7 +383,10 @@
         h('div', { className: 'rt-sm-head' },
           h('h4', null, '会话关系图',
             h('span', { className: 'rt-tag rt-tag-passive', style: { marginLeft: 6 } },
-              data && data.live === false ? '仅绑定关系' : '本机落盘'),
+              /* [dsh-purge-plus] live_error 后端产出、前端 0 消费：用户分不清
+                 「宿主没有 sessions 服务」与「sessions.list() 这次抛错」。 */
+              h('span', { title: (data && data.live_error) || '' },
+                data && data.live === false ? '仅绑定关系' : '本机落盘')),
             stale ? h('span', { className: 'rt-tag rt-tag-warn', style: { marginLeft: 6 } }, '数据陈旧') : null,
             paused
               ? h('span', { className: 'rt-tag rt-tag-warn', style: { marginLeft: 6 } },

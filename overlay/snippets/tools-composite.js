@@ -337,7 +337,6 @@
       + '引用「最新 KEV」之前先看这里，别凭印象说用的是最新的。',
     parameters: {
       action: { type: 'string', description: 'status / refresh / update，默认 status' },
-      force: { type: 'boolean', description: 'refresh 时忽略保鲜窗口（仍然只做本地探测）' },
       target: { type: 'string', description: 'update 时刷哪个：kev / nuclei / all，默认 all' },
       dry_run: { type: 'boolean', description: 'update 时只校验、不落盘' },
     },

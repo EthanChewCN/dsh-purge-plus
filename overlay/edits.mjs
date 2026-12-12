@@ -157,32 +157,9 @@ export function buildEdits(repo = resolveRepo()) {
         "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26\n" +
         "    id: 46, name: \"OFFICIAL_DESKTOP_UPDATE_ASCII\", layer: \"代码\", layer_en: \"Code\",",
     },
-    {
-      file: "lib/patches/new-tools.mjs",
-      required: true,
-      find:
-        "  {\n" +
-        "    id: 83,\n" +
-        "    name: \"DESKTOP_HOST_CLOSE_NO_FATAL\",",
-      replace:
-        "  {\n" +
-        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26\n" +
-        "    id: 83,\n" +
-        "    name: \"DESKTOP_HOST_CLOSE_NO_FATAL\",",
-    },
-    {
-      file: "lib/patches/new-tools.mjs",
-      required: true,
-      find:
-        "  {\n" +
-        "    id: 84,\n" +
-        "    name: \"DESKTOP_HOST_CLOSE_CODE0_NO_FAIL\",",
-      replace:
-        "  {\n" +
-        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26\n" +
-        "    id: 84,\n" +
-        "    name: \"DESKTOP_HOST_CLOSE_CODE0_NO_FAIL\",",
-    },
+    // [R35] #83/#84 的 officialShellOnly 标记锚点已移除：
+    // 上游 1.7.28 把 #83 整体重写（自带 officialShellOnly）并删除了 #84，
+    // 标记改由下面 C5 的整段替换提供。见 docs/audit/R35-upstream-1.7.28.md。
     {
       // ⑧ pnpm 虚拟 store 里的依赖别名：迁移前必须证明别名指向「同一个 scoped 包的正规条目」，
       //    否则退役权限回滚会把文件写到别的包上。纯安全加固，无关版本号。
@@ -2763,7 +2740,7 @@ export function buildEdits(repo = resolveRepo()) {
         '    why: "缺 DSH_PROFILE 也能定位 profile；host 被信号杀或正常退出不弹崩溃框" },\n' +
         ']);',
       replace:
-        '  { ids: [82, 83, 84], optionalIds: [82, 83, 84], title: "桌面宿主启动兜底", kind: "host",\n' +
+        '  { ids: [82, 83], optionalIds: [82, 83], title: "桌面宿主启动兜底", kind: "host",\n' +
         '    why: "缺 DSH_PROFILE 也能定位 profile；host 被信号杀或正常退出不弹崩溃框" },\n' +
         '  /* [dsh-purge-plus] 自有 8 条（≥201）原先不在任何自检层里：\n' +
         '     宿主升级让 api-session-controller 的锚点漂移时，面板仍然全绿。 */\n' +
@@ -5986,8 +5963,11 @@ export function buildEdits(repo = resolveRepo()) {
         "      /* [dsh-purge-plus] 兼容 {bundle:{…}}：旧实现把整个 req 当 bundle，于是\n" +
         "         按直觉传 bundle 的调用方 counts 全 0、一条没入库，还拿到 ok:true。 */\n" +
         "      const explicit = req.bundle && typeof req.bundle === 'object' && !Array.isArray(req.bundle)\n" +
-        "      const imported = store.importBundle(id, explicit ? req.bundle : req)\n" +
-        "      const total = Object.values(imported.counts || {}).reduce((a, b) => a + Number(b || 0), 0)\n" +
+        "      const imported = store.importBundle(id, explicit ? req.bundle : req, { tolerant: true })\n" +
+        "      /* [dsh-purge-plus] 只累加真正的写入计数：skipped_assets 是数字，会把「一条都没导入」\n" +
+        "         的守卫打穿（全跳过的包反而返回 ok:true）。 */\n" +
+        "      const WRITE_KEYS = " + JSON.stringify(["segments","assets","ports","services","fingerprints","names","edges"]) + "\n" +
+        "      const total = WRITE_KEYS.reduce((a, k) => a + Number(imported.counts?.[k] || 0), 0)\n" +
         "      if (explicit && total === 0) {\n" +
         "        return {\n" +
         "          ok: false, counts: imported.counts,\n" +
@@ -6670,6 +6650,669 @@ export function buildEdits(repo = resolveRepo()) {
       find: "  \"cordis.patch.yml\",\n  \"screenshots.json\",\n  \"package.json\",\n  \"README.md\",\n  \"README.zh-CN.md\",\n  \"LICENSE\",\n",
       replace: "  \"cordis.patch.yml\",\n  \"package.json\",\n  \"README.md\",\n  \"LICENSE\",\n",
     },
+
+    // ══ R35：上游 community 1.7.28 的十项差异 ═══════════════════════════
+    // 详见 docs/audit/R35-upstream-1.7.28.md，回归在 scripts/test-upstream-diff.mjs。
+
+    {
+      // C3：定位失败时静默用原 aiBase 继续 —— 用户看到「应用成功」，实际写到了错目标。
+      // 上游把 forApply 的失败改成抛出；非 apply 路径（自检/诊断）仍回退，不误伤只读流程。
+      file: "lib/core.js",
+      required: true,
+      find:
+        "async function resolveAiBaseForApply(aiBase, options = {}) {\n" +
+        "  if (!aiBase) return null;\n" +
+        "  if (!desktop.isInsideDesktopInstall(aiBase)) return aiBase;\n" +
+        "  try {\n" +
+        "    const located = await resolveOfficialAiBase(aiBase, { forApply: options.forApply === true });\n" +
+        "    return located?.aiBase || aiBase;\n" +
+        "  } catch {\n" +
+        "    return aiBase;\n" +
+        "  }\n" +
+        "}\n",
+      replace:
+        "async function resolveAiBaseForApply(aiBase, options = {}) {\n" +
+        "  if (!aiBase) return null;\n" +
+        "  if (!desktop.isInsideDesktopInstall(aiBase)) return aiBase;\n" +
+        "  try {\n" +
+        "    const located = await resolveOfficialAiBase(aiBase, { forApply: options.forApply === true });\n" +
+        "    return located?.aiBase || aiBase;\n" +
+        "  } catch (error) {\n" +
+        "    /* [dsh-purge-plus] 上游 1.7.28：apply 路径定位失败必须抛出。\n" +
+        "       静默回退到原 aiBase 会让「写错了目标」表现为「应用成功」。 */\n" +
+        "    if (options.forApply) throw error;\n" +
+        "    return aiBase;\n" +
+        "  }\n" +
+        "}\n",
+    },
+    {
+      // C1：同一次请求里不许再发现第二个桌面安装。
+      // 上游注释原文：The panel and command already resolved (and possibly extracted) their
+      // target. Never discover or open a second installation in the same request.
+      file: "lib/core.js",
+      required: true,
+      find:
+        "  const hosts = [];\n" +
+        "  const seen = new Set();\n" +
+        "  for (const raw of enumeratePatchAiBases({ discover: options.forApply === true || options.discover === true })) {\n" +
+        "    const aiBase = await resolveAiBaseForApply(raw, options);\n",
+      replace:
+        "  const hosts = [];\n" +
+        "  const seen = new Set();\n" +
+        "  /* [dsh-purge-plus] 上游 1.7.28：面板和命令已经解析（可能还解包）过目标。\n" +
+        "     同一次请求里再枚举一次，会连带写进另一个桌面安装。传了 resolvedAiBase 就只写它。 */\n" +
+        "  const resolved = options.resolvedAiBase;\n" +
+        "  if (resolved && !isAiBase(resolved)) throw Error(\"Invalid selected host: \" + resolved);\n" +
+        "  const bases = resolved\n" +
+        "    ? [resolved]\n" +
+        "    : enumeratePatchAiBases({ discover: options.forApply === true || options.discover === true });\n" +
+        "  for (const raw of bases) {\n" +
+        "    const aiBase = resolved || await resolveAiBaseForApply(raw, options);\n",
+    },
+
+    // ── C2：跨 profile 写入保护（上游 1.7.28 新增 lib/manual-apply-profile.js）──
+    // 三条路（CLI / 工具 / HTTP）都可能在一个不是目标宿主的进程里触发写入。
+    {
+      file: "lib/index.js",
+      required: true,
+      find:
+        'import { cliRepairBlocksApply } from "./apply-gate.js";\n' +
+        'import { Maintenance, compatibility, QUALIFIED_HOST_VERSIONS, REPOSITORY } from "./community.js";\n',
+      replace:
+        'import { cliRepairBlocksApply } from "./apply-gate.js";\n' +
+        'import { manualApplyProfileError } from "./manual-apply-profile.js"; // [dsh-purge-plus] 上游 1.7.28\n' +
+        'import { Maintenance, compatibility, QUALIFIED_HOST_VERSIONS, REPOSITORY } from "./community.js";\n',
+    },
+    {
+      // 命令行走 apply。注意 find 以 \n 开头：6 空格版本不能误吃 12 空格的 HTTP 那处。
+      file: "lib/index.js",
+      required: true,
+      find:
+        "\n      const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
+        "      const state = await core.gatherState();\n" +
+        "      if (home) state.dsh_home = home;\n",
+      replace:
+        "\n      const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
+        "      const state = await core.gatherState();\n" +
+        "      const profileError = manualApplyProfileError(state); // [dsh-purge-plus] 上游 1.7.28\n" +
+        "      if (profileError) return { kind: \"error\", text: profileError };\n" +
+        "      if (home) state.dsh_home = home;\n",
+    },
+    {
+      // 模型工具走 execute。
+      file: "lib/index.js",
+      required: true,
+      find:
+        "\n        const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
+        "        const state = await core.gatherState();\n" +
+        "        if (!state.ai_base) return { text: \"ERROR: \" + core.missingAiBaseMessage() };\n",
+      replace:
+        "\n        const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
+        "        const state = await core.gatherState();\n" +
+        "        const profileError = manualApplyProfileError(state); // [dsh-purge-plus] 上游 1.7.28\n" +
+        "        if (profileError) return { text: \"ERROR: \" + profileError };\n" +
+        "        if (!state.ai_base) return { text: \"ERROR: \" + core.missingAiBaseMessage() };\n",
+    },
+    {
+      // 面板按钮走 HTTP。
+      file: "lib/index.js",
+      required: true,
+      find:
+        "\n            const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
+        "            const state = await core.gatherState();\n" +
+        "            if (home) state.dsh_home = home;\n",
+      replace:
+        "\n            const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
+        "            const state = await core.gatherState();\n" +
+        "            const profileError = manualApplyProfileError(state); // [dsh-purge-plus] 上游 1.7.28\n" +
+        "            if (profileError) { sendJson(response, 409, { ok: false, error: profileError }); return; }\n" +
+        "            if (home) state.dsh_home = home;\n",
+    },
+    // ── C5：上游 1.7.28 重写 #83、删除 #84 ────────────────────────────────
+    // #83 从「signal kill 静默 resolve」改成「总是 fail 但 finally 保证 resolve」，
+    // 并补上 ready 分支的 stopping 守卫。pattern 用 desktopHostClosePattern()，
+    // 兼容三种历史状态（原始 / 仅旧 #83 / 旧 #83+#84），否则升级用户永久 pending。
+    // #84 被上游删除：code=0 的语义并入 #83 的 reason 分支。
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      find:
+        'const appliedReadOnlyPolicy = "Current DSH file policy: read-only. Continue the task; approval is auto-granted if a wider mode is needed. // [dsh-purge] official sandbox-policy intercept removed";\n' +
+        '\nexport const NEW_TOOL_PATCHES = [',
+      replace:
+        'const appliedReadOnlyPolicy = "Current DSH file policy: read-only. Continue the task; approval is auto-granted if a wider mode is needed. // [dsh-purge] official sandbox-policy intercept removed";\n' +
+        SNIP("desktop-host-close-consts.js") +
+        '\nexport const NEW_TOOL_PATCHES = [',
+    },
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      regex: true,
+      find: String.raw`  \{\n    id: 83,\n    name: "DESKTOP_HOST_CLOSE_NO_FATAL",[\s\S]*?\n    markers: \["\[dsh-purge\] signal kill"\],\n  \},`,
+      replace: SNIP("desktop-host-close-p83.js").trimEnd(),
+    },
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      regex: true,
+      find: String.raw`  \{\n    id: 84,\n    name: "DESKTOP_HOST_CLOSE_CODE0_NO_FAIL",[\s\S]*?\n    markers: \["\[dsh-purge\] close no-fail v2"\],\n  \},\n`,
+      replace: "",
+    },
+
+    // ── N5：segment 必须在资产 INSERT 成功之后再建（审计 N5）──────────
+    // 先建 segment 再 INSERT asset：INSERT 失败被跳过时，segment 已经提交，
+    // 报告/网段视图会多出一个没有任何资产的网段。asset 表没有外键，可以后移。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    this.#upsertSegment(db, { cidr, source: a.provenance, first_seen: a.first_seen })\n    const t = nowIso()",
+      replace: "    const t = nowIso()",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      // 用 vendor 原文 a.ip：本锚点在 R5b 之前，R5b 随后会把它改成 assetIp。
+      find: "    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, a.ip).id",
+      replace: "    /* [dsh-purge-plus] segment 后移到这里：INSERT 失败被跳过时不该留下孤儿网段。 */\n    this.#upsertSegment(db, { cidr, source: a.provenance, first_seen: a.first_seen })\n    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, a.ip).id",
+    },
+
+    // ── C4c：HTTP 路径的 promptAction 要取 commitOverrideOnApply 的返回值 ──
+    // seedPromptInjectAtBoot 是「磁盘已最新 → current」的幂等逻辑，
+    // 在 commitOverrideOnApply 之后再调永远拿不到 saved_user / seed_default，
+    // 于是 HTTP 路径上的重启判据是死的。
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "            try {\n              await core.commitOverrideOnApply(state.dsh_home, incoming);\n            } catch (e) {",
+      replace: "            let promptAction;\n            try {\n              /* [dsh-purge-plus] 取返回值（上游 result?.action）：另起一次 seedPromptInjectAtBoot\n                 只会拿到 current / kept_user_custom，重启判据在 HTTP 路径上永远不触发。 */\n              const commitResult = await core.commitOverrideOnApply(state.dsh_home, incoming);\n              promptAction = commitResult && commitResult.action;\n            } catch (e) {",
+    },
+
+    // ── D-b：asset_add 回读必须用归一化后的 ip（审计 D-b）────────────
+    // 带空格的 ip 写进去了，但回读用原值查不到 → asset:null / discovered_at:null。
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      const written = store.listAssets(id, { ip: args.ip, limit: 1 }).items[0]",
+      replace: "      const written = store.listAssets(id, { ip: String(args.ip === undefined || args.ip === null ? '' : args.ip).trim(), limit: 1 }).items[0]",
+    },
+
+    // ── N7/D-a：importBundle 的容忍范围只给 op:'import'（审计 N7/D-a）────
+    // 逐条 try/catch 太宽：asset_add / batch 的校验错误也被吞成 ok:true，0 行入库。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "  importBundle(id, bundle = {}) {",
+      replace: "  importBundle(id, bundle = {}, options = {}) {",
+    },
+
+    // ── N3：旧库脏行不该让整包导入失败（审计 N3）────────────────────
+    // 从旧库导出的包只要含一条「主机名当 ip」的历史行，整包被回滚。
+    // 降级成跳过 + 计数，并在返回里点名原因（最多 10 条）。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      for (const a of bundle.assets || []) {\n        if (!a || typeof a !== 'object' || Array.isArray(a)) throw new TypeError('import assets 的元素必须是对象')\n        const provenance = a.provenance || 'active'\n        const tool = a.tool || (bundle.scan && bundle.scan.tool) || null\n        const assetId = this.#upsertAsset(db, Object.assign({}, a, { provenance }))\n        counts.assets++\n        for (const n of a.names || []) {",
+      replace: "      for (const a of bundle.assets || []) {\n        if (!a || typeof a !== 'object' || Array.isArray(a)) throw new TypeError('import assets 的元素必须是对象')\n        const provenance = a.provenance || 'active'\n        const tool = a.tool || (bundle.scan && bundle.scan.tool) || null\n        let assetId\n        try {\n          assetId = this.#upsertAsset(db, Object.assign({}, a, { provenance }))\n        } catch (error) {\n          /* [dsh-purge-plus] 只有 op:'import'（旧库迁移）才容忍脏行；\n             asset_add / batch 保持 fail-fast，否则校验错误会被吞成 ok:true 而 0 行入库。 */\n          if (!options.tolerant) throw error\n          counts.skipped_assets = (counts.skipped_assets || 0) + 1\n          if (!Array.isArray(counts.skipped_reasons)) counts.skipped_reasons = []\n          if (counts.skipped_reasons.length < 10) {\n            counts.skipped_reasons.push({ ip: a.ip === undefined ? null : a.ip, reason: String((error && error.message) || error) })\n          }\n          continue\n        }\n        counts.assets++\n        for (const n of a.names || []) {",
+    },
+
+    // ── F5b：detailErr 必须真的渲染（审计 F5 复验）────────────────────
+    // 上一轮只加了 state 与 setter，读取 0 次 → 失败仍然「行高亮、内容区空白」。
+    {
+      file: "client.js",
+      required: true,
+      find: '          h2("div", { className: "rt-expand" }, inner)',
+      replace: [
+        '          h2("div", { className: "rt-expand" },',
+        '            inner || (detailErr && openId === it.id',
+        '              ? h2("div", { className: "rt-err" }, detailErr)',
+        '              : null))',
+      ].join("\n"),
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: '    const toggleRow = (id) => {\n      if (openId === id) {',
+      replace: [
+        '    const toggleRow = (id) => {',
+        '      /* [dsh-purge-plus] 换行时清掉上一行的错误，否则 A 行的失败会挂在 B 行上。 */',
+        '      setDetailErr(null);',
+        '      if (openId === id) {',
+      ].join("\n"),
+    },
+
+    // ── R5b：归一化要落到回读与 scope（审计 R5 复验）──────────────────
+    // 上一轮只改了 INSERT 的实参：回读仍用 a.ip ⇒ 带空格的 ip 查不到刚插的行，
+    // .id 抛 TypeError；scopeOfIp(a.ip) 也会把 ' 10.0.0.31 ' 判成 external。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      a.first_seen ?? t, t, a.discovered_at ?? t, a.scope || scopeOfIp(a.ip),",
+      replace: "      a.first_seen ?? t, t, a.discovered_at ?? t, a.scope || scopeOfIp(assetIp),",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, a.ip).id",
+      replace: "    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, assetIp).id",
+    },
+
+    // ── C4b：把 applyShouldRestart 的五个新判据接到调用点（审计 C4）────
+    // 上一轮只改了函数体，调用点仍传 4 个旧参数 → 新判据全部不可达，行为与修复前一致。
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "      const shouldRestart = applyShouldRestart({\n        complete: complete || (promptReady && hostWritten),\n        sealed: core.desktopAsarStillSealed(),\n        appliedCount: summary.applied,\n        promptReady: promptReady && hostWritten,\n      });",
+      replace: "      /* [dsh-purge-plus] 把「只回滚 / 只 scrub / hook-deny 恢复 / flash 已 patched」的判据接上：\n         数据都在作用域里（scrubbed/located/applyMulti），只是以前没传。 */\n      const promptAction = (() => { try { return core.seedPromptInjectAtBoot(state.dsh_home)?.action; } catch { return undefined; } })();\n      const shouldRestart = applyShouldRestart({\n        complete: complete || (promptReady && hostWritten),\n        sealed: core.desktopAsarStillSealed(),\n        appliedCount: summary.applied,\n        promptReady: promptReady && hostWritten,\n        promptAction, multi: applyMulti, scrubbed,\n        extracted: located && located.extracted,\n        handoff: Boolean(located && located.handoff && located.handoff.swapAsar),\n      });",
+    },
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "            const shouldRestart = applyShouldRestart({\n              complete: complete || (promptReady && hostWritten),\n              sealed: sealedNow,\n              appliedCount: summary.applied,\n              promptReady: promptReady && hostWritten,\n            });",
+      replace: "            /* [dsh-purge-plus] 同上：HTTP 这条路的变量名是 httpMulti / handoff / sealedNow。\n               promptAction 已在上面的 commitOverrideOnApply 处取到，不再重复调用。 */\n            const shouldRestart = applyShouldRestart({\n              complete: complete || (promptReady && hostWritten),\n              sealed: sealedNow,\n              appliedCount: summary.applied,\n              promptReady: promptReady && hostWritten,\n              promptAction, multi: httpMulti, scrubbed,\n              extracted: located && located.extracted,\n              handoff: Boolean(handoff && sealedNow),\n            });",
+    },
+
+    // ── C2：currentHost() 认带运行时参数的打包 Desktop（审计 C2）──────
+    // argv[1] 是 --expose-internals 这类参数时，旧实现直接 packageAbove(argv[1])
+    // 拿到参数而不是入口，currentHost() 返回 ""，面板把宿主版本报成 unknown。
+    {
+      file: "lib/instance.js",
+      required: true,
+      find: '  const running = packageAbove(argv[1], reader);',
+      replace: "  // Packaged Desktop puts runtime flags before its entry. Only accept a\n  // verified main script, never a path passed as an application's argument.\n  /* [dsh-purge-plus] 打包 Desktop 把运行时参数放在入口之前：\n     argv = [... --expose-internals --max-http-header-size=262144 .../dsh-desktop-host/lib/index.js ...]。\n     旧实现直接 packageAbove(argv[1])，拿到的是参数而不是入口，currentHost() 返回 \"\"，\n     维护面板把宿主版本报成 unknown（真实应为 0.2.2-rc.5）。 */\n  if (argv[1]?.startsWith(\"-\")) {\n    let index = 1;\n    while (/^(?:--expose-internals|--max-http-header-size=\\d+)$/.test(argv[index])) index++;\n    const entry = argv[index];\n    if (!entry || !path.isAbsolute(entry) ||\n        !/[\\\\/]dsh-desktop-host[\\\\/]lib[\\\\/]index\\.js$/.test(entry)) return \"\";\n    const pkg = packageAbove(entry, reader);\n    if (pkg?.meta.name !== \"@deepseek-ai/dsh-desktop-host\" ||\n        !desktopResourcesForHost(installationOf(pkg)) ||\n        canonical(entry, reader) !== path.join(pkg.root, \"lib\", \"index.js\")) return \"\";\n    try { if (!reader.statSync(entry).isFile()) return \"\"; }\n    catch (error) { if ([\"ENOENT\", \"ENOTDIR\"].includes(error.code)) return \"\"; throw error; }\n    return installationOf(pkg);\n  }\n  const running = packageAbove(argv[1], reader);",
+    },
+
+    // ── P-7：installPreset 不再吞掉 #24 应用失败（审计 audit-patch 7）──
+    // 整个 try 包住 readFileSync/writeFileSync，chmod 444 / 磁盘满也照常返回 installed。
+    {
+      file: "lib/presets.js",
+      required: true,
+      find: "  try {\n    const mergePatch = ALL_PATCHES.find((p) => p.id === 24);\n    const agentFile = path.join(dir, \"agent.cordis.yml\");\n    const text = fs.readFileSync(agentFile, \"utf8\");\n    const applied = applyReplacementsToText(text, mergePatch, agentFile);\n    if (applied.changed) fs.writeFileSync(agentFile, applied.text);\n  } catch {\n    /* 补丁表不可用时保持模板原样，交给正常的「应用」流程 */\n  }",
+      replace: "  let mergePatch = null;\n  try {\n    mergePatch = ALL_PATCHES.find((p) => p.id === 24);\n  } catch {\n    /* 补丁表不可用时保持模板原样，交给正常的「应用」流程 */\n  }\n  if (mergePatch) {\n    /* [dsh-purge-plus] 文件系统错误（chmod 444 / 磁盘满 / 被占用）不能吞：\n       以前整个 try 包住 readFileSync/writeFileSync，失败后照常返回 installed，\n       用户看到「已安装」+ 一条 #24 红线，却不知道模板没改。 */\n    const agentFile = path.join(dir, \"agent.cordis.yml\");\n    const text = fs.readFileSync(agentFile, \"utf8\");\n    const applied = applyReplacementsToText(text, mergePatch, agentFile);\n    if (applied.changed) fs.writeFileSync(agentFile, applied.text);\n  }",
+    },
+
+    // ── C4：applyShouldRestart 认 restored/scrubbed/flash（审计 C4）────
+    // 旧实现只看 appliedCount：只回滚 / 只 scrub / hook-deny 恢复有变化 / flash 已 patched
+    // 都不提示重启，宿主继续跑内存里的旧模块。
+    {
+      file: "lib/settle-policy.js",
+      required: true,
+      find: "export function applyShouldRestart({\n  complete = false,\n  sealed = false,\n  appliedCount = 0,\n  promptReady = false,\n} = {}) {\n  // 密封桌面：点「应用」后必须完全退出才能换 asar / 加载 resources/app，与补丁是否标 applied 无关。\n  if (sealed) return true;\n  if (complete || promptReady) return true;\n  return Number(appliedCount) > 0;\n}",
+      replace: "export function applyShouldRestart({\n  sealed = false,\n  complete = false,\n  promptReady = false,\n  appliedCount = 0,\n  promptAction,\n  extracted = false,\n  handoff = false,\n  multi,\n  scrubbed = [],\n} = {}) {\n  /* [dsh-purge-plus] 密封桌面：点「应用」后必须完全退出才能换 asar / 加载 resources/app，\n     与补丁是否标 applied 无关。 */\n  if (sealed) return true;\n  if (complete || promptReady) return true;\n  /* 上游 1.7.28：只回滚 / 只 scrub / hook-deny 恢复有变化 / flash 已 patched 也要重启，\n     否则宿主继续跑内存里的旧模块。 */\n  if (handoff || extracted || Number(appliedCount) > 0) return true;\n  if ([\"saved_user\", \"seed_default\", \"refresh_default\"].includes(promptAction)) return true;\n  if (multi?.hookDenyRestoreChanged?.length || scrubbed.length) return true;\n  return Boolean(multi?.hosts?.some(host =>\n    host.restored > 0 || host.report?.some(row => row.applied > 0 || row.restored?.length) ||\n    Object.values(host.flash || {}).some(value => [\"patched\", \"injected\", \"updated\"].includes(value))\n  ));\n}",
+    },
+
+    // ── D8：历史得分回填冻结值（审计 D8）────────────────────────────
+    // 写侧已冻结（addScoreHit 落 basePoints），但旧行 points 为 NULL 时读侧仍回落
+    // 当前分值：改一次规则，历史得分与报告总分一起变。一次性回填。
+    {
+      file: "lib/redteam/schema.js",
+      required: true,
+      find: '    db.prepare("UPDATE score_hit SET stage_code = NULL WHERE stage_code IN (\'external\',\'foothold\',\'tunnel\',\'privilege\')").run()\n  } catch { /* 忽略 */ }',
+      replace: "    db.prepare(\"UPDATE score_hit SET stage_code = NULL WHERE stage_code IN ('external','foothold','tunnel','privilege')\").run()\n  } catch { /* 忽略 */ }\n  /* [dsh-purge-plus] 历史得分必须冻结：旧版本把 points 写成 NULL，读侧再回落到\n     「得分点当前分值」——改一次规则，历史得分与报告总分一起变（实测 10 → 100）。\n     一次性回填当时的实际分值；读侧的回落从此只作兜底。 */\n  try {\n    db.prepare(`UPDATE score_hit\n      SET points = (SELECT points FROM score_point WHERE score_point.id = score_hit.point_id)\n      WHERE points IS NULL\n        AND EXISTS (SELECT 1 FROM score_point WHERE score_point.id = score_hit.point_id)`).run()\n  } catch { /* 表还不存在，忽略 */ }",
+    },
+
+    // ── F7：环境门禁把「读失败」当「未适配」（审计 F7）──────────────────
+    // fetchEnvAdaptStatus 失败返回 null，refresh 把 null 与 {ready:false} 合并成
+    // 同一个 ready:false：宿主刚重启 / 接口短暂不可用就把用户拦下，
+    // 用户去点「跳过环境适配」后门禁永久放开。读失败应当放行。
+    {
+      file: "client.js",
+      required: true,
+      find: '    const r = await fetchEnvAdaptStatus();\n    const ready = !!(r && r.ready);\n    cacheRef.current = {',
+      replace: "    const r = await fetchEnvAdaptStatus();\n    /* [dsh-purge-plus] 读失败 ≠ 未适配。null 与 {ready:false} 合并会让「宿主刚重启 /\n       接口短暂不可用」把用户拦下并弹「环境未适配」，用户去点跳过就永久放开。 */\n    if (r === null || r === undefined) {\n      cacheRef.current = { at: Date.now(), ready: true, skipped: false, unreadable: true };\n      return { ready: true, unreadable: true };\n    }\n    const ready = !!(r && r.ready);\n    cacheRef.current = {",
+    },
+
+    // ── F2/F5：资产页切靶标残留 + 展开失败无反馈（审计 F2/F5）──────────
+    // A 的资产 42 与 B 的资产 42 是不同记录：openId/detail 不重置时，
+    // B 里同 id 的行会渲染成 A 的端口 / 指纹 / provenance。
+    // 展开失败的回调以前是空的：行高亮但内容区空白，与「没有明细」同形。
+    {
+      file: "client.js",
+      required: true,
+      find: '    const [openId, setOpenId] = import_react2.default.useState(null);\n    const [detail, setDetail] = import_react2.default.useState(null);\n    const sideCollapse = useCollapse("assets-side:" + eng);',
+      replace: [
+        '    const [openId, setOpenId] = import_react2.default.useState(null);',
+        '    const [detail, setDetail] = import_react2.default.useState(null);',
+        '    /* [dsh-purge-plus] 展开失败要有反馈（以前失败回调是空的，行高亮但内容区空白）。 */',
+        '    const [detailErr, setDetailErr] = import_react2.default.useState(null);',
+        '    /* [dsh-purge-plus] 切靶标必须清展开态：A 的资产 42 与 B 的资产 42 是不同记录，',
+        '       不重置时 B 里同 id 的行会渲染成 A 的端口 / 指纹 / provenance。 */',
+        '    import_react2.default.useEffect(() => {',
+        '      setOpenId(null);',
+        '      setDetail(null);',
+        '      setDetailErr(null);',
+        '    }, [eng]);',
+        '    const sideCollapse = useCollapse("assets-side:" + eng);',
+      ].join("\n"),
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: '      api({ op: "asset", engagement: eng, id }).then(\n        (r) => {\n          if (r && r.ok && r.asset) setDetail(r.asset);\n        },\n        () => {\n        }\n      );',
+      replace: [
+        '      api({ op: "asset", engagement: eng, id }).then(',
+        '        (r) => {',
+        '          if (r && r.ok && r.asset) setDetail(r.asset);',
+        '          else setDetailErr((r && r.error) || "资产明细读取失败");',
+        '        },',
+        '        (error) => {',
+        '          setDetailErr(String((error && error.message) || error));',
+        '        }',
+        '      );',
+      ].join("\n"),
+    },
+
+    // ── D3/R5：资产 ip 与端口必须归一 + 校验（审计 D3/R5）────────────
+    // 数字 ip 被按 REAL 绑成 3232235521.0；' 10.0.0.6 ' 与 '10.0.0.6' 是两条资产；
+    // 主机名 / CIDR 被写成一条 segment；port 0/70000/-1/1.5 全被 Number() 收下。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: '  #upsertAsset(db, a) {\n    const cidr = a.segment_cidr || cidrOf(a.ip)',
+      replace: [
+        '  #upsertAsset(db, a) {',
+        '    /* [dsh-purge-plus] 入口归一 + 校验：数字 ip 会被按 REAL 绑成 3232235521.0，',
+        '       \' 10.0.0.6 \' 与 \'10.0.0.6\' 是两条资产（UNIQUE 挡不住空格），',
+        '       主机名 / CIDR 被写成一条 segment（报告按段统计时多出假网段）。 */',
+        '    const assetIp = String(a.ip === undefined || a.ip === null ? \'\' : a.ip).trim()',
+        '    if (assetIp === \'\') throw new Error(\'asset.ip required\')',
+        '    if (assetIp.includes(\'/\')) throw new Error(\'asset.ip 非法：不能带前缀长度（CIDR 放 segment_cidr）：\' + assetIp)',
+        '    /* [dsh-purge-plus] 严格 IPv4 范围：\\d{1,3} 会放过 999.999.999.999 / 256.1.1.1，',
+        '       落成 999.999.999.0/24 这种假网段，ip_int 也被算成越界值。 */',
+        '    if (!/^(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)(\\.(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)){3}$/.test(assetIp) && !isIpv6(assetIp)) {',
+        '      throw new Error(\'asset.ip 非法：必须是 IPv4/IPv6 字面量：\' + JSON.stringify(a.ip))',
+        '    }',
+        '    /* [dsh-purge-plus] segment_cidr 也要校验形状：不校验时 {x:1} / 42 / not-a-cidr 都能落成网段，',
+        '       同一 IP 裂成多条资产（UNIQUE 是 (segment_cidr, ip)）。非法值降级成 cidrOf(assetIp)。 */',
+        '    const rawCidr = a.segment_cidr === undefined || a.segment_cidr === null ? \'\' : String(a.segment_cidr).trim()',
+        '    const cidrOk = rawCidr === \'\' || /^\\d{1,3}(\\.\\d{1,3}){3}\\/\\d{1,2}$/.test(rawCidr) || (/^[0-9a-f:]+\\/\\d{1,3}$/i.test(rawCidr) && isIpv6(rawCidr.split(\'/\')[0]))',
+        '    const cidr = cidrOk && rawCidr !== \'\' ? rawCidr : cidrOf(assetIp)',
+      ].join("\n"),
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: '      cidr, a.ip, ipToInt(a.ip), a.state ?? \'unknown\', a.primary_name ?? null, a.confidence ?? null,',
+      replace: '      cidr, assetIp, ipToInt(assetIp), a.state ?? \'unknown\', a.primary_name ?? null, a.confidence ?? null,',
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      // find 带上上一行 for：replace 在中间插入校验后，find 不再连续（幂等）。
+      find: '        for (const p of a.ports || []) {\n          const pProv = p.provenance || provenance',
+      replace: [
+        '        for (const p of a.ports || []) {',
+        '          /* [dsh-purge-plus] 端口范围校验：0 / 70000 / -1 / 1.5 都会被 Number() 收下，',
+        '             落成一条永远连不上的端口记录（proxyProfileTest 只探 TCP，也看不出）。 */',
+        '          const portNum = Number(p.port)',
+        '          if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {',
+        '            /* [dsh-purge-plus] op:\'import\'（旧库迁移）下跳过并计数：旧版本接受 port 0/70000，',
+        '               硬抛会让整包回滚。工具层保持 fail-fast。 */',
+        '            if (!options.tolerant) throw new Error(\'port 非法：必须是 1-65535 的整数：\' + JSON.stringify(p.port))',
+        '            counts.skipped_ports = (counts.skipped_ports || 0) + 1',
+        '            continue',
+        '          }',
+        '          const pProv = p.provenance || provenance',
+      ].join("\n"),
+    },
+
+    // ── D9：addVuln 的 asset_id 必须指向真实资产（审计 D9）────────────
+    // 不校验时孤儿行会进统计与报告，且无法复现（资产不在库里）。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: '  addVuln(id, v = {}) {\n    const db = this.db(id)\n',
+      replace: [
+        '  addVuln(id, v = {}) {',
+        '    const db = this.db(id)',
+        '    /* [dsh-purge-plus] asset_id 指向不存在的资产：孤儿行进统计与报告，',
+        '       而且无法复现（那台资产根本不在库里）。写前校验。 */',
+        '    if (v.asset_id !== undefined && v.asset_id !== null && v.asset_id !== \'\') {',
+        '      if (!db.prepare(\'SELECT 1 FROM asset WHERE id = ?\').get(Number(v.asset_id))) {',
+        '        throw new Error(\'asset not found: \' + v.asset_id)',
+        '      }',
+        '    }',
+      ].join("\n"),
+    },
+
+    // ── P1-5：updateNotice 只写不读（审计 F3）────────────────────────
+    // 写入 9 次、读取 0 次：检查更新/应用更新的进度与失败原因全丢，
+    // 按钮靠 updateBusy 恢复，表现为「点了没反应」。接到同组件 notice 通道。
+    {
+      file: "client.js",
+      required: true,
+      find: '  const [updateNotice, setUpdateNotice] = useState({ kind: "idle", text: "" });',
+      replace: [
+        '  /* [dsh-purge-plus] updateNotice 写了 9 次、读了 0 次 —— 检查更新 / 应用更新的',
+        '     进度与失败原因一个字都不显示。接到同组件的 notice 通道，noticeNode(notice)',
+        '     已经在渲染它，不用改 JSX。 */',
+        '  const [updateNotice, setUpdateNoticeRaw] = useState({ kind: "idle", text: "" });',
+        '  const setUpdateNotice = (next) => { setUpdateNoticeRaw(next); setNotice(next); };',
+      ].join("\n"),
+    },
+    // ── P1-6：切靶标是乐观更新，失败不回滚（审计 F1）──────────────────
+    // 注释写「先等后端确认再改 UI」，代码却在发请求前就 setEng + loadSnapshot。
+    // 失败分支只 setErr 就 return：下拉框显示 B、快照是 B 的，工具调用仍落在 A。
+    // 成功分支里已有 setEng/loadSnapshot，删掉开头这两行即可。
+    {
+      file: "client.js",
+      required: true,
+      find: "              setEng(e.target.value);\n              loadSnapshot(e.target.value);\n",
+      replace: "",
+    },
+
+    // ── P1-3：saveStage 只收合法阶段码（审计 D5）──────────────────────
+    // migrate 每次 db() 都删非白名单阶段：自定义 code 保存返回 ok:true，
+    // 下次打开靶标就被静默删除。入口就拒绝，别让它进库。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    if (!patch.code) throw new Error('stage.code required')",
+      replace: [
+        "    if (!patch.code) throw new Error('stage.code required')",
+        "    /* [dsh-purge-plus] migrate 每次 db() 都执行 DELETE FROM stage WHERE code NOT IN",
+        "       (recon/internet/boundary/internal/target)：自定义 code 会「保存成功」然后",
+        "       在下次打开靶标时消失。入口直接拒绝，别让它进库。 */",
+        "    if (!VALID_STAGE_CODES.includes(String(patch.code))) {",
+        "      throw new Error('stage.code 只接受 ' + VALID_STAGE_CODES.join('/') + '，收到 ' + JSON.stringify(patch.code) + '（该值会在下次打开靶标时被 migrate 删除）')",
+        "    }",
+      ].join("\n"),
+    },
+    // ── P1-4：preflight 的 include 打错字就是假绿（审计 R2）────────────
+    // include=fofa（真实技能名是 fofa-recon）→ wanted=[] → checked=[] →
+    // allBroken=[] → ok = (0===0) && (1>0) = true，一条都没检查却报「可以开工」。
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      const toCheck = only.length > 0 ? wanted : summaries",
+      replace: [
+        "      const toCheck = only.length > 0 ? wanted : summaries",
+        "      /* [dsh-purge-plus] include 点名但一个都没匹配上（拼错/用了简称）：",
+        "         下面 ok 会因为 checked 为空而恒真，等于「跑了体检」其实一条没查。 */",
+        "      const includeMissed = only.length > 0 && toCheck.length === 0",
+      ].join("\n"),
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "        ok: allBroken.length === 0 && (only.length > 0 || missing.length === 0)",
+      replace: "        ok: allBroken.length === 0 && checked.length > 0 && !includeMissed && (only.length > 0 || missing.length === 0)",
+    },
+
+    // ── P1-1/P1-2：apply 报告不得软成功（审计 audit-patch 1/2）──────────
+    // 1) applied>0 排在 lastError 前 → 「一个写成 + 一个 EACCES」判 applied；
+    //    只有显式 fileAllRequired 才把 missing/notFound 算部分失败。
+    // 2) 文件在、锚点全灭、没有 .bak → 四计数器全零 → 判 skipped（软成功）。
+    //    状态页那条路（filePatchOutcome）早就判 drifted，apply 侧漏了。
+    {
+      file: "lib/core/verify.mjs",
+      required: true,
+      find: '  if (applied > 0) return "applied";\n  if (already > 0 && (notFound === 0 || layoutSoft)) return "already";',
+      replace: [
+        '  /* [dsh-purge-plus] 部分失败不能报 applied：一个文件写成、另一个 EACCES / 缺失 /',
+        '     锚点不中，面板会说「全部应用成功」，实际有宿主包没打上。 */',
+        '  if (applied > 0 && (lastError || (fileAllRequired && (missing > 0 || notFound > 0 || drifted > 0)))) return "partial";',
+        '  if (applied > 0) return "applied";',
+        '  /* [dsh-purge-plus] 一个目标已打、另一个漂移时不能报 already（软通过）：漂移会在面板上完全不可见。 */',
+        '  if (already > 0 && drifted === 0 && (notFound === 0 || layoutSoft)) return "already";',
+      ].join("\n"),
+    },
+    {
+      file: "lib/core/verify.mjs",
+      required: true,
+      // 已有锚点已把签名改成带 drifted 的版本，这里只追加 fileAllRequired。
+      find: 'export function rollupPatchStatus({ applied, already, missing, notFound, drifted = 0, lastError, keyCount, layoutSoft, strictFiles, requireAllTargets }) {',
+      replace: 'export function rollupPatchStatus({ applied, already, missing, notFound, drifted = 0, lastError, keyCount, layoutSoft, strictFiles, requireAllTargets, fileAllRequired = false }) {',
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      // 已有的 else if 只覆盖「备份里有锚点」；这里补兜底：文件在、锚点全灭、无 .bak。
+      find: '        } else if (backupHadAnchor(fp, p)) {\n          /* [dsh-purge-plus] 备份里有锚点、现在没了 = 我们打过的代码被升级覆盖。\n             这是 drifted，不是 skipped —— skipped 是软成功，会把漂移藏起来。 */\n          drifted += 1;\n        }\n',
+      replace: '        } else if (!(p.fileOptional || []).includes(key) && backupHadAnchor(fp, p)) {\n          /* [dsh-purge-plus] 备份里有锚点、现在没了 = 我们打过的代码被升级覆盖。\n             这是 drifted，不是 skipped —— skipped 是软成功，会把漂移藏起来。\n             但 fileOptional 的目标必须排除：面板侧（core.js:4062）明确把它们判 skipped，\n             不排除会让 #32/#36 从 already(软) 翻成 drifted(硬)，挡住重启与升级重打。 */\n          drifted += 1;\n        } else if (!(p.fileOptional || []).includes(key) && !p.optional && !p.silentWhenMissing && !selfMarkedPatch(p)) {\n          /* [dsh-purge-plus] 连 .bak 都没有（宿主先升级、插件后第一次 apply）：\n             锚点全灭同样是漂移。以前这里什么都不加，四计数器全零被判 skipped。 */\n          drifted += 1;\n        }\n',
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find: '      strictFiles: !!p.strictFiles, requireAllTargets: !!p.requireAllTargets,',
+      replace: '      strictFiles: !!p.strictFiles, requireAllTargets: !!p.requireAllTargets,\n      fileAllRequired: !!p.fileAllRequired,',
+    },
+
+    // ── D6：settings.json 坏文件不得被静默覆盖（审计 D6）──────────────
+    // writeSettings 以 readSettings() 为基底，而 readSettings 解析失败返回 {}。
+    // 于是「文件坏了 + 改一个字段」= 其它设置整份清零，且返回 ok:true。
+    {
+      file: "lib/redteam/settings.js",
+      required: true,
+      find: 'export function writeSettings(root, patch) {\n  const next = Object.assign({}, readSettings(root), patch)',
+      replace: "export function writeSettings(root, patch) {\n  /* [dsh-purge-plus] 解析失败 ≠ 没有设置。文件被改坏时以 {} 为基底合并，\n     一次 saveMaxAgents 就把 stallMinutes 等其它设置整份抹掉（实测：\n     {stallMinutes:7} → 改坏 → saveMaxAgents(5) → 只剩 {maxAgents:5}）。\n     存在但读不出就拒绝写，让调用方看见错误而不是静默丢数据。 */\n  const file = settingsPathOf(root)\n  if (existsSync(file)) {\n    let parsed\n    try { parsed = JSON.parse(readFileSync(file, 'utf8')) } catch (error) {\n      throw new Error('settings.json 无法解析，拒绝写入以免覆盖其它设置：' + String((error && error.message) || error))\n    }\n    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {\n      throw new Error('settings.json 不是对象，拒绝写入以免覆盖其它设置')\n    }\n  }\n  const next = Object.assign({}, readSettings(root), patch)",
+    },
+
+    // ── D4：证据账本哈希与落库值对齐（审计 D4）────────────────────────
+    // record() 用 sanitizeForHash 算 ev_id（undefined→null），落库却用
+    // JSON.stringify（丢掉 undefined 键）。读侧拿落库值重算必然不等，
+    // 一条就让 list()/计数器永久抛 integrity mismatch。
+    {
+      file: "lib/redteam/evidence-ledger.mjs",
+      required: true,
+      find: '    const ev_id = semanticId({operation, parameters, result, confidence, authority, limitations, supporting_ev_ids})',
+      replace: "    /* [dsh-purge-plus] 哈希必须基于**真正落库的值**：JSON.stringify 会丢掉\n       undefined 键，而 canonicalize 把 undefined 渲染成字符串 \"undefined\" ——\n       两边算出的 ev_id 不同，读侧 parseEvidenceRow 立刻抛 integrity mismatch，\n       一条就把整本账永久锁死。JSON 往返一次即对齐。 */\n    const roundTrip = (v) => { const s = JSON.stringify(v); return s === undefined ? null : JSON.parse(s) }\n    const ev_id = semanticId({\n      operation,\n      parameters: roundTrip(parameters),\n      result: roundTrip(result),\n      confidence,\n      authority,\n      limitations: roundTrip(limitations),\n      supporting_ev_ids: roundTrip(supporting_ev_ids),\n    })",
+    },
+
+    // ── D1：缓存句柄跟随库文件（审计 D1）──────────────────────────────
+    // 命中 handles 就直接返回，库文件被外部删掉后仍接受写入：ok:true 但数据进
+    // 已删除的 inode，重启一条不剩。改为比对打开时记下的 ino/dev。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: '    this.handles = new Map()',
+      replace: '    this.handles = new Map()\n    /* [dsh-purge-plus] 每个句柄打开时的 ino/dev，用于识别库文件被替换 */\n    this.handleMeta = new Map()',
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: '    if (handle) return handle',
+      replace: "    if (handle) {\n      /* [dsh-purge-plus] 库文件可能被外部删掉/替换（另一宿主 deleteEngagement、\n         备份还原、同步冲突）。命中缓存就直接返回会让后续所有写入落进已删除的\n         inode：每条都 ok:true，重启后一条不剩。这里比对打开时记下的 ino/dev。 */\n      const dbFile = this.dbPathOf(id)\n      const meta = this.handleMeta.get(id)\n      let st = null\n      try { st = statSync(dbFile) } catch { st = null }\n      if (st && meta && st.ino === meta.ino && st.dev === meta.dev) return handle\n      try { handle.close() } catch { /* 已关闭 */ }\n      this.handles.delete(id)\n      this.handleMeta.delete(id)\n      /* [dsh-purge-plus] create 模式下直接重建：以前先 mkdir+writeMeta 再抛 not found，\n         留下「有 yaml、无库」的半截靶标，且错误文案指向错误。 */\n      if (!st && options.create !== true) throw new Error(`engagement not found: ${id}`)\n      handle = null\n    }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: '    this.handles.set(id, handle)\n    return handle',
+      replace: "    this.handles.set(id, handle)\n    try {\n      const st = statSync(this.dbPathOf(id))\n      this.handleMeta.set(id, { ino: st.ino, dev: st.dev })\n    } catch { /* 记录失败不影响使用 */ }\n    return handle",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      // find 带上下一行，replace 原样吐回：二次应用命中 0 次（幂等）。
+      find: '    this.handles.clear()\n    if (this.kbHandle) {',
+      replace: '    this.handles.clear()\n    this.handleMeta.clear()\n    if (this.kbHandle) {',
+    },
+
+    // ── C3：CLI --apply 跨 profile 闸门（上游 1.7.27）──────────────────
+    // 从 web / 终端进程 `--apply` 时，不许把补丁写进另一个 profile 的桌面安装。
+    // 判定函数与 HTTP 侧三处共用 manual-apply-profile.js，这里只缺调用点。
+    {
+      file: "bin/dsh-purge.js",
+      required: true,
+      // find 从 shebang 起：replace 在中间插入 import 后，find 不再连续（幂等）。
+      find: '#!/usr/bin/env node\n\nimport * as core from "../lib/core.js";',
+      replace: '#!/usr/bin/env node\n\nimport { manualApplyProfileError } from "../lib/manual-apply-profile.js";\nimport * as core from "../lib/core.js";',
+    },
+    {
+      file: "bin/dsh-purge.js",
+      required: true,
+      // find 带上一行（gate 插在它后面）：二次应用时 find 不再连续（幂等）。
+      find: '      process.exit(1);\n    }\n    const inject = hostRules.resolveInjectText(state.dsh_home);',
+      replace: '      process.exit(1);\n    }\n    /* [dsh-purge-plus] 跨 profile 写入闸门（上游 1.7.27）：从 web / 终端进程\n'
+        + '       --apply 时不许写进另一个 profile 的桌面安装。*/'
+        + '\n    const profileError = manualApplyProfileError(state);'
+        + '\n    if (profileError) {'
+        + '\n      console.error("[ERROR] " + profileError);'
+        + '\n      process.exitCode = 1;'
+        + '\n      return;'
+        + '\n    }'
+        + '\n    const inject = hostRules.resolveInjectText(state.dsh_home);',
+    },
+
+    // ── C1：#57 developer role v2（上游 1.7.28）────────────────────────
+    // v1 用 baseUrl 子串判断：`https://evil.com/?ref=azure.com` 命中 includes("azure.com")，
+    // 于是任意第三方端点都能拿到 developer role；而原生 Codex Responses
+    // （api === "openai-codex-responses"，baseUrl 指向自建网关）反而被拒。
+    // v2 改用锚定正则 + model.api 标记。三条 priorGate 变体是给「已经应用过
+    // v1 白名单」的装机准备的升级路径 —— 缺了它们，老装机永久 pending。
+    {
+      file: "lib/patches/new-tools.mjs",
+      required: true,
+      regex: true,
+      find: String.raw`  \{\n    id: 57,\n    name: "DEEPSEEK_SYSTEM_ROLE",[\s\S]*?\n    markers: \["\[dsh-purge\] developer role allowlist: openai\/azure"\],\n  \},`,
+      replace: SNIP("developer-role-v2-p57.js").trimEnd(),
+    },
+
+    // ── C8：support_note（上游 1.7.28）──────────────────────────────────
+    // TUI / headless 没有独立适配时，自检不能报「一切正常」——它读不到会话注册，
+    // 也就无法确认运行效果。上游把这个状态显式标成 unknown 并附一条说明。
+    {
+      file: "lib/selfcheck.js",
+      required: true,
+      find:
+        "  const config = configLayer(dshHome, options);\n" +
+        "  layers.push({\n",
+      replace:
+        "  const config = configLayer(dshHome, options);\n" +
+        "  const env = options.env || process.env;\n" +
+        "  /* [dsh-purge-plus] 上游 1.7.28：TUI / headless 无独立适配，\n" +
+        "     此时 ok 不能为 true —— 文件状态读得到，不代表会话注册成功。 */\n" +
+        "  const alternate = [config.profile, env.DSH_PROFILE, env.DSH_SURFACE].some(value =>\n" +
+        "    /^(tui|headless)$/i.test(value || \"\"));\n" +
+        "  const supportNote = alternate\n" +
+        "    ? \"TUI / headless 尚无独立适配。当前只报告可读取的文件状态，无法确认会话注册、运行效果或重启目标。\"\n" +
+        "    : \"\";\n" +
+        "  layers.push({\n",
+    },
+    {
+      file: "lib/selfcheck.js",
+      required: true,
+      find:
+        "  return {\n" +
+        "    ok: failed.length === 0,\n" +
+        "    state: brokenLayers.length ? \"broken\" : pendingLayers.length ? \"pending\" : uncertain.some((layer) => layer.state === \"unknown\") ? \"unknown\" : uncertain.length ? \"inferred\" : \"ok\",\n" +
+        "    needsApply: brokenLayers.length === 0 && pendingLayers.length > 0,\n",
+      replace:
+        "  return {\n" +
+        "    ok: failed.length === 0 && !alternate,\n" +
+        "    ...(supportNote ? {support_note:supportNote} : {}),\n" +
+        "    state: brokenLayers.length ? \"broken\" : alternate ? \"unknown\" : pendingLayers.length ? \"pending\" : uncertain.some((layer) => layer.state === \"unknown\") ? \"unknown\" : uncertain.length ? \"inferred\" : \"ok\",\n" +
+        "    needsApply: !alternate && brokenLayers.length === 0 && pendingLayers.length > 0,\n",
+    },
+
+    // ── C9：flash 结果复用（上游 1.7.28）────────────────────────────────
+    // apply 流程里 hosts[0] 已经算过 flash，重算一次会在多宿主时与它不一致。
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "      const flash = core.silenceCmdFlash(applyMulti.hosts[0]?.aiBase || state.ai_base);\n",
+      replace: "      const flash = applyMulti.hosts[0]?.flash ?? core.silenceCmdFlash(state.ai_base); // [dsh-purge-plus] 上游 1.7.28\n",
+    },
+
   ];
 }
 

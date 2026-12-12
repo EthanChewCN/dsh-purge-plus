@@ -497,7 +497,7 @@
   {
     "id": "M59-import-bundle",
     "file": "lib/redteam/store-core.js",
-    "find": "      const explicit = req.bundle && typeof req.bundle === 'object' && !Array.isArray(req.bundle)\n      const imported = store.importBundle(id, explicit ? req.bundle : req)\n",
+    "find": "      const explicit = req.bundle && typeof req.bundle === 'object' && !Array.isArray(req.bundle)\n      const imported = store.importBundle(id, explicit ? req.bundle : req, { tolerant: true })\n",
     "replace": "      const explicit = null\n      const imported = store.importBundle(id, req)\n",
     "test": "test-r20-fixes.mjs",
     "groups": [
@@ -1191,6 +1191,17 @@
     "why": "探测恒空 = 回到「不传参数」：bsdtar 会重新把 com.apple.provenance 写进每个成员，pnpm 解包后长出 AppleDouble 边车（test-r37-p0 的「bsdtar 上探测到 --no-mac-metadata」变红）",
     "groups": [
       65
+    ]
+  },
+  {
+    "id": "M121-upstream-hastools-dropped",
+    "file": "lib/continue-retry.js",
+    "find": "requireResponseOutput(stream, request.signal, hasTools)",
+    "replace": "requireResponseOutput(stream, request.signal)",
+    "test": "test-upstream-diff.mjs",
+    "why": "去掉挂载点的 hasTools 实参后，无工具回合的幻觉 tool-call 会被当成合法完成（test-upstream-diff [4] 变红）",
+    "groups": [
+      71
     ]
   }
 ]

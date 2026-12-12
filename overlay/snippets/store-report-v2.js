@@ -23,6 +23,13 @@
       && d.proof !== null && typeof d.proof === 'object' && !Array.isArray(d.proof)) {
       d = d.proof
     }
+    /* [dsh-purge-plus] asset_id 指向不存在的资产：孤儿行进统计与报告，
+       而且无法复现（那台资产根本不在库里）。写前校验。 */
+    if (d.asset_id !== undefined && d.asset_id !== null && d.asset_id !== '') {
+      if (!db.prepare('SELECT 1 FROM asset WHERE id = ?').get(Number(d.asset_id))) {
+        throw new Error('asset not found: ' + d.asset_id)
+      }
+    }
     const rowCount = Number(d.row_count)
     if (!Number.isFinite(rowCount) || rowCount < 0) throw new Error('data_proof.row_count 必须是非负数字')
     const fields = (() => {

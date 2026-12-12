@@ -265,14 +265,14 @@ const communityMod = await import(path.join(PKG, "lib", "community.js"));
 }
 
 /* ── [5] 四条 desktop-shell 补丁的 officialShellOnly ──────────────────── */
-section("[5] #45/#46/#83/#84 的 officialShellOnly 标记");
+section("[5] #45/#46/#83 的 officialShellOnly 标记（#84 已被上游 1.7.28 并入 #83）");
 
 {
   const patchMod = await import(path.join(PKG, "lib", "patches", "new-tools.mjs"));
   const all = patchMod.NEW_TOOL_PATCHES ?? [];
   ok(all.length > 0, "NEW_TOOL_PATCHES 非空", all.length);
 
-  const wanted = [45, 46, 83, 84];
+  const wanted = [45, 46, 83];
   for (const id of wanted) {
     const p = all.find((x) => x.id === id);
     if (!p) { ok(false, `#${id} 存在`, id); continue }
@@ -282,7 +282,7 @@ section("[5] #45/#46/#83/#84 的 officialShellOnly 标记");
   // 反向：不能所有 desktop-shell 补丁都被标上，那等于把整层关掉。
   const shell = all.filter((p) => p.file === "desktop-shell");
   const marked = shell.filter((p) => p.officialShellOnly === true);
-  ok(marked.length === 4, "desktop-shell 层里恰好 4 条被标记（不是整层关闭）", {
+  ok(marked.length === 3, "desktop-shell 层里恰好 3 条被标记（不是整层关闭）", {
     shell: shell.length, marked: marked.length,
   });
 

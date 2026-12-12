@@ -78,7 +78,10 @@
     /* 配置里的 count 只有「刷新过」才有；装完没刷过的机器按磁盘实数一遍，
        否则 1.4 万个模板会被报成 0 个（safe 的 templatesStatus 同一取舍）。 */
     const stored = Number(cfg.templatesCount) || 0
-    const count = stored > 0 ? stored : this.#countYamlCached(dir)
+    /* [dsh-purge-plus] 目录不存在时 count 必须是 0：stored 只在「刷新过」时写入，
+       模板目录被删/移走后它还是旧值，于是同一张卡片上 badge 说「缺 nuclei 模板」、
+       计数行说「14597 个 · 外部目录，不碰」——两行互相打脸。 */
+    const count = dir === '' ? 0 : (stored > 0 ? stored : this.#countYamlCached(dir))
     const refreshedAt = Number(cfg.templatesRefreshedAt) || 0
     const ageHours = refreshedAt > 0 ? Math.round(((Date.now() - refreshedAt) / 3600000) * 10) / 10 : null
     const limit = 72

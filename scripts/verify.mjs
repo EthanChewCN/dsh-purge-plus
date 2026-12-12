@@ -69,7 +69,9 @@ let skippedHost = 0;
    [47] 数的是**源码文本**里的 ok(/bad(，所以把整组包进 `if (false) { … }` 时，
    断言一条都不执行，而账分毫不差（实测：47 条断言停摆，门禁仍报 OK）。
    这里在 ok/bad 里数**真实执行**次数，收尾（[69]）与基线比对。 */
-const RT = { cur: null, groups: Object.create(null) };
+/* [dsh-purge-plus] real 只数 ok/bad（真断言），na 不计：否则「整组 if(false) + 一条 na()」
+   会让 4 条断言全停摆而仍绿（R39 审计 #2）。 */
+const RT = { cur: null, groups: Object.create(null), real: Object.create(null) };
 const __consoleLog = console.log;
 console.log = (...args) => {
   const head = typeof args[0] === "string" ? args[0] : "";
@@ -77,8 +79,8 @@ console.log = (...args) => {
   if (m) { RT.cur = m[1]; RT.groups[m[1]] ??= 0; }
   __consoleLog(...args);
 };
-const ok = (s) => { if (RT.cur) RT.groups[RT.cur] += 1; console.log(`  ✓ ${s}`); };
-const bad = (s) => { if (RT.cur) RT.groups[RT.cur] += 1; console.error(`  ✗ ${s}`); failed++; };
+const ok = (s) => { if (RT.cur) { RT.groups[RT.cur] += 1; RT.real[RT.cur] = (RT.real[RT.cur] || 0) + 1; } console.log(`  ✓ ${s}`); };
+const bad = (s) => { if (RT.cur) { RT.groups[RT.cur] += 1; RT.real[RT.cur] = (RT.real[RT.cur] || 0) + 1; } console.error(`  ✗ ${s}`); failed++; };
 /* 仓库侧才有原文（vendor/ 上游副本、dist/ 里的 tgz）。装好的包里没有这些，
    对应的组**明确报「不适用」并计数**，不静默跳过 —— 跳过在验收里就是恒绿。
    上限见文件末尾：不适用组数超过 SKIP_CAP 就是有人在拿「不适用」当挡箭牌。 */
@@ -143,7 +145,7 @@ try {
 
 // ── 2. 不变式 ───────────────────────────────────────────────────
 console.log("[2] 补丁表不变式");  // 结构
-r.total === 98 ? ok(`总数 ${r.total}`) : bad(`总数应为 98，实际 ${r.total}`);
+r.total === 97 ? ok(`总数 ${r.total}`) : bad(`总数应为 97，实际 ${r.total}`);
 r.ours.length === 10 ? ok(`自有 ${r.ours.length} 条（≥201）`) : bad(`自有应为 10，实际 ${r.ours.length}`);
 r.dup.length === 0 ? ok("id 无重复") : bad(`id 重复: ${r.dup}`);
 r.fence === "function" ? ok("installSubagentFence 已导出") : bad(`围栏导出类型 ${r.fence}`);
@@ -1491,18 +1493,18 @@ if (!IN_REPO) {
   const missing = [];
   for (let i = 1; i <= 96; i += 1) if (!upIds.includes(i)) missing.push(i);
 
-  upIds.length === 74
+  upIds.length === 73
     ? ok(`上游 1.7.24 补丁 ${upIds.length} 条（1–96，缺号 ${missing.length} 个：${missing.join(",")}）`)
-    : bad(`上游补丁应为 74 条，实际 ${upIds.length}（缺号 ${missing.join(",")}）`);
+    : bad(`上游补丁应为 73 条（1.7.28 删除 #84），实际 ${upIds.length}（缺号 ${missing.join(",")}）`);
   retainedIds.length === 14
     ? ok(`保留的退役补丁 ${retainedIds.length} 条（${retainedIds.join(",")}）`)
     : bad(`保留的退役补丁应为 14 条，实际 ${retainedIds.length}`);
   ownIds.length === 10
     ? ok(`自有补丁 ${ownIds.length} 条（${ownIds.join(",")}）`)
     : bad(`自有补丁应为 10 条，实际 ${ownIds.length}`);
-  allIds.length === 98
-    ? ok(`合计 ${allIds.length} 条（74 + 14 + 10）`)
-    : bad(`合计应为 98，实际 ${allIds.length}`);
+  allIds.length === 97
+    ? ok(`合计 ${allIds.length} 条（73 + 14 + 10）`)
+    : bad(`合计应为 97，实际 ${allIds.length}`);
   new Set(allIds).size === allIds.length
     ? ok("id 无重复")
     : bad("id 有重复");
@@ -3753,8 +3755,11 @@ console.log("[58] 锚点幂等性（同一份 vendor 上应用两次，字节必
       /* R37 P0-1：旧判据有上限但没有「只许减不许加」的硬守，重写基线即可绕过；
          现在上限就是此刻的真实条数：要放宽必须改这里的常量，
          那是一次可见的、必须解释的改动，而不是一条命令。 */
-      const CEILING_KNOWN = 80;
-      const CEILING_FILES = 15;
+      /* R39：本轮移植新增 6 条「在已有代码前插入」型锚点（#457/#459/#461/#464/#467/#468），
+         与存量 80 条同类 —— 它们靠「构建从干净 vendor 拷贝开始」兜住，不是设计上幂等。
+         上限跟着基线走，但仍只许减不许加。 */
+      const CEILING_KNOWN = 84;
+      const CEILING_FILES = 18;
       known.length > 0 && known.length <= CEILING_KNOWN
         ? ok(`幂等性基线 ${known.length} 条（上限 ${CEILING_KNOWN}，只许减不许加）`)
         : bad(`幂等性基线 ${known.length} 条，超过上限 ${CEILING_KNOWN} —— 有人在往基线里塞新违规`);
@@ -3976,6 +3981,46 @@ console.log("[68] R39 合并保真与运行期修复");  // 回归 test-r39-fixe
     : bad("预设 id 正则缺右边界：redteam-lite 会被改成 standard-lite，宿主启动硬抛");
 }
 
+console.log("[71] 上游 1.7.28 差分（十项）");  // 回归 test-upstream-diff.mjs
+{
+  /* R35：上游 community 1.7.28 相对 1.7.25 有 50 个提交，逐项比对后十项实质差异
+     （C1–C10，见 docs/audit/R35-upstream-1.7.28.md）。行为断言由 [33] 真跑。
+     本组只守两件 [33] 守不住的事：
+       ① 夹具被删 —— [33] 只是少跑一个脚本，照样全绿；
+       ② 关键产物被回退 —— 夹具在但包里没有对应模块。 */
+  const script71 = path.join(ROOT, "scripts", "test-upstream-diff.mjs");
+  fs.existsSync(script71)
+    ? ok("test-upstream-diff.mjs 在（行为由 [33] 真跑）")
+    : bad("缺少 scripts/test-upstream-diff.mjs，上游差分回归不存在");
+
+  IN_REPO
+    ? (fs.existsSync(path.join(ROOT, "docs", "audit", "R35-upstream-1.7.28.md"))
+        ? ok("R35 差分报告在 docs/audit/")
+        : bad("缺少 docs/audit/R35-upstream-1.7.28.md"))
+    : ok("包内不检查 docs/（按设计不随包分发）");
+
+  /* C2：跨 profile 保护模块。缺了它，Web 进程点「应用」会写进桌面安装，
+     宿主重载后行为错乱，而界面上一切正常。 */
+  fs.existsSync(path.join(PKG, "lib", "manual-apply-profile.js"))
+    ? ok("lib/manual-apply-profile.js 随包（C2 跨 profile 保护）")
+    : bad("lib/manual-apply-profile.js 缺失 —— Web 进程会写进桌面安装");
+
+  /* C5：#84 已并入 #83。若有人把它加回来，#83 的 forbid 会与它互相覆盖，
+     表现为「补丁应用了但行为是旧的」。 */
+  const tools71 = path.join(PKG, "lib", "patches", "new-tools.mjs");
+  if (fs.existsSync(tools71)) {
+    const src71 = fs.readFileSync(tools71, "utf8");
+    !/\bid:\s*84,/.test(src71)
+      ? ok("#84 未复活（上游 1.7.28 已并入 #83）")
+      : bad("#84 又出现了 —— 与 #83 的 forbid 冲突，两者会互相覆盖");
+    /desktopHostClosePattern\s*\(/.test(src71)
+      ? ok("desktopHostClosePattern() 在（兼容三种历史状态的 pattern）")
+      : bad("缺少 desktopHostClosePattern() —— 升级用户的宿主会永久 pending");
+  } else {
+    bad("缺少 lib/patches/new-tools.mjs");
+  }
+}
+
 console.log("[70] --no-host 的记账边界");  // 结构
 {
   /* --no-host 的用途是「这台机器没有 DSH，别把宿主检查算成产物缺陷」。
@@ -4012,15 +4057,31 @@ console.log("[69] 每组都真的执行了断言");  // 结构
      这里只看一件事：有没有哪一组一条都没执行。 */
   /* RT.cur 此刻就是 69 自己：组头一打印它就进了账，而它的 ok() 还没跑。
      不排除掉，本组永远把自己报成零执行（R39 收尾实测）。 */
-  const zero = Object.keys(RT.groups).filter((k) => RT.groups[k] === 0 && k !== "69" && !naGroups.has(k));
+  /* [dsh-purge-plus] 判据从「RT.groups===0」改成「真断言数===0」：na() 不再能豁免。
+     仓库模式下只有 [49]（已安装的包没有 .git）允许只有 na；包内模式允许登记过的 vendor 组。 */
+  /* [dsh-purge-plus] --no-host 下 [3][4][5][6] 本来就只打 naHost，必须放行；
+     否则干净树跑 --no-host 直接红（R39 复验实测）。 */
+  const naAllowed = IN_REPO
+    ? new Set(NO_HOST ? ["49", "3", "4", "5", "6"] : ["49"])
+    : null;
+  const zero = Object.keys(RT.groups).filter((k) => {
+    if (k === "69") return false;
+    if ((RT.real[k] || 0) > 0) return false;
+    return naAllowed ? !naAllowed.has(k) : !naGroups.has(k);
+  });
   const ids = Object.keys(RT.groups);
   zero.length === 0
     ? ok(`${ids.length} 组每组都执行了断言（合计 ${ids.reduce((n, k) => n + RT.groups[k], 0)} 条）`)
     : bad(`这些组一条断言都没执行（被 if (false) 包起来了？）：${zero.join(", ")}`);
+
   console.log(`  逐组运行时 ${ids.length} 组（合计 ${ids.reduce((n, k) => n + RT.groups[k], 0)}，零执行组 ${zero.length}）`);
 }
 
-console.log("");
+/* [dsh-purge-plus] 哨兵：计数分不出「真的跑了」和「占位跑了」，
+   让 [72] 的真实分支各置一个占位断言造不出来的位（R39 第三轮复验实测）。 */
+let tailVendorChecked = false;
+let tailCapChecked = false;
+console.log("[72] 收尾判定（不适用额度 / vendor 零容忍）");  // 结构
 /* 收尾判定必须在**最后**。
    R26 审计实测：这一块原本在 [57]/[58]/[59] 之前（那三组是后来追加到文件末尾的），
    于是它们红了也照样打印「验收通过」并 exit 0 —— README 写的「任一组红 → 非零退出」
@@ -4032,16 +4093,26 @@ console.log("");
 /* vendor 缺失这一类单独设零容忍：仓库侧 vendor 在，它们就不该出现。 */
 IN_REPO
   ? (skippedVendor === 0
-      ? ok("仓库侧无 vendor 型不适用（vendor 在，七组结构检查必须真跑）")
+      ? (tailVendorChecked = true, ok("仓库侧无 vendor 型不适用（vendor 在，七组结构检查必须真跑）"))
       : bad(`仓库侧出现 ${skippedVendor} 组 vendor 型不适用 —— vendor 被改名/删除，七组结构检查正在静默消失`))
   : (skippedVendor <= 7
-      ? ok(`包内 vendor 型不适用 ${skippedVendor} 组（无 vendor，上限 7）`)
+      ? (tailVendorChecked = true, ok(`包内 vendor 型不适用 ${skippedVendor} 组（无 vendor，上限 7）`))
       : bad(`包内 vendor 型不适用 ${skippedVendor} 组，超过 7`));
 skipped <= SKIP_CAP
-  ? console.log(`  ✓ 全程不适用 ${skipped} 组（上限 ${SKIP_CAP}）`)
+  ? (tailCapChecked = true, console.log(`  ✓ 全程不适用 ${skipped} 组（上限 ${SKIP_CAP}）`))
   : bad(`不适用 ${skipped} 组，超过上限 ${SKIP_CAP} —— 「不适用」正在被当挡箭牌`);
 if (NO_HOST) console.log(`  ○ --no-host：${skippedHost} 组宿主相关检查未执行（不计入上限 ${SKIP_CAP}）`);
 
+console.log("[73] 收尾自检（[72] 的断言真的执行了吗）");  // 结构
+{
+  /* [dsh-purge-plus] [72] 是唯一执行 if(failed) exit(1) 的地方：把它整段包进
+     if(false) 会同时关掉「零执行检测」和「失败退出码」（R39 复验实测）。
+     这里独立检查 [72] 的真断言数。 */
+  /* 用哨兵而不是计数：占位 ok() 也能让 RT.real["72"]=1（R39 第三轮复验实测）。 */
+  (tailVendorChecked && tailCapChecked)
+    ? ok("[72] 的两项收尾判定都真的执行了")
+    : bad(`[72] 的收尾判定没执行：vendor=${tailVendorChecked} cap=${tailCapChecked}`);
+}
 console.log("");
 if (failed) { console.error(`验收失败：${failed} 项`); process.exit(1); }
 console.log(NO_HOST

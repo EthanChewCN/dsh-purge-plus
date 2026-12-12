@@ -87,6 +87,12 @@
 
   updateAssetCoverage(id, assetId, patch = {}, actor = null) {
     const db = this.db(id)
+    /* [dsh-purge-plus] 先校验资产存在，再建覆盖度行。以前 #ensureCoverageRow 用
+       INSERT OR IGNORE 先把行写进去，之后才发现 asset not found 返回 ok:false ——
+       失败调用留下永久孤儿行，备份还原后 id 可能重新对齐，变成「已标 done」。 */
+    if (!db.prepare('SELECT 1 FROM asset WHERE id = ?').get(Number(assetId))) {
+      throw new Error('asset not found: ' + assetId)
+    }
     const row = this.#ensureCoverageRow(db, 'asset_coverage', assetId)
     const sets = []
     const args = []
@@ -224,6 +230,10 @@
 
   updateHostCoverage(id, assetId, patch = {}, actor = null) {
     const db = this.db(id)
+    /* [dsh-purge-plus] 同 updateAssetCoverage：先校验资产，避免失败调用留下孤儿行。 */
+    if (!db.prepare('SELECT 1 FROM asset WHERE id = ?').get(Number(assetId))) {
+      throw new Error('asset not found: ' + assetId)
+    }
     const row = this.#ensureCoverageRow(db, 'host_coverage', assetId)
     const sets = []
     const args = []

@@ -77,14 +77,14 @@ It does not change the model, the cloud account, or upload prompts and configura
 
 | Area | What the current build provides |
 | :--- | :--- |
-| **Host patches** | **98** = **74** community patches + **14** retired patches retained here + **10** own patches. The execution-boundary layer retired upstream in 1.7.24 remains switchable through `permissionPatches`; the 1.7.26 applicability revisions are backported through the overlay. |
+| **Host patches** | **97** = **73** community patches + **14** retired patches retained here + **10** own patches. The execution-boundary layer retired upstream in 1.7.24 remains switchable through `permissionPatches`; the 1.7.26 applicability revisions are backported through the overlay. |
 | **Session and execution behavior** | Telemetry off by default, session-log cloud upload removed, subagents inherit the parent permission preset, blank-session reuse keeps the selected preset, and the hung-prompt hook accepts both string and function contracts. Leaf subagents cannot delegate further. |
 | **Stream recovery and compatibility diagnostics** | Reasoning-only turns without text or tool calls enter the `EMPTY_RESPONSE` retry path; NEXT excludes only four official desktop-shell patches; pnpm permission migration validates alias targets; host and CLI versions are reported separately. |
 | **Panel and operations** | Apply, rollback, backups, maintenance locking, audit log, drift detection, runtime probes and layered self-check in one panel; the drill desk has **14 tabs / 6 groups**. |
 | **Red-team store and tools** | SQLite fact store, four-part reports, task board, KEV/CVE/template intelligence, evidence ledger, session graph and proxy pool. The backend exposes **114 ops**, every UI reference resolves, and **85** `redteam_*` tools are available to agents. The proxy pool manages configuration and TCP probes only; it does not change system networking or start a proxy engine. |
 | **Skills and prompt enhancement** | **40** red-team skills. The prompt-enhancement route stays registered and reports missing LLM support explicitly instead of silently degrading to a fake rewrite. |
 | **Online updates** | GitHub `/releases/latest` selects the default target. The tgz is verified against `SHA256SUMS.txt` or GitHub's authoritative asset digest. Manual checks bypass caches. Stale or unconfirmed Latest blocks default/automatic installation, while an explicit historical version remains available for rollback. |
-| **Verifiability** | **73 read-only checks**, 62 behavioral test scripts, **107** fault-injection mutations all detected; the assertion baseline totals **2013** assertions (per-script ratchet; one fewer turns it red), and the verifier keeps a separate per-group runtime ratchet that catches any group executing zero assertions. The release tgz is about **2.0 MB**. |
+| **Verifiability** | **76 read-only checks**, 63 behavioral test scripts, **108** fault-injection mutations all detected; the assertion baseline totals **2047** assertions (per-script ratchet; one fewer turns it red), and the verifier keeps a separate per-group runtime ratchet that catches any group executing zero assertions. The release tgz is about **2.0 MB**. |
 
 <details>
 <summary><strong>Expand: the 14 drill-desk tabs</strong></summary>
@@ -140,7 +140,7 @@ The precise statement is therefore: **1.7.25 base plus selective 1.7.26 backport
 | pnpm migration boundary | Permission migration resolves an alias to the canonical entry for the same scoped package before allowing a write. |
 | `cli_version` and `notApplicable` | Host components and CLI versions are shown separately; an explicit “not applicable” result is not reported as an installation failure. |
 
-Both 1.7.25 and 1.7.26 contain **74 upstream patches**. The four `officialShellOnly` markers added by 1.7.26 are included here. `scripts/test-r23-port.mjs` covers these backports with 44 behavioral assertions.
+Both 1.7.25 and 1.7.26 contain **74 upstream patches**; 1.7.28 deleted #84 (folded into #83), so the current count is **73**. The four `officialShellOnly` markers added by 1.7.26 are included here. `scripts/test-r23-port.mjs` covers these backports with 43 behavioral assertions.
 
 The main pieces not adopted wholesale are the `notice-v1` cross-host welcome acknowledgement and compact inline notice UI, the dedicated “host component versions unverified” diagnostic branch when component versions are missing, upstream-owned tests/documentation, and release metadata. That does not negate the runtime backports above, but it also does not justify claiming that the vendor snapshot is 1.7.26.
 
@@ -151,12 +151,12 @@ The main pieces not adopted wholesale are the `notice-v1` cross-host welcome ack
 | **Community** | Patch descriptors and drift detection, backup/rollback/audit operations, host compatibility, red-team foundation and update subsystem | The 14 execution-boundary patches removed upstream are retained here instead of following that deletion. |
 | **safe 2.0.x** | Telemetry switches, session-log removal, subagent permission inheritance, blank-session preset retention, task board, intelligence layer, credentials/files UI, skills, and the regional egress gate (independently wired, off by default) | The upstream policy of enabling the regional gate unconditionally, updater with empty repository coordinates, unreachable/duplicate/conflicting patches, and the `ensureHostWritable` suite without a reproducible verification scenario. |
 | **safe `main`** | Prompt-enhancement rules, engine adapter and composer entry, rewritten for this package | The rest of `main` is not followed; it is not a continuation of the 2.0.2 release line. |
-| **Maintained in this repository** | 14 retained patches, 10 own host patches, proxy-pool backend, Latest/fresh/race-safe updater, **442 anchor edits** and **55 snippet injection points**, plus the verification/regression system | “It exists upstream” is not treated as sufficient grounds to merge it without verification. |
+| **Maintained in this repository** | 14 retained patches, 10 own host patches, proxy-pool backend, Latest/fresh/race-safe updater, **493 anchor edits** and **55 snippet injection points**, plus the verification/regression system | “It exists upstream” is not treated as sufficient grounds to merge it without verification. |
 
 ### Why vendor + overlay
 
 - `vendor/community/` and `vendor/safe/` remain verbatim upstream trees for provenance checks and version diffs.
-- Repository-owned changes live in `overlay/`: new files, **442 anchor edits** (`required` 442 / `required:false` 0), and **55 snippet injection points**.
+- Repository-owned changes live in `overlay/`: new files, **493 anchor edits** (`required` 493 / `required:false` 0), and **55 snippet injection points**.
 - Upgrading the base replays the overlay. An anchor hit-count mismatch aborts the build instead of silently shipping semantic drift.
 - safe and community do not share a fully compatible patch-id namespace or prompt-injection contract, so neither wholesale replacement nor id-based merging is safe.
 
@@ -303,7 +303,7 @@ Requires Node ≥ 22.5 (see prerequisite 3).
 git clone https://github.com/EthanChewCN/dsh-purge-plus.git
 cd dsh-purge-plus
 node scripts/build.mjs      # → dist/dsh-purge-plus-<version>.tgz
-node scripts/verify.mjs     # 73 read-only checks, host untouched
+node scripts/verify.mjs     # 76 read-only checks, host untouched
 ```
 
 When both are green, feed the produced tgz through steps ③④⑤ of option A:
@@ -445,9 +445,9 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Stage | Action | On failure |
 | :--- | :--- | :--- |
 | Swap vendor | replace `vendor/community` wholesale | — |
-| Replay overlay | apply 442 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
+| Replay overlay | apply 493 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
-| Verify | 73 read-only checks | any red → non-zero exit |
+| Verify | 76 read-only checks | any red → non-zero exit |
 
 "Exactly N hits" is a hard constraint: 0 hits means the anchor rotted after a host upgrade; ≥2 means it would patch the wrong place. Both fail the build.
 
@@ -468,7 +468,7 @@ was told to install the wrong package. The build now fails on `warned > 0`, so t
 node scripts/verify.mjs
 ```
 
-All 73 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
+All 76 groups live in `scripts/verify.mjs`; the table below is an **excerpt** (the ones a reader is most likely to hit):
 
 On a machine **without DSH** (third-party review, CI, another OS), add `--no-host`:
 
@@ -484,25 +484,25 @@ contracts, the patch table and doc reconciliation do not need a host.
 | # | Check | A failure means |
 | :--- | :--- | :--- |
 | 1 | Patch table / fence / entry import | package structure broken |
-| 2 | 98 patches, 10 own, no duplicate ids | patch table corrupted |
+| 2 | 97 patches, 10 own, no duplicate ids | patch table corrupted |
 | 3 | Real host `--status` locates the `@deepseek-ai` root | host path moved |
 | 4 | The 10 own patches appear in status | patches not wired into the index |
 | 5 | Each own patch's anchor hits exactly once on the host | anchor stale after upgrade |
 | 6 | Entry loads under DSH's resolution context | export shape changed |
 | 7 | Update channel (tag whitelist / version compare / asset name / coordinate leftovers) | in-app upgrade would break |
 | 8 | `cordis.patch.yml` plugin name matches the package name | bundle would be silently skipped |
-| 26 | Doc numbers vs recomputed code counts (442 / 98 / 74 / 14 / 10) | the docs started lying |
+| 26 | Doc numbers vs recomputed code counts (493 / 97 / 73 / 14 / 10) | the docs started lying |
 | 28 | Op contract (upstream union 88 vs product 114) | an upstream capability is missing, or the UI names a wrong op |
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
-| 33 | Regression roll-up (all 62 `test-*.mjs` run together) | behaviour is broken while verification stays green |
+| 33 | Regression roll-up (all 63 `test-*.mjs` run together) | behaviour is broken while verification stays green |
 | 34 | `engines.node` aligned with the `node:sqlite` import in the code | the declared Node version crashes on install |
-| 46 | Fault-injection mutations (all 107 detected) | a regression script rots and nobody notices — the suite freewheels |
+| 46 | Fault-injection mutations (all 108 detected) | a regression script rots and nobody notices — the suite freewheels |
 | 47 | Proof classes + **per-group assertion floors** | one group is hollowed out while the total still passes |
 | 48 | Mutation-claim coverage (every behavioral group and every declared script has a mutation) | a fix is silently claimed by no verification group |
 | 49 | Single source of build inputs (`build-inputs.mjs`) | the list is copied a second time (any quoting style) |
 | 60 | Per-script assertion ratchet | assertions were deleted from a test |
 | 61 | Assertion shape (inversion / extra args / weak / source-text / hollow / throw allow-list) | an assertion exists but tests nothing |
-| 62 | Edits reach the product (all 442 anchor edits) | an edit was added but never applied |
+| 62 | Edits reach the product (all 493 anchor edits) | an edit was added but never applied |
 | 63 | Updater follows GitHub Latest; manual checks bypass caches | an old list or largest semver impersonates the latest release |
 
 **Why [33] exists**: the first 32 groups only inspect structure; none of them runs the `test-*.mjs` behavioural scripts. So "verify is green" and "nothing is broken" were two different claims — break `dispatch` and everything stays green as long as you avoid the verification assertions. A full run takes a few minutes, so there is no reason to skip it.
@@ -534,12 +534,12 @@ overlay/files/             new files (copied over the product)
   ├─ skills/redteam/           skill library (40 .md files)
   └─ NOTICE-PLUS.md            attribution and per-file change record
 overlay/snippets/          long code blocks injected into the product (tabs, charts, report rendering …)
-overlay/edits.mjs          442 anchor edits
+overlay/edits.mjs          493 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
-scripts/verify.mjs         73 read-only checks
+scripts/verify.mjs         76 read-only checks
 scripts/check-rebuild.mjs  clone-rebuild consistency (before release)
-scripts/test-*.mjs         62 behavioural regressions (run by verify [33])
+scripts/test-*.mjs         63 behavioural regressions (run by verify [33])
 scripts/build-cve-db.mjs   NVD + KEV + EPSS → local CVE base DB
 scripts/sync-upstream.sh   upgrade: swap vendor → replay → rebuild → verify
 ```

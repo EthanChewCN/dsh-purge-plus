@@ -94,7 +94,9 @@ console.log("[3] CM-01/03：漂移不能报成 skipped，多目标半漂移是 p
   eq(verifyMod.rollupPatchStatus({ ...base, drifted: 1 }), "drifted", "有漂移 → drifted，不是 skipped");
   eq(verifyMod.rollupPatchStatus({ ...base, applied: 1, drifted: 1 }), "partial", "一个目标打上、一个漂移 → partial");
   eq(verifyMod.rollupPatchStatus({ ...base, applied: 1 }), "applied", "无漂移时 applied 仍是 applied");
-  eq(verifyMod.rollupPatchStatus({ ...base, already: 1, drifted: 1 }), "already", "已经打上的 + 漂移 → 保持 already（already 优先）");
+  /* [dsh-purge-plus] R39 审计 R2：一个已打、一个漂移时不能再报 already ——
+     already 是软通过，漂移会在面板上完全不可见。 */
+  eq(verifyMod.rollupPatchStatus({ ...base, already: 1, drifted: 1 }), "drifted", "已经打上的 + 漂移 → drifted（漂移不软通过）");
   /* drifted 不能被当成软成功 */
   eq(verifyMod.isPatchResultSoftOk({ status: "drifted" }), false, "drifted 不是软成功");
 }
