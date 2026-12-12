@@ -16,3 +16,15 @@ node_modules/
 
 # CVE 底库构建产物（300MB 级，按需重建；不进仓库也不随包发）
 /intel/
+
+# ── 测试 / 验收工具链：只在本机保留，不进公开仓库，也不随发行物分发 ──
+# 用户从 GitHub 拿到的应该是「能构建出插件的最小集」，不是开发脚手架。
+# 构建链需要的枚举口径已抽到 scripts/test-paths.mjs（那个进仓库）。
+/scripts/verify.mjs
+/scripts/verify-groups.mjs
+/scripts/check-*.mjs
+/scripts/mutate-check.mjs
+/scripts/gen-runtime-baseline.mjs
+/scripts/test-*.mjs
+/scripts/*-baseline.json
+/scripts/mutations.json

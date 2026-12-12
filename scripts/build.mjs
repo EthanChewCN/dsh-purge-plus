@@ -16,7 +16,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
-import { isTestScript, listTestScripts } from "./verify-groups.mjs";
+import { isTestScript, listTestScripts } from "./testlist.mjs";
 import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
 import { contentDigest, writeManifest } from "./build-manifest.mjs";
 import { tarXattrFlags, tarGzipFlags } from "./tar-flags.mjs";
@@ -158,6 +158,16 @@ for (const rel of ["lib/redteam/client.js"]) {
    在这儿再抄一段，忘了就是「装好的包里那一组退化成全部放行」。
    R25 加断言基线时正是这么抄的，只是当时没意识到第三段也会来。 */
 {
+  /* SHIPPED_HELPERS 现在是空数组（用户要求：测试/验收工具链不随包），
+     循环自然一次都不执行。保留它有两个理由：① check-single-source 要求
+     「import 了就要消费」；② 将来真有需要随包的辅助脚本，往清单里加一行即可。 */
+  for (const name of SHIPPED_HELPERS) {
+    const src = path.join(ROOT, "scripts", name);
+    if (!fs.existsSync(src)) die(`随包辅助脚本缺失：scripts/${name}（build-inputs.mjs 里登记了它）`);
+    fs.mkdirSync(path.join(PKG, "scripts"), { recursive: true });
+    fs.copyFileSync(src, path.join(PKG, "scripts", name));
+    log(`✓ scripts/${name} 已随包分发`);
+  }
   const howto = {
     "build-cve-db.mjs": "redteam_cve 的报错里写的就是「在插件目录跑 node scripts/build-cve-db.mjs --install」",
     "anchor-idempotent-baseline.json": "verify [58] 要读它判「新增锚点有没有违规」",
@@ -174,83 +184,16 @@ for (const rel of ["lib/redteam/client.js"]) {
   }
 }
 
-/* 验收脚本随包分发。
- *
- * 为什么：`plus.dshCompat.evidenceInRepo: false` 这句以前是实话 —— 发布包里
- * 一个 test-*.mjs 都没有，验收**无法对已安装产物复跑**，兼容性声明在产物里
- * 没有任何可复现证据（审计 B-5）。
- *
- * 现在把 test-*.mjs 与 theme-toggle 片段一起打进去：装完在包根跑
- * `node scripts/verify.mjs` 就能自证。测试里 PKG 的解析已改成
- * 「有 dist/build/package 就用它，否则用脚本所在包的根」，两种位置都能跑。
- *
- * 体积代价约 300 KB（包 2.4 MB → 2.7 MB）。
- */
-{
-  const testDir = path.join(ROOT, "scripts");
-  const outDir = path.join(PKG, "scripts");
-  fs.mkdirSync(outDir, { recursive: true });
-  const tests = listTestScripts(testDir);
-  for (const name of tests) fs.copyFileSync(path.join(testDir, name), path.join(outDir, name));
-  /* 验收**调用**的脚本也要随包：只带 test-*.mjs 时，包内跑 verify 会在
-     [28] check-op-contract / [46] mutate-check / [47] check-proof-classes 上红 ——
-     「装完能自证」就成了只在仓库成立的说法（与 B-5 同一类问题）。
-     [45] 有一组断言盯着这份依赖清单。 */
-  /* 清单来自 scripts/build-inputs.mjs（唯一定义处）。
-     缺文件不再 `continue` 静默跳过：少拷一个辅助脚本，装好的包里对应的验收组
-     会直接红，而构建时一声不响 —— 那正是「静默失败」的形状。 */
-  const shippedHelpers = [];
-  for (const name of SHIPPED_HELPERS) {
-    const src = path.join(testDir, name);
-    if (!fs.existsSync(src)) die(`随包辅助脚本缺失：scripts/${name}（build-inputs.mjs 里登记了它）`);
-    fs.copyFileSync(src, path.join(outDir, name));
-    shippedHelpers.push(name);
-  }
-  /* theme-toggle 的片段原文：装好的包里它已内联进 client.js，
-     单测需要能拿到可执行的那份源码，所以单独带一份 fixture。 */
-  const fixtureDir = path.join(outDir, "fixtures");
-  fs.mkdirSync(fixtureDir, { recursive: true });
-  fs.copyFileSync(path.join(ROOT, "overlay", "snippets", "theme-toggle.js"), path.join(fixtureDir, "theme-toggle.js"));
-  /* verify.mjs 顶上有 `import { resolveRepo } from "../overlay/edits.mjs"`：
-     不带上它，包内跑验收第一行就 ERR_MODULE_NOT_FOUND，「装完能自证」直接不成立。
-     edits.mjs 只依赖 fs/path + 同目录 repo.json，带上这两个就够；op-ledger 是
-     op 契约那组的分母。这三份在 GitHub 上本来就是公开的，不算新增暴露。 */
-  const overlayDir = path.join(PKG, "overlay");
-  fs.mkdirSync(overlayDir, { recursive: true });
-  const overlayFiles = ["edits.mjs", "repo.json", "op-ledger.json"];
-  let overlayShipped = 0;
-  for (const name of overlayFiles) {
-    const src = path.join(ROOT, "overlay", name);
-    if (!fs.existsSync(src)) continue;
-    fs.copyFileSync(src, path.join(overlayDir, name));
-    overlayShipped += 1;
-  }
-  /* 片段与移植模块的**原文**也带上：验收里有一半的组是拿原文和注入后的产物对账
-     （片段真的被内联了吗、移植模块真的被 import 了吗）。只带产物时这些组只能跳过，
-     而「跳过」在验收里就是恒绿。文本压缩比高，包 2.6 → 2.9 MB。 */
-  for (const dir of ["snippets", "files"]) {
-    const src = path.join(ROOT, "overlay", dir);
-    if (!fs.existsSync(src)) continue;
-    fs.cpSync(src, path.join(overlayDir, dir), { recursive: true });
-    overlayShipped += 1;
-  }
-  /* 反向守卫（R26 审计 §1.2）：上面那条 die 只防「清单里有、磁盘没有」。
-     反过来（磁盘上有、清单里没有）以前完全不拦 —— 删掉清单里的一项，构建
-     退出 0、tgz 照打，只是包里少了一个辅助脚本，唯一会响的是另一个脚本的
-     第 ④ 条断言。构建自己就该拦住它：新增一个 scripts/ 文件必须二选一，
-     进 BUILD_INPUTS（构建会读）或进 NON_BUILD_FILES（不会读）。 */
-  {
-    const declared = new Set([...BUILD_INPUTS, ...NON_BUILD_FILES]);
-    const stray = fs.readdirSync(testDir)
-      .filter((n) => !isTestScript(n))
-      .filter((n) => !declared.has(n));
-    if (stray.length > 0) {
-      die(`scripts/ 下有文件既不算构建输入、也没声明为非输入：${stray.join("、")}\n`
-        + `    改 scripts/build-inputs.mjs：构建要读它 → 加进 SHIPPED_*；不读 → 加进 NON_BUILD_FILES`);
-    }
-  }
-  log(`✓ 验收脚本随包分发（${tests.length} 个 test-*.mjs + ${shippedHelpers.length} 个辅助脚本 + ${overlayShipped} 个 overlay 文件 + 1 个 fixture）`);
-}
+/* ── 用户要求：GitHub 与发行物只放用户需要的东西 ─────────────
+   测试/验收工具链（test-*.mjs、verify.mjs、check-*.mjs、基线 JSON、fixtures、
+   以及只服务于「包内跑验收」的 overlay 副本）只在本机保留：
+     · 不进公开仓库（.gitignore 已排除）
+     · 不进 tgz（这里不再复制）
+   装好的包只包含插件运行所需：lib/、client.js、package.json、cordis.patch.yml、
+   README、许可证。
+   代价：装完不能在包根跑 verify 自证。兼容性声明的证据留在仓库与本机
+   验收日志里，不再随产物分发。 */
+log("✓ 发行物不含测试/验收工具链（用户要求：GitHub 只放用户需要的东西）");
 
 // 包内 README 用本仓库的：vendor 带的是 community 的 README，装完在面板里
 // 看到的会是「dsh-purge Community」，用户会以为装的是别人的包。

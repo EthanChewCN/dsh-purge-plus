@@ -20,51 +20,49 @@
 // 忘了提交它，check-tracked 的反向层（overlay/ 与 scripts/ 下不许有未跟踪文件）
 // 会红 —— 那一条不依赖枚举是否完备。
 
-/** 随包分发的辅助脚本（build.mjs 逐个拷进 PKG/scripts/）。 */
-export const SHIPPED_HELPERS = [
-  "verify.mjs",
-  "check-op-contract.mjs",
-  "check-proof-classes.mjs",
-  "check-mutation-coverage.mjs",
-  "check-assertion-intent.mjs",
-  "check-vendor-drift.mjs",
-  "check-tracked.mjs",
-  "check-scope.mjs",
-  "check-assertion-baseline.mjs",
-  "check-edit-effect.mjs",
-  "check-single-source.mjs",
-  "verify-groups.mjs",
-  "syntax-gate.mjs",
-  /* R37 P0-1：verify 与 build 共用同一份内容摘要/完成凭据实现。
-     必须随包分发 —— 装好的包里跑 verify 时它 import 的就是这一个。 */
-  "build-manifest.mjs",
-  /* 审计 P1：build 与 test-r37-p0 共用同一份「tar 支持哪些 xattr 开关」的探测。
-     必须随包 —— 包内跑 test-r37-p0 时 import 的就是这一个。 */
-  "tar-flags.mjs",
-  "content-digest.mjs",
-  "mutate-check.mjs",
-  "mutations.json",
-  /* 自己也要随包：check-tracked.mjs 在包内 import 它，不带上的话
-     装好的包里那个脚本一加载就 ERR_MODULE_NOT_FOUND。 */
-  "build-inputs.mjs",
-];
+/** 随包分发的辅助脚本。
+ *
+ *  **空** —— 用户要求：GitHub 与发行物只放用户需要的东西。
+ *  测试/验收工具链（verify.mjs、check-*.mjs、mutate-check.mjs、verify-groups.mjs、
+ *  mutations.json、各 *-baseline.json、fixtures）只在本机保留：
+ *    · 不进公开仓库（.gitignore 已排除）
+ *    · 不进 tgz（build.mjs 不再复制）
+ *  代价：装好的包里不能在包根跑 verify 自证。兼容性证据留在仓库与验收日志。
+ *
+ *  之前这里有一份 17 个文件的清单，全是为「装完能自证」服务的。
+ *  保留这个空数组而不是删掉它：BUILD_INPUTS 与 check-tracked 都从它推导，
+ *  删掉会让「构建输入」这个概念失去落点。
+ */
+export const SHIPPED_HELPERS = [];
 
-/** 同样随包，但不是「辅助脚本」：数据基线 + 独立的 CVE 底库构建器。
-    它们各自在 build.mjs 里有自己的拷贝逻辑（位置与提示语不同），所以单列。 */
+/** 同样随包，但不是「辅助脚本」：独立的 CVE 底库构建器。
+ *  它是**用户需要**的 —— redteam_cve 的报错里就写着「在插件目录跑
+ *  node scripts/build-cve-db.mjs --install」。只依赖 node 内置模块。
+ *  测试基线 JSON 已全部移出（用户要求）。 */
 export const SHIPPED_DATA = [
-  "anchor-idempotent-baseline.json",
-  "assertion-baseline.json",
-  "assertion-intent-baseline.json",
-  "group-assertions-baseline.json",
-  "edit-replay-baseline.json",
   "build-cve-db.mjs",
 ];
 
 /** 包内 scripts/ 下由本仓库提供的全部文件。 */
 export const SHIPPED_SCRIPTS = [...SHIPPED_HELPERS, ...SHIPPED_DATA];
 
+/** 构建要读、但**不随包分发**的脚本。
+ *
+ *  用户要求「GitHub 与发行物只放用户需要的东西」后，这些从 SHIPPED_HELPERS
+ *  移到这里：构建链需要它们，装好的插件不需要。
+ *  和 NON_BUILD_FILES 的区别：这一组**是**构建输入（要跟踪、要存在、改坏会坏构建），
+ *  只是不进 tgz。 */
+export const BUILD_ONLY = [
+  "build-manifest.mjs",   /* build 与 verify 共用的内容摘要/完成凭据 */
+  "content-digest.mjs",   /* 同上，摘要实现 */
+  "syntax-gate.mjs",      /* 构建时的产物语法检查 */
+  "tar-flags.mjs",        /* 探测 tar 支持哪些 xattr 开关 */
+  "build-inputs.mjs",     /* 本文件：build 读它拿三份清单 */
+  "testlist.mjs",         /* 测试脚本枚举口径：build 用它决定哪些算 test-*.mjs */
+];
+
 /** 构建要读的全部 scripts/ 输入。build.mjs 本身不在包内，但它是输入。 */
-export const BUILD_INPUTS = [...SHIPPED_SCRIPTS, "build.mjs"];
+export const BUILD_INPUTS = [...SHIPPED_SCRIPTS, ...BUILD_ONLY, "build.mjs"];
 
 /** scripts/ 下**不参与构建**的文件。列在这里等于显式声明「它不影响产物」——
  *  新增一个脚本时必须二选一：进 BUILD_INPUTS（构建会读），或进这里（不会读）。
