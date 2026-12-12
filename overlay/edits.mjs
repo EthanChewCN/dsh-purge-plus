@@ -7055,6 +7055,24 @@ export function buildEdits(repo = resolveRepo()) {
       ].join("\n"),
     },
 
+    // ── R3：redteamRoot() 认 REDTEAM_HOME（审计 R3）──────────────────
+    // store.js:31 认 REDTEAM_HOME / config.root，platform-config 只认 DSH_HOME，
+    // 于是面板「环境适配」填的 key 与 preflight / runtimeEnsure 读的不是同一份。
+    {
+      file: "lib/redteam/platform-config.js",
+      required: true,
+      find: "export function redteamRoot() {\n  const home = process.env.DSH_HOME || join(homedir(), '.dsh')\n  return join(home, 'redteam')\n}",
+      replace: [
+        "export function redteamRoot() {",
+        "  /* [dsh-purge-plus] 与 store.js:31 同序：显式 REDTEAM_HOME 优先。",
+        "     否则面板「环境适配」与 preflight / runtimeEnsure 读的不是同一份配置。 */",
+        "  if (process.env.REDTEAM_HOME) return process.env.REDTEAM_HOME",
+        "  const home = process.env.DSH_HOME || join(homedir(), '.dsh')",
+        "  return join(home, 'redteam')",
+        "}",
+      ].join("\n"),
+    },
+
     // ── D9：addVuln 的 asset_id 必须指向真实资产（审计 D9）────────────
     // 不校验时孤儿行会进统计与报告，且无法复现（资产不在库里）。
     {

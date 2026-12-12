@@ -151,12 +151,12 @@ The main pieces not adopted wholesale are the `notice-v1` cross-host welcome ack
 | **Community** | Patch descriptors and drift detection, backup/rollback/audit operations, host compatibility, red-team foundation and update subsystem | The 14 execution-boundary patches removed upstream are retained here instead of following that deletion. |
 | **safe 2.0.x** | Telemetry switches, session-log removal, subagent permission inheritance, blank-session preset retention, task board, intelligence layer, credentials/files UI, skills, and the regional egress gate (independently wired, off by default) | The upstream policy of enabling the regional gate unconditionally, updater with empty repository coordinates, unreachable/duplicate/conflicting patches, and the `ensureHostWritable` suite without a reproducible verification scenario. |
 | **safe `main`** | Prompt-enhancement rules, engine adapter and composer entry, rewritten for this package | The rest of `main` is not followed; it is not a continuation of the 2.0.2 release line. |
-| **Maintained in this repository** | 14 retained patches, 10 own host patches, proxy-pool backend, Latest/fresh/race-safe updater, **493 anchor edits** and **55 snippet injection points**, plus the verification/regression system | “It exists upstream” is not treated as sufficient grounds to merge it without verification. |
+| **Maintained in this repository** | 14 retained patches, 10 own host patches, proxy-pool backend, Latest/fresh/race-safe updater, **494 anchor edits** and **55 snippet injection points**, plus the verification/regression system | “It exists upstream” is not treated as sufficient grounds to merge it without verification. |
 
 ### Why vendor + overlay
 
 - `vendor/community/` and `vendor/safe/` remain verbatim upstream trees for provenance checks and version diffs.
-- Repository-owned changes live in `overlay/`: new files, **493 anchor edits** (`required` 493 / `required:false` 0), and **55 snippet injection points**.
+- Repository-owned changes live in `overlay/`: new files, **494 anchor edits** (`required` 494 / `required:false` 0), and **55 snippet injection points**.
 - Upgrading the base replays the overlay. An anchor hit-count mismatch aborts the build instead of silently shipping semantic drift.
 - safe and community do not share a fully compatible patch-id namespace or prompt-injection contract, so neither wholesale replacement nor id-based merging is safe.
 
@@ -445,7 +445,7 @@ git tag -a "v<ver>" -m "dsh-purge-plus <ver>" && git push origin master "v<ver>"
 | Stage | Action | On failure |
 | :--- | :--- | :--- |
 | Swap vendor | replace `vendor/community` wholesale | — |
-| Replay overlay | apply 493 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
+| Replay overlay | apply 494 anchor edits one by one | hit count mismatch → **build aborts**, prints file and anchor |
 | Rebuild | vendor + overlay → `dist/package` → tgz | assertion mismatch → abort |
 | Verify | 76 read-only checks | any red → non-zero exit |
 
@@ -491,7 +491,7 @@ contracts, the patch table and doc reconciliation do not need a host.
 | 6 | Entry loads under DSH's resolution context | export shape changed |
 | 7 | Update channel (tag whitelist / version compare / asset name / coordinate leftovers) | in-app upgrade would break |
 | 8 | `cordis.patch.yml` plugin name matches the package name | bundle would be silently skipped |
-| 26 | Doc numbers vs recomputed code counts (493 / 97 / 73 / 14 / 10) | the docs started lying |
+| 26 | Doc numbers vs recomputed code counts (494 / 97 / 73 / 14 / 10) | the docs started lying |
 | 28 | Op contract (upstream union 88 vs product 114) | an upstream capability is missing, or the UI names a wrong op |
 | 32 | Docs vs product (tab count / group count / own-patch list / dead file references) | the README describes something the product does not have |
 | 33 | Regression roll-up (all 63 `test-*.mjs` run together) | behaviour is broken while verification stays green |
@@ -502,7 +502,7 @@ contracts, the patch table and doc reconciliation do not need a host.
 | 49 | Single source of build inputs (`build-inputs.mjs`) | the list is copied a second time (any quoting style) |
 | 60 | Per-script assertion ratchet | assertions were deleted from a test |
 | 61 | Assertion shape (inversion / extra args / weak / source-text / hollow / throw allow-list) | an assertion exists but tests nothing |
-| 62 | Edits reach the product (all 493 anchor edits) | an edit was added but never applied |
+| 62 | Edits reach the product (all 494 anchor edits) | an edit was added but never applied |
 | 63 | Updater follows GitHub Latest; manual checks bypass caches | an old list or largest semver impersonates the latest release |
 
 **Why [33] exists**: the first 32 groups only inspect structure; none of them runs the `test-*.mjs` behavioural scripts. So "verify is green" and "nothing is broken" were two different claims — break `dispatch` and everything stays green as long as you avoid the verification assertions. A full run takes a few minutes, so there is no reason to skip it.
@@ -534,7 +534,7 @@ overlay/files/             new files (copied over the product)
   ├─ skills/redteam/           skill library (40 .md files)
   └─ NOTICE-PLUS.md            attribution and per-file change record
 overlay/snippets/          long code blocks injected into the product (tabs, charts, report rendering …)
-overlay/edits.mjs          493 anchor edits
+overlay/edits.mjs          494 anchor edits
 overlay/repo.json          repo coordinates + this repo's revision
 scripts/build.mjs          vendor + overlay → dist → tgz
 scripts/verify.mjs         76 read-only checks
