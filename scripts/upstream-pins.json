@@ -22,6 +22,20 @@
       "tarballBytes": 2079658,
       "contentDigest": "115a04d8536ca1576c2a98ec4f23a6ec79b9e7f52d56e0481c9f5c30648f3b7e",
       "note": "2026-11-29 实测：tarball sha256 与上游 release 的 SHA256SUMS.txt 逐字相同；解包后 383 个文件（比 1.7.24 多 docs/releases/1.7.25.md 与 scripts/check-desktop-profile-update.mjs）。补丁表未变：ALL_PATCHES 两边都是 74 条，id 集合双向差集为空。实质改动是 DSH 0.2.3 的 owner 准入（lib/owner-admission.js +63）、Electron app.asar 封包识别（lib/instance.js）、desktop-cli 优先走应用自带入口、retired-permissions 迁移前钉真实路径、安装器认带版本号的下载 URL。"
+    },
+    "dsh-purge-community@1.7.33": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.7.33/dsh-purge-community-1.7.33.tgz",
+      "tarballSha256": "118191c30086338244a05fb5fa93da0656d1b307d4265c5bd6940bd3480a48cc",
+      "tarballBytes": 2126376,
+      "contentDigest": "c6954ff58f22bcac08f5a2a951c3cccac42db4f9dbf8ba4798716f335ea23901",
+      "note": "2026-12-13 实测：tarball sha256 与上游 release 的 SHA256SUMS.txt 逐字相同；解包后 402 个文件。0.3.0 基线：1.7.29 起适配 DSH 0.3.0-rc.1（桌面启动握手、提示词投影、历史归属、密封运行时诊断、signed-sidecars 含 mac-arm64/win-x64 0.3.0-rc.1 签名原生文件摘要）。"
+    },
+    "dsh-purge-community@1.8.1": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.1/dsh-purge-community-1.8.1.tgz",
+      "tarballSha256": "3f3e3bae54b9a4780489decb5d3bbbc334d1ff319e7a185234faa8690cd775f2",
+      "tarballBytes": 2149305,
+      "contentDigest": "0fa2f4c599f9d5fb7b041b69059bdd27cd3beb9fd2511699e691b4a53c8e52a0",
+      "note": "2026-12-15 实测：release tarball sha256 与 GitHub API digest 一致；解包后 410 个文件，官方 release 包本身不含 test/packages；新增 DSH 0.3.0-rc.2 兼容、默认提示词 1.8.0 换代及 1.8.1 旧默认迁移、Web restart deferral、Windows runtime junction 加固、签名 sidecar 与 #37 适配。"
     }
   },
   "reference": {
@@ -72,6 +86,12 @@
       "tag": "v1.7.25",
       "commit": "969be479f6767320edda22d81ca4ea57c4f46480",
       "note": "2026-11-29 经 API 解引用 annotated tag 取得（tag object 422d37407ebf）"
+    },
+    "community@v1.8.1": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.8.1",
+      "commit": "b6756a1c679cf3f0443104796fb8f9c99fa412c5",
+      "note": "2026-12-15 经 GitHub API/ref 与 git ls-remote 核对；annotated tag object 1f8d04c9324adba93d6395553cd80572d0621e70，解引用 commit 与 master HEAD 相同。"
     }
   },
   "partialPorts": {

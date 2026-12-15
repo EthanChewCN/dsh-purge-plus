@@ -21,6 +21,11 @@ const KEV_URLS = [
   'https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json?download=1',
 ]
 
+function kevUrls() {
+  const override = String(process.env.REDTEAM_KEV_URL || '').trim()
+  return override ? [override] : KEV_URLS
+}
+
 /** 缓存多久算过期（小时）。0 或 REDTEAM_KEV=0 关闭公告层。 */
 const KEV_TTL_HOURS = 24
 
@@ -214,7 +219,7 @@ export async function refreshKevIfStale(options = {}) {
   }
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 60000
   let lastError = ''
-  for (const url of KEV_URLS) {
+  for (const url of kevUrls()) {
     try {
       const body = await fetchJson(url, timeoutMs)
       const payload = slim(body)

@@ -70,3 +70,8 @@ export function tarGzipFlags() {
   return cachedGzip;
 }
 
+export function archiveTgz(tgzPath, buildDir, options = {}) {
+  return execFileSync("tar", [
+    ...tarXattrFlags(), ...tarGzipFlags(), "-czf", tgzPath, "-C", buildDir, "package",
+  ], { stdio: options.stdio || "inherit", env: options.env || process.env });
+}

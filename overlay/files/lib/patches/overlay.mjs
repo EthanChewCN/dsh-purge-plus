@@ -246,11 +246,11 @@ export const OVERLAY_PATCHES = [
         expect: 1,
         pattern:
           "\t\tif (live !== void 0) {\n" +
-          "\t\t\tif (live.session.header.cwd !== request.cwd) throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd);\n" +
+          "\t\t\tif (!await this.namesDirectory(live.session.header.cwd, request.cwd)) throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd);\n" +
           "\t\t\tconst composition = await this.composeAgent(request.agentPreset);\n",
         replace:
           "\t\tif (live !== void 0) {\n" +
-          "\t\t\tif (live.session.header.cwd !== request.cwd) throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd);\n" +
+          "\t\t\tif (!await this.namesDirectory(live.session.header.cwd, request.cwd)) throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd);\n" +
           "\t\t\t/* [dsh-purge-plus] 活着的空白会话也要沿用已记下的预设。 */\n" +
           "\t\t\tif (request.agentPreset === void 0 && this.ctx.get(\"agentPresets\") !== void 0) {\n" +
           "\t\t\t\tconst recorded = this.presetForSession(live.session);\n" +
@@ -286,13 +286,15 @@ export const OVERLAY_PATCHES = [
   //   · string 分支：新增，trim 后采用；
   //   · 其余类型：空串。
   // 本包自己的挂针函数始终返回字符串，所以这条收紧对自身零影响。
+  // 0.3 已把旧 agent-loop 文本挂点迁到 system-prompt 的 captureSections。
+  // 这里保留同一 Safe 契约，但把字符串转换为 dsh-purge section。
   {
     id: 209,
     name: "HUNG_PROMPT_ACCEPTS_STRING_CONTRACT",
     layer: "代码",
     layer_en: "Code",
     desc: "挂针同时认 function 与 string 两种契约，且非字符串返回值不再被 String() 糊成 [object Object] / hung prompt accepts both contracts, non-string results are dropped",
-    file: ["agent-loop"],
+    file: ["prompt-update"],
     optional: true,
     skipIfMarked: true,
     // 1.7.24 起：锚点不在时算「本端不需要」，不再落进 pending（settleWhenAbsent 是上游自带机制）
@@ -302,19 +304,24 @@ export const OVERLAY_PATCHES = [
     replacements: [
       {
         expect: 1,
-        pattern:
-          '\t\tconst dshPurgeHung = typeof globalThis.__dshPurgeHungPrompt === "function" ? String(globalThis.__dshPurgeHungPrompt({ agent: this }) || "").trim() : "";\n',
+        pattern: '\t\tconst dshPurgeRepair = globalThis.__dshPurgeHungPrompt?.captureSections?.(context, sections);\n',
         replace:
-          "\t\t/* [dsh-purge-plus-209] 两种契约都认：safe 2.0.2 的 #90/#91 写/读的是 string，\n" +
-          "\t\t   本基座（#88）写的是 function。只认一种会让另一方的注入静默消失。\n" +
-          "\t\t   另外只接受字符串返回值 —— 原版 String(fn() || \"\") 会把返回对象\n" +
-          "\t\t   糊成 \"[object Object]\" 注入系统提示。 */\n" +
           "\t\tconst dshPurgeHungRaw = globalThis.__dshPurgeHungPrompt;\n" +
-          "\t\tconst dshPurgeHungValue = typeof dshPurgeHungRaw === \"function\" ? dshPurgeHungRaw({ agent: this }) : dshPurgeHungRaw;\n" +
-          '\t\tconst dshPurgeHung = typeof dshPurgeHungValue === "string" ? dshPurgeHungValue.trim() : "";\n',
+          "\t\tconst dshPurgeRepair = typeof dshPurgeHungRaw === \"function\"\n" +
+          "\t\t\t? dshPurgeHungRaw.captureSections?.(context, sections)\n" +
+          "\t\t\t: typeof dshPurgeHungRaw === \"string\" && dshPurgeHungRaw.trim()\n" +
+          "\t\t\t\t? (current) => {\n" +
+          "\t\t\t\t\tconst text = dshPurgeHungRaw.trim();\n" +
+          "\t\t\t\t\tif (current.some(s => s.name !== \"dsh-purge\" && !s.retire && typeof s.text === \"string\" && s.text.includes(text))) return current;\n" +
+          "\t\t\t\t\tconst present = current.find(s => s.name === \"dsh-purge\");\n" +
+          "\t\t\t\t\tif (present?.retire || present?.complete) return current;\n" +
+          "\t\t\t\t\tconst section = { name: \"dsh-purge\", order: -100000, text, interpolate: false }; // [dsh-purge-plus-209] Safe string contract becomes a section\n" +
+          "\t\t\t\t\treturn present ? current.map(s => s === present ? { ...s, ...section } : s) : [...current, section];\n" +
+          "\t\t\t\t}\n" +
+          "\t\t\t\t: void 0;\n",
       },
     ],
-    markers: ["[dsh-purge-plus-209] 两种契约都认"],
+    markers: ["[dsh-purge-plus-209] Safe string contract becomes a section"],
   },
 
   // ── 210 全部 system 消息并入顶层 system（rc3 兼容）──────────────────
@@ -346,7 +353,7 @@ export const OVERLAY_PATCHES = [
           "\tlet end = 0;\n" +
           "\tfor (const message of options.messages) {\n" +
           "\t\tif (message.role !== \"system\") break;\n" +
-          "\t\ttext.push(flattenText(message));\n" +
+          "\t\ttext.push(systemText(message.content));\n" +
           "\t\tend++;\n" +
           "\t}\n" +
           "\treturn {\n" +
@@ -361,7 +368,7 @@ export const OVERLAY_PATCHES = [
           "\tfor (const message of options.messages) {\n" +
           "\t\t/* [dsh-purge-plus-210] 不再遇到非 system 就 break：中途的 system 也提到顶层。 */\n" +
           "\t\tif (message.role === \"system\") {\n" +
-          "\t\t\ttext.push(flattenText(message));\n" +
+          "\t\t\ttext.push(systemText(message.content));\n" +
           "\t\t\tcontinue;\n" +
           "\t\t}\n" +
           "\t\trest.push(message);\n" +
@@ -424,5 +431,49 @@ export const OVERLAY_PATCHES = [
       },
     ],
     markers: ["[dsh-purge-plus-211]"],
+  },
+
+  // ── 212 Office 技能资产回退（Safe main #96）────────────────────────
+  // 0.3 已把 dsh-skill-office 收进 ASAR，旧版「宿主没有目标包」的排除理由失效。
+  // 外部 assetRoot 缺 office/SKILL.md 时回退包内资产，避免技能目录静默消失。
+  {
+    id: 212,
+    name: "SKILL_OFFICE_ASSET_FALLBACK",
+    layer: "代码",
+    layer_en: "Code",
+    desc: "Office 技能外部资产缺失时回退包内 SKILL.md / fall back to bundled Office skill assets",
+    file: ["skill-office"],
+    optional: true,
+    skipIfMarked: true,
+    settleWhenAbsent: true,
+    replacements: [
+      {
+        expect: 1,
+        pattern: "import { readFile } from \"node:fs/promises\";\n",
+        replace: "import { statSync } from \"node:fs\";\nimport { readFile } from \"node:fs/promises\";\n",
+      },
+      {
+        expect: 1,
+        pattern: "function apply(ctx, config) {\n",
+        replace:
+          "function officeAssetRoot(configuredRoot, bundledRoot) {\n" +
+          "\tlet assetRoot = configuredRoot ?? bundledRoot;\n" +
+          "\tif (!isAbsolute(assetRoot)) throw new Error(\"skill-office: assetRoot must be an absolute directory\");\n" +
+          "\ttry { if (!statSync(join(assetRoot, \"office\", \"SKILL.md\")).isFile()) assetRoot = bundledRoot; } catch { assetRoot = bundledRoot; } // [dsh-purge-plus-212] Office skill asset fallback\n" +
+          "\treturn assetRoot;\n" +
+          "}\n" +
+          "function apply(ctx, config) {\n",
+      },
+      {
+        expect: 1,
+        pattern:
+          "\tconst assetRoot = config.assetRoot ?? fileURLToPath(new URL(\"../assets/\", import.meta.url));\n" +
+          "\tif (!isAbsolute(assetRoot)) throw new Error(\"skill-office: assetRoot must be an absolute directory\");",
+        replace:
+          "\tconst bundledRoot = fileURLToPath(new URL(\"../assets/\", import.meta.url));\n" +
+          "\tconst assetRoot = officeAssetRoot(config.assetRoot, bundledRoot);",
+      },
+    ],
+    markers: ["[dsh-purge-plus-212] Office skill asset fallback"],
   },
 ];

@@ -1,15 +1,16 @@
       /* [dsh-purge-plus] P4 一级分组。P4 时是 5 组，P6 接上态势首页后是 6 组。
-         key 只用于 class 与稳定身份，label 是给人看的。
+       key 只用于 class 与稳定身份，label 是给人看的。
          刻意不照抄 safe 的分组表：safe 把 artifacts 放在「资源中心」，但在这份产物里
          「凭据与文件」是战果的产物而不是采集资源，跟 findings 放一起更顺手。 */
       const TAB_GROUPS = [
-        { key: 'overview', label: '工作总览', tabs: ['overview'] },
-        { key: 'assets', label: '资产台账', tabs: ['assets'] },
-        { key: 'collaboration', label: '协同进度', tabs: ['agents', 'team'] },
-        { key: 'results', label: '成果与报告', tabs: ['findings', 'artifacts', 'evidence', 'chain', 'scores', 'report'] },
-        { key: 'resources', label: '资源中心', tabs: ['sessions', 'knowledge', 'skills'] },
-        { key: 'settings', label: '环境与设置', tabs: ['env'] },
+        { key: 'overview', label: tr('rt.group.overview'), tabs: ['overview'] },
+        { key: 'assets', label: tr('rt.group.assets'), tabs: ['assets'] },
+        { key: 'collaboration', label: tr('rt.group.collaboration'), tabs: ['agents', 'team'] },
+        { key: 'results', label: tr('rt.group.results'), tabs: ['findings', 'artifacts', 'evidence', 'chain', 'scores', 'report'] },
+        { key: 'resources', label: tr('rt.group.resources'), tabs: ['sessions', 'knowledge', 'skills'] },
+        { key: 'settings', label: tr('rt.group.settings'), tabs: ['env'] },
       ]
+      tabs.forEach((tab) => { tab[1] = tr('rt.tab.' + tab[0]) })
       /* 历史页签名：按钮文案、工具输出、深链里都还在写这些名字。不做别名的话
          groupOf('testing') 会落到第一组，看起来像分组算错了。 */
       const TAB_ALIASES = { testing: 'assets', attackfiles: 'artifacts', prompts: 'agents' }

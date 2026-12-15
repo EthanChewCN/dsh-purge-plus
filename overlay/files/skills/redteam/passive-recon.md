@@ -3,6 +3,9 @@ name: passive-recon
 description: 被动信息收集：不接触目标主机，仅使用公开数据源
 whenToUse: 需要在不暴露自身的情况下收集目标资产情报时
 role: recon
+# [dsh-purge-plus] Safe classification metadata; Community description/whenToUse remain authoritative.
+category: 侦察
+tags: [osint, passive, dns]
 enabled: true
 ---
 

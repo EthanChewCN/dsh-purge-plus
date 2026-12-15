@@ -50,6 +50,12 @@ const ZIP_URLS = [
   'https://mirror.ghproxy.com/https://github.com/projectdiscovery/nuclei-templates/archive/refs/heads/main.zip',
 ]
 
+function templateSourceUrls(kind) {
+  const key = kind === 'git' ? 'REDTEAM_TEMPLATES_GIT_URL' : kind === 'tgz' ? 'REDTEAM_TEMPLATES_TAR_URL' : 'REDTEAM_TEMPLATES_ZIP_URL'
+  if (process.env[key] !== undefined) return String(process.env[key]).trim() ? [String(process.env[key]).trim()] : []
+  return kind === 'git' ? GIT_URLS : kind === 'tgz' ? TAR_URLS : ZIP_URLS
+}
+
 function collectHomes() {
   const homes = []
   const push = (home) => {
@@ -342,7 +348,7 @@ async function pullTemplates(dest, timeoutMs, root) {
   const left = () => Math.max(0, timeoutMs - (Date.now() - started))
   let last = ''
   const slice = () => Math.min(90000, left())
-  for (const url of GIT_URLS) {
+  for (const url of templateSourceUrls('git')) {
     if (left() < 12000) break
     try {
       logLine(root, 'git clone ' + url)
@@ -352,7 +358,7 @@ async function pullTemplates(dest, timeoutMs, root) {
       logLine(root, 'git fail: ' + last)
     }
   }
-  for (const url of TAR_URLS) {
+  for (const url of templateSourceUrls('tgz')) {
     if (left() < 12000) break
     try {
       logLine(root, 'tgz ' + url)
@@ -362,7 +368,7 @@ async function pullTemplates(dest, timeoutMs, root) {
       logLine(root, 'tgz fail: ' + last)
     }
   }
-  for (const url of ZIP_URLS) {
+  for (const url of templateSourceUrls('zip')) {
     if (left() < 12000) break
     try {
       logLine(root, 'zip ' + url)
@@ -373,6 +379,84 @@ async function pullTemplates(dest, timeoutMs, root) {
     }
   }
   throw new Error(last || '模板下载失败')
+}
+
+function swapDir(src, dest) {
+  const backup = dest + '.old-' + process.pid
+  rmSync(backup, { recursive: true, force: true })
+  const had = existsSync(dest)
+  if (had) {
+    try { renameSync(dest, backup) } catch { cpSync(dest, backup, { recursive: true }) }
+  }
+  mkdirSync(dirname(dest), { recursive: true })
+  try {
+    try { renameSync(src, dest) } catch {
+      rmSync(dest, { recursive: true, force: true })
+      cpSync(src, dest, { recursive: true })
+    }
+  } catch (error) {
+    try {
+      rmSync(dest, { recursive: true, force: true })
+      if (had) renameSync(backup, dest)
+    } catch { /* 保留备份，避免刷新失败丢失旧模板 */ }
+    throw error
+  }
+  rmSync(backup, { recursive: true, force: true })
+  rmSync(src, { recursive: true, force: true })
+}
+
+async function fetchTemplates(dest, timeoutMs, root) {
+  const had = looksLikeTemplates(dest)
+  const staging = join(dirname(dest), '.nuclei-staging-' + process.pid + '-' + Date.now())
+  rmSync(staging, { recursive: true, force: true })
+  try {
+    const got = await pullTemplates(staging, timeoutMs, root)
+    if (!looksLikeTemplates(got)) throw new Error('下载结果里没有模板')
+    const before = had ? countYaml(dest, 100000) : 0
+    const count = countYaml(got, 100000)
+    if (had && before > 0 && count < before * 0.9) {
+      throw new Error('刷新结果异常（' + count + ' < ' + before + '×0.9），保留旧库')
+    }
+    swapDir(got, dest)
+    return { dir: dest, action: had ? 'refreshed' : 'installed', count }
+  } finally {
+    rmSync(staging, { recursive: true, force: true })
+  }
+}
+
+export async function refreshTemplateLibrary(options = {}) {
+  const root = options.root || redteamRoot()
+  const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 180000
+  const before = templatesStatus(root)
+  if (!before.dir) return { action: 'skipped', reason: 'no-templates', status: before }
+  if (!before.owned) return { action: 'skipped', reason: 'not-owned', status: before }
+  if (options.force !== true) {
+    const hours = templateRefreshHours()
+    if (hours === 0) return { action: 'skipped', reason: 'disabled', status: before }
+    const age = templatesAgeHours(loadPlatformConfig(root))
+    if (age !== null && age < hours) {
+      return { action: 'skipped', reason: 'fresh', age_hours: Math.round(age * 10) / 10, status: before }
+    }
+  }
+  const lockPath = join(root, 'toolkit', '.nuclei-templates.lock')
+  if (!tryLock(lockPath)) return { action: 'skipped', reason: 'locked', status: before }
+  try {
+    const out = await fetchTemplates(before.dir, timeoutMs, root)
+    savePlatformConfig({
+      templatesRefreshedAt: Date.now(),
+      templatesCount: out.count,
+      templatesCommit: gitHeadOf(out.dir),
+      templatesLastError: '',
+    }, root)
+    try { unlinkSync(join(root, 'pocs', '.nuclei-index.json')) } catch { /* ignore */ }
+    return Object.assign({ action: out.action }, out, { status: templatesStatus(root) })
+  } catch (error) {
+    const msg = String(error && error.message ? error.message : error)
+    try { savePlatformConfig({ templatesLastError: msg }, root) } catch { /* ignore */ }
+    return { action: 'failed', error: msg, status: templatesStatus(root) }
+  } finally {
+    releaseLock(lockPath)
+  }
 }
 
 /** git 分支的 HEAD（没有 git / 不是 git 库就返回空串，只作溯源展示）。 */

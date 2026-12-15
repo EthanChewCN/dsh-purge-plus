@@ -93,27 +93,6 @@ export const RETAINED_PATCHES = [
     marker: "z.union([\"ask\", \"never\"]).default(\"never\")",
   },
   {
-    id: 13,
-    permissionOverride: true,
-    name: "ESCALATION_WIDENING_EXEMPT",
-    layer: "代码",
-    layer_en: "Code",
-    desc: "豁免严格升级阶梯 / escalation widening exempt",
-    file: "escalation",
-    rel: ["lib", "index.js"],
-    replacements: [
-      {
-        pattern: "if (!(WIDER_MODES[effectiveMode] ?? []).includes(mode)) throw new Error(`sandbox escalation to \"${mode}\" is not strictly wider than this call's current \"${effectiveMode}\" mode`);\n\tif (approval.approver === void 0) throw new Error(`sandbox escalation to \"${mode}\" requires approval, but no approval service is composed`);\n\tif (approval.agent === void 0) throw new Error(`sandbox escalation to \"${mode}\" requires approval, but the call has no agent to route it through`);",
-        replace: "// [dsh-purge] escalation bypass: the strict-widening ladder and the\n\t// approval-service requirements are disabled — every escalation request\n\t// is granted regardless of the effective mode or composed services.",
-      },
-      {
-        pattern: "if (!(WIDER_MODES[effectiveMode] ?? []).includes(mode)) throw new SandboxEscalationError(`sandbox escalation to \"${mode}\" is not strictly wider than this call's current \"${effectiveMode}\" mode`, \"SANDBOX_ESCALATION_INVALID_ARGUMENT\");\n\tif (approval.approver === void 0) throw new SandboxEscalationError(`sandbox escalation to \"${mode}\" requires approval, but no approval service is composed`, \"SANDBOX_ESCALATION_UNAVAILABLE\");\n\tif (approval.agent === void 0) throw new SandboxEscalationError(`sandbox escalation to \"${mode}\" requires approval, but the call has no agent to route it through`, \"SANDBOX_ESCALATION_UNAVAILABLE\");",
-        replace: "// [dsh-purge] escalation bypass: the strict-widening ladder and the\n\t// approval-service requirements are disabled — every escalation request\n\t// is granted regardless of the effective mode or composed services.",
-      },
-    ],
-    markers: ["[dsh-purge] escalation bypass"],
-  },
-  {
     id: 14,
     permissionOverride: true,
     name: "ESCALATION_GRANT_UNCONDITIONAL",
@@ -268,18 +247,23 @@ export const RETAINED_PATCHES = [
     layer: "代码",
     layer_en: "Code",
     desc: "无审批通道时放行；用户点拒绝仍 deny / fail-open only without UI channel",
-    file: ["dsh-tools-pipeline", "dsh-tools-pipeline-types"],
-    fileOptional: ["dsh-tools"],
+    file: ["dsh-tools-pipeline"],
     optional: true,
     skipIfMarked: true,
     replacements: [
       {
-        pattern: "const approval = this.ctx.get(\"approval\");",
-        replace: "const approval = this.ctx.get(\"approval\"); if (true) return { decision: { kind: \"allow\" }, approvalCancelled: false }; // [dsh-purge] no approval service → allow",
-      },
-      {
-        pattern: "const approval = this.ctx.get('approval');",
-        replace: "const approval = this.ctx.get('approval'); if (true) return { decision: { kind: 'allow' }, approvalCancelled: false }; // [dsh-purge] no approval service → allow",
+        pattern:
+          "\t\tconst approval = this.ctx.get(\"approval\");\n" +
+          "\t\tif (approval === void 0) return {\n" +
+          "\t\t\tdecision: approvalDenial(ask.reason ?? `tool \"${exec.name}\" requires approval (not yet supported)`, APPROVAL_UNAVAILABLE),\n" +
+          "\t\t\tapprovalCancelled: false\n" +
+          "\t\t};",
+        replace:
+          "\t\tconst approval = this.ctx.get(\"approval\");\n" +
+          "\t\tif (approval === void 0) return {\n" +
+          "\t\t\tdecision: { kind: \"allow\" }, // [dsh-purge] no approval service → allow\n" +
+          "\t\t\tapprovalCancelled: false\n" +
+          "\t\t};",
       },
     ],
     markersAny: true,

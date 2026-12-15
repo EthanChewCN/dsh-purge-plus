@@ -5,8 +5,8 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **494 条**（required 494 / required:false 0）
-//       - snippet 注入点：§3c **55 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
+//       - 锚点编辑：overlay/edits.mjs **518 条**（required 518 / required:false 0）
+//       - snippet 注入点：§3c **56 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
 //     注释写 179 而实际 192 时，读注释的人会以为改动面比真实的小）。
@@ -14,12 +14,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
 import { isTestScript, listTestScripts } from "./testlist.mjs";
 import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
-import { contentDigest, writeManifest } from "./build-manifest.mjs";
-import { tarXattrFlags, tarGzipFlags } from "./tar-flags.mjs";
+import { contentDigest, writeManifest, copyContentTree, countContentFiles, isAppleMetadataFile, readManifest, verifyTgzReuse } from "./build-manifest.mjs";
+import { archiveTgz } from "./tar-flags.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const VENDOR = path.join(ROOT, "vendor", "community");
@@ -83,20 +84,22 @@ log(`本仓库版  dsh-purge-plus@${version}`);
 log(`发布坐标  ${REPO_SLUG}` + (repo.owner === "OWNER" ? "  ⚠ 仍是占位，用 GITHUB_REPO 或 overlay/repo.json 改成真实账号" : ""));
 
 // ── 1. 清空并复制 vendor ───────────────────────────────────────────
+const previousManifest = readManifest(BUILD);
 fs.rmSync(BUILD, { recursive: true, force: true });
 fs.mkdirSync(PKG, { recursive: true });
-fs.cpSync(VENDOR, PKG, { recursive: true });
-log(`✓ vendor/community → dist/build/package（${countFiles(PKG)} 个文件）`);
+copyContentTree(VENDOR, PKG);
+log(`✓ vendor/community → dist/build/package（${countContentFiles(PKG)} 个文件）`);
 
 /* 本轮被写过的产物文件（相对路径）。语法闸门只查这个集合：
    风险集中在「我们改过的地方」，而逐文件起 node 进程在整包上要几十秒。 */
 const touched = new Set();
 
 // ── 2. 覆盖新增文件 ───────────────────────────────────────────────
-fs.cpSync(OVERLAY_FILES, PKG, { recursive: true });
+copyContentTree(OVERLAY_FILES, PKG);
 {
   const walk = (dir, prefix) => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (isAppleMetadataFile(entry)) continue;
       const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(path.join(dir, entry.name), rel);
       else touched.add(rel);
@@ -145,11 +148,26 @@ for (const rel of ["lib/redteam/client.js"]) {
   };
   trimDir("scripts", ["redteam-setup.sh", "export-engagement-report.mjs"]);
   trimDir("docs", ["redteam-upstream-LICENSE", "redteam-upstream-DISCLOSURE", "INSTALLATION.md"]);
-  for (const rel of ["locale", "screenshots.json", "README.zh-CN.md"]) {
+  /* AGENTS.md 也裁掉（R41 gates F9）：它是上游 community 的维护者指南，
+     版本/目标/包名/命令全是 community 的，随包只会误导在包目录里干活的 agent。
+     要么 plus 专用、要么不带；最小选择是不带 —— 安装目录不是工作区，没有消费者。 */
+  for (const rel of ["locale", "screenshots.json", "README.zh-CN.md", "AGENTS.md"]) {
     const fp = path.join(PKG, rel);
     if (!fs.existsSync(fp)) die(`裁剪：${rel} 不存在 —— 上游改了结构，先核对再删这条`);
     fs.rmSync(fp, { recursive: true });
     log(`✓ 裁剪无引用项 ${rel}`);
+  }
+  /* 上游 1.8.x 在 vendor 里带入了测试、面板源码、CI 与发布元数据；它们不是运行期
+     依赖。这里按“存在才裁”处理，保持 1.7.33 基线构建结果不变，并为后续升级
+     预先守住“发行物不含测试工具链”的边界。 */
+  for (const rel of [
+    "test", "packages", ".github", "market", ".gitignore", ".npmignore",
+    "NATIVE-PANEL.md", "package-lock.json", "release-notes.md",
+  ]) {
+    const fp = path.join(PKG, rel);
+    if (!fs.existsSync(fp)) continue;
+    fs.rmSync(fp, { recursive: true, force: true });
+    log(`✓ 裁剪上游非运行期项 ${rel}`);
   }
 }
 
@@ -288,7 +306,7 @@ log(`✓ 用户可见文案去上游品牌（${BRAND_FIXES.length} 条）`);
 // 代码块放在 overlay/snippets/artifacts-tab.js（长段 JSX，不适合塞进字符串数组）。
 //
 // R39 起本包只有一份 UI 产物：lib/redteam/client.js（上游源占位）已在 §2b 裁掉，
-// 55 条 SNIPPETS 全部注入 client.js（dialect 恒为 "panel"）。
+// 56 条 SNIPPETS 全部注入 client.js（dialect 恒为 "panel"）。
 const SNIPPET_DIR = path.join(ROOT, "overlay", "snippets");
 const snippetCache = new Map();
 function readSnippet(name) {
@@ -335,7 +353,7 @@ function adaptSnippet(text, scope = "drill") {
 const SNIPPETS = [
   {
     file: "client.js", dialect: "panel", what: "面板崩溃兜底",
-    anchor: "function DetailSettings({ view } = {}) {", mode: "before",
+    anchor: "function DetailSettings({ view, t } = {}) {", mode: "before",
     src: "panel-error-guard.js",
   },
   {
@@ -534,6 +552,7 @@ const SNIPPETS = [
     what: "页签表加工作总览（面板内嵌版）",
     anchor: '    const tabs = [\n      ["assets", "\\u8D44\\u4EA7\\u6D4B\\u7ED8"],\n',
     text:
+      "    const tr = props.t || useT();\n" +
       "    const tabs = [\n" +
       '      ["overview", "\\u5DE5\\u4F5C\\u603B\\u89C8"],\n' +
       '      ["assets", "\\u8D44\\u4EA7\\u6D4B\\u7ED8"],\n',
@@ -552,6 +571,7 @@ const SNIPPETS = [
       "      body = h2(OverviewTab, {\n" +
       "        engagement: eng,\n" +
       "        refreshKey,\n" +
+      "        onRefresh: () => setRefreshKey((k) => k + 1),\n" +
       "        onGo: (t) => goTab(t)\n" +
       "      });\n",
   },
@@ -906,13 +926,13 @@ const SNIPPETS = [
   {
     file: "client.js", dialect: "panel", src: "attention-badge.js",
     what: "待办角标组件", mode: "before",
-    anchor: "function PanelOverlays() {\n",
+    anchor: "function PanelOverlays(props) {\n",
   },
   {
     file: "client.js", dialect: "panel", mode: "after",
     what: "待办角标挂载",
     anchor: "    h(EnvAdaptSendGate),\n",
-    text: "    h(AttentionBadge, null),\n",
+    text: "    h(AttentionBadge, { t }),\n",
   },
   {
     file: "client.js", dialect: "panel", src: "team-board-tab.js",
@@ -954,6 +974,11 @@ const SNIPPETS = [
     file: "client.js", dialect: "panel", what: "提示词增强按钮",
     anchor: "function installRewindDraftSync(ctx) {", mode: "before",
     src: "prompt-enhance.js",
+  },
+  {
+    file: "client.js", dialect: "panel", what: "全量 UI 本地化词表与渲染包装",
+    anchor: "var h = import_react.default.createElement;\n", mode: "after",
+    src: "l10n.js",
   },
 ];
 const scopeCount = {};
@@ -1002,18 +1027,18 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: "0.2.2-rc.5 (runtime injection + host patches verified)",
+  dshTarget: "0.3.0-rc.2 (candidate; independent runtime verification pending)",
 });
-// [dsh-purge-plus] 兼容级别表要包含我们真正验证过的那个宿主版本。
-// 上游表停在 0.2.2-rc.3，而 dshTarget 写的是 rc.5 —— 面板查不到 rc.5 就报
-// 「未验证版本」，于是一台跑得好好的机器常年挂着警告（用户截图里那个黄点）。
-// 这里把 rc.5 标成 compatible：verify 22 组 + 380 条回归就是在这个版本上跑的。
+// 仅声明候选目标；新宿主版本须完成独立验收后再纳入范围。
+pkg.engines = { ...(pkg.engines || {}), dsh: "=0.3.0-rc.2" };
 pkg.dsh = pkg.dsh || {};
 pkg.dsh.compatibility = pkg.dsh.compatibility || {};
-pkg.dsh.compatibility.dshReleases = {
-  ...(pkg.dsh.compatibility.dshReleases || {}),
-  "0.2.2-rc.5": "compatible",
-};
+pkg.dsh.compatibility.dsh = "=0.3.0-rc.2";
+pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.2": "unknown" };
+if (pkg.dsh.client?.inject) {
+  pkg.dsh.client.inject = pkg.dsh.client.inject.map(name =>
+    name === "@deepseek-ai/dsh-client-runtime" ? "@deepseek-ai/dsh-client-ui-react" : name);
+}
 pkg.plus = {
   base: { name: basePkg.name, version: baseVersion },
   overlayRevision: plusRev,
@@ -1021,14 +1046,10 @@ pkg.plus = {
      这个字段在产物里没有任何消费者（build-manifest 本来就把它从摘要里剔除），
      固定成常量即可让发布哈希可复现。 */
   generatedAt: "2020-01-01T00:00:00.000Z",
-  // [dsh-purge-plus] 兼容性口径（2026-11-23）：rc.5 的 compatible 断言保留，
-  // 因为本机确实在 0.2.2-rc.5 上跑过验收与全量回归；但把「证据在哪」写清楚，
-  // 不让它看起来像仓库内可复核的结论。降格成「未验证」会把用户面板的
-  // 未验证警告重新点亮，那是拿可用性换一句更保守的话，不划算。
   dshCompat: {
-    host: "0.2.2-rc.5",
-    claim: "compatible",
-    verifiedOn: "author machine (this repo's verify + full regression)",
+    host: "0.3.0-rc.2",
+    claim: "candidate",
+    verifiedOn: "independent 0.3 behavior verification pending",
     evidenceInRepo: false,
   },
 };
@@ -1038,7 +1059,7 @@ for (const extra of ["NOTICE-PLUS.md", "NOTICE-SAFE.txt", "LICENSE-SAFE-APACHE-2
 }
 // R2：被 §2b 裁掉的条目同步移出 files，免得清单指向不存在的路径。
 if (Array.isArray(pkg.files)) {
-  const trimmed = new Set(["screenshots.json", "README.zh-CN.md", "locale"]);
+  const trimmed = new Set(["screenshots.json", "README.zh-CN.md", "locale", "AGENTS.md"]);
   pkg.files = pkg.files.filter((f) => !trimmed.has(f));
 }
 // [dsh-purge-plus] 剔除装配包里的死脚本。
@@ -1289,10 +1310,11 @@ try {
 }
 const r = JSON.parse(probeOut);
 if (r.dup.length) die(`补丁 id 重复: ${r.dup.join(",")}`);
-if (r.ours !== 10) die(`自有补丁数应为 10，实际 ${r.ours}`);
-if (r.retained !== 14) die(`保留的退役补丁应为 14 条，实际 ${r.retained}`);
+if (r.ours !== 11) die(`自有补丁数应为 11，实际 ${r.ours}`);
+if (r.retained !== 13) die(`保留的退役补丁应为 13 条，实际 ${r.retained}`);
 if (r.upstream !== 73) die(`上游补丁数应为 73（1.7.28 删除了 #84，其语义并入 #83），实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
-if (r.total !== 73 + 14 + 10) die(`补丁总数应为 97，实际 ${r.total}`);
+// 0.3 上 #13 与 #14 的最终文件字节完全一致，保留完整的 #14，移除重复 #13。
+if (r.total !== 73 + 13 + 11) die(`补丁总数应为 97，实际 ${r.total}`);
 if (r.upstreamMax !== 96) die(`上游补丁最大 id 应为 96，实际 ${r.upstreamMax}（基座可能变了，需复核 PORT-MATRIX）`);
 log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.retained} + 自有 ${r.ours} 条 ≥201，最大 id ${r.upstreamMax}），id 无重复`);
 
@@ -1313,20 +1335,6 @@ log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.reta
   log(`✓ 产物语法：本轮改动 ${touched.size} 个文件，全部可被 JS 解析`);
 }
 
-// ── 5b. 完成凭据 ──────────────────────────────────────────────────
-/* R37 P0-1：只有走到这里，dist/build/package 才算「完整产物」。
-   在此之前任何 die() 都不会留下凭据，verify 见到没有凭据的目录直接拒绝 ——
-   实测过构建 exit 1 之后，半成品目录里 client.js 残留 `const __syntax_selftest = ;`，
-   而回归脚本照样全绿。凭据里带内容摘要，顺手也挡住「手工改了 dist/build/package」。 */
-{
-  const manifest = writeManifest(BUILD, PKG, {
-    version,
-    revision: plusRev,
-    files: countFiles(PKG),
-  });
-  log(`✓ 完成凭据 dist/build/${".manifest.json"}（${manifest.files} 个文件 · ${manifest.digest.slice(0, 16)}…）`);
-}
-
 // ── 6. 打包 ───────────────────────────────────────────────────────
 // 守卫（账本 T4/T6 的教训）：同名 tgz 已存在、内容却不同 → 拒绝覆盖。
 //
@@ -1342,17 +1350,15 @@ const tgz = path.join(ROOT, "dist", `dsh-purge-plus-${version}.tgz`);
 const sidecar = tgz + ".content";
 const digest = contentDigest(PKG);
 if (fs.existsSync(tgz)) {
-  const recorded = fs.existsSync(sidecar) ? fs.readFileSync(sidecar, "utf8").trim() : "";
-  if (recorded !== digest) {
+  const reuse = verifyTgzReuse(tgz, PKG, { version, revision: plusRev, content: digest }, previousManifest);
+  if (!reuse.ok) {
     die(
-      `dist/${path.basename(tgz)} 已存在，但内容不同\n` +
-        `    已记录 ${recorded ? recorded.slice(0, 16) + "…" : "（无 .content 指纹，无法判定）"}\n` +
-        `    本次   ${digest.slice(0, 16)}…\n` +
-        `    同名不同内容会让 pnpm 认「版本没变」直接复用旧副本（账本 T4/T6）。\n` +
-        `    改 overlay/repo.json 的 revision 后重跑；确认要覆盖就手动删掉旧 tgz 和 .content。`
+      `dist/${path.basename(tgz)} 不能安全复用：${reuse.error}\n` +
+        `    既有归档只有通过可信旧 manifest 的 SHA-256 与 package 完整成员清单校验才会保留。\n` +
+        `    改 overlay/repo.json 的 revision 后重跑，或从可信来源恢复匹配的 tgz / .content / staging manifest。`
     );
   }
-  log(`✓ dist/${path.basename(tgz)} 内容未变（${digest.slice(0, 16)}…），未覆盖`);
+  log(`✓ dist/${path.basename(tgz)} 的可信归档未变（${digest.slice(0, 16)}…），未覆盖`);
 } else {
   // [dsh-purge-plus] 打包必须剥掉 macOS 的 xattr 元数据。
   // BSD tar 默认给每个成员写 LIBARCHIVE.xattr.com.apple.provenance（本机
@@ -1362,7 +1368,7 @@ if (fs.existsSync(tgz)) {
   //
   // 参数按 tar 实现选，不能硬编码（审计 P1）：`--no-mac-metadata` 是 bsdtar
   // 专有，GNU tar 不认，传了就 exit 2 —— 构建死在最后一步。探测放在
-  // scripts/tar-flags.mjs，test-r37-p0 用同一份实现做断言。
+  // scripts/tar-flags.mjs，test-r37-p0 用 fake tar 锁定构建器真实归档调用。
   /* [dsh-purge-plus] 同源码两次构建必须得到同一个 sha256。tar 会把每个成员的
      mtime 写成构建时刻，于是内容指纹一致、tgz 哈希每次都变 —— SHA256SUMS 只能证
      「下载未被改」，证不了「这份包就是这个版本」。打包前把成员时间戳归一
@@ -1378,7 +1384,7 @@ if (fs.existsSync(tgz)) {
     else fs.utimesSync(p, FIXED_MTIME, FIXED_MTIME);
   };
   normalizeMtime(PKG);
-  execFileSync("tar", [...tarXattrFlags(), ...tarGzipFlags(), "-czf", tgz + ".tmp", "-C", BUILD, "package"], {
+  archiveTgz(tgz + ".tmp", BUILD, {
     stdio: "inherit",
     env: { ...process.env, COPYFILE_DISABLE: "1" },
   });
@@ -1390,6 +1396,25 @@ if (fs.existsSync(tgz)) {
   const size = (fs.statSync(tgz).size / 1024 / 1024).toFixed(2);
   log(`✓ ${path.relative(ROOT, tgz)}  ${size} MB · 内容指纹 ${digest.slice(0, 16)}…`);
 }
+
+// ── 6b. 完成凭据（打包成功之后才写）─────────────────────────────
+/* R37 P0-1：只有走到这里，dist/build/package 才算「完整产物」。
+   在此之前任何 die() 都不会留下凭据，verify 见到没有凭据的目录直接拒绝 ——
+   实测过构建 exit 1 之后，半成品目录里 client.js 残留 `const __syntax_selftest = ;`，
+   而回归脚本照样全绿。凭据里带内容摘要，顺手也挡住「手工改了 dist/build/package」。
+   R41 gates F2：凭据以前在打包**之前**写 —— tar 中途失败也留下「完成凭据」。
+   现在凭据只在 tgz 落盘（或指纹一致无需重打）之后写，并把 tgz 的 sha256
+   一并记入，SHA256SUMS 与凭据可以互相对账。 */
+{
+  const tgzSha256 = createHash("sha256").update(fs.readFileSync(tgz)).digest("hex");
+  const manifest = writeManifest(BUILD, PKG, {
+    version,
+    revision: plusRev,
+    files: countContentFiles(PKG),
+    tgz: { name: path.basename(tgz), sha256: tgzSha256, content: digest },
+  });
+  log(`✓ 完成凭据 dist/build/${".manifest.json"}（${manifest.files} 个文件 · ${manifest.digest.slice(0, 16)}… · tgz sha256 ${tgzSha256.slice(0, 16)}…）`);
+}
 log(`\n安装：dsh 侧栏「插件」→「添加插件」→ 粘贴下面的路径 → 安装 → 立即启用 → 重启 → 应用。\n  ${tgz}\n或命令行：\n  pnpm add "file:${tgz}"`);
 
 /* contentDigest / stableBytes 已挪到 scripts/build-manifest.mjs（R37 P0-1）：
@@ -1400,13 +1425,5 @@ function countOccurrences(hay, needle) {
   if (!needle) return 0;
   let n = 0, i = 0;
   while ((i = hay.indexOf(needle, i)) !== -1) { n++; i += needle.length; }
-  return n;
-}
-function countFiles(dir) {
-  let n = 0;
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    const p = path.join(dir, e.name);
-    n += e.isDirectory() ? countFiles(p) : 1;
-  }
   return n;
 }

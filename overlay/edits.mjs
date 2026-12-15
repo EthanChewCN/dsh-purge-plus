@@ -25,6 +25,35 @@ const CFG = JSON.parse(fs.readFileSync(path.join(HERE, "repo.json"), "utf8"));
  * 放成 .js 文件后，编辑器能直接语法检查，评审时看到的也是最终形态。
  */
 const SNIP = (name) => fs.readFileSync(path.join(HERE, "snippets", name), "utf8");
+const PLATFORM_TOOL = [
+  "  ctx.tools.register(withStructuredErrors(defineTool({",
+  "    name: 'redteam_platform_config',",
+  "    description: '保存红队平台配置或将工具箱目录分配到本地配置；不下载或安装工具。',",
+  "    parameters: {",
+  "      action: { type: 'string', required: true, enum: ['save', 'assign'], description: 'save 保存 config；assign 扫描并分配 dir。' },",
+  "      config: { type: 'object', additionalProperties: true, description: 'action=save 时的配置对象。' },",
+  "      dir: { type: 'string', description: 'action=assign 时的工具箱目录。' },",
+  "    },",
+  "    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },",
+  "    async execute(args) {",
+  "      if (!platformStore || typeof platformStore.root !== 'string' || !platformStore.root.trim()) {",
+  "        return JSON.stringify({ ok: false, code: 'store_missing', error: 'redteam store 或 root 不可用' }, null, 2)",
+  "      }",
+  "      if (args.action === 'save') {",
+  "        if (!args.config || typeof args.config !== 'object' || Array.isArray(args.config)) {",
+  "          return JSON.stringify({ ok: false, code: 'invalid_config', error: 'config 必须是非数组对象' }, null, 2)",
+  "        }",
+  "        return JSON.stringify(dispatch(platformStore, { op: 'platformConfigSave', config: args.config }), null, 2)",
+  "      }",
+  "      if (args.action === 'assign') {",
+  "        const dir = typeof args.dir === 'string' ? args.dir.trim() : ''",
+  "        if (!dir) return JSON.stringify({ ok: false, code: 'invalid_dir', error: 'dir 不能为空' }, null, 2)",
+  "        return JSON.stringify(dispatch(platformStore, { op: 'platformAssignToolkit', dir }), null, 2)",
+  "      }",
+  "      return JSON.stringify({ ok: false, code: 'invalid_action', error: 'action 必须是 save 或 assign' }, null, 2)",
+  "    },",
+  "  })))",
+].join("\n");
 
 /** 解析本仓库坐标：环境变量优先，其次 overlay/repo.json。 */
 export function resolveRepo() {
@@ -43,243 +72,6 @@ export function buildEdits(repo = resolveRepo()) {
   const name = repo.repo;
 
   return [
-    // ══ 0. 上游 1.7.26 移植（六处，都是纯新增行 / 单点签名扩展）═══════
-    //
-    // 为什么用 overlay/files 而不是锚点：continue-retry.js 整文件搬上游 1.7.26。
-    // 该文件新增 requireResponseOutput + 一条 llm/stream 挂载（38 行），
-    // 而 installContinueRetry 本来就被 index.js 以命名空间方式调用
-    // （continueRetry.installContinueRetry），文件整个换掉即可，调用方零改动。
-    // 放在 edits.mjs 里做 300 行文件的逐段锚定，代价远大于收益。
-    //
-    // 剩下五处是「一处签名 + 三处调用 + 四行标记 + 一个 export + 一段迁移校验」，
-    // 全部落在上游文件中间，必须走锚点。
-    {
-      // ① 官方桌面壳补丁在 NEXT 家族整体不适用。
-      //    上游 1.7.25 只有两参，NEXT 壳上这四条 desktop-shell 补丁会被逐条尝试，
-      //    然后在面板上报「没对上 / 缺目标文件」，是灰色异常的来源。
-      file: "lib/core/verify.mjs",
-      required: true,
-      find:
-        "export function patchAppliesHere(patch, surface = detectSurface()) {\n" +
-        "  const want = patch?.surfaces;\n",
-      replace:
-        "export function patchAppliesHere(patch, surface = detectSurface(), family) {\n" +
-        "  // [dsh-purge-plus] 上游 1.7.26：官方桌面壳补丁在 NEXT 家族整体不适用。\n" +
-        "  if (family === \"next\" && patch?.officialShellOnly) return false;\n" +
-        "  const want = patch?.surfaces;\n",
-    },
-    {
-      // ② hostFamilyOf 必须能被 core.js 用，才能把家族传进 ①。
-      file: "lib/community.js",
-      required: true,
-      find: "function hostFamilyOf(aiBase) {\n",
-      replace: "export function hostFamilyOf(aiBase) { // [dsh-purge-plus] 上游 1.7.26 起对外导出\n",
-    },
-    {
-      // ③ core.js 顶部 import 补上 hostFamilyOf。
-      file: "lib/core.js",
-      required: true,
-      find: 'import { Maintenance } from "./community.js";\n',
-      replace: 'import { Maintenance, hostFamilyOf } from "./community.js"; // [dsh-purge-plus] 上游 1.7.26\n',
-    },
-    {
-      // ④⑤⑥ core.js 三处调用点补 family 实参。applyPatches 那处同时要放 const family。
-      file: "lib/core.js",
-      required: true,
-      find:
-        "export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
-        "  // 每次整份写入前先做一次 profile 级快照。",
-      replace:
-        "export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
-        "  const family = hostFamilyOf(aiBase); // [dsh-purge-plus] 上游 1.7.26\n" +
-        "  // 每次整份写入前先做一次 profile 级快照。",
-    },
-    {
-      file: "lib/core.js",
-      required: true,
-      find: "    if (!patchAppliesHere(p, options.surface)) {\n",
-      replace: "    if (!patchAppliesHere(p, options.surface, family)) { // [dsh-purge-plus] 上游 1.7.26\n",
-    },
-    {
-      file: "lib/core.js",
-      required: true,
-      find:
-        "export async function patchDrift(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
-        "  const {status, files: evidence, targets: files} = await patchStatusDetail(aiBase, patches, options);",
-      replace:
-        "export async function patchDrift(aiBase, patches = ALL_PATCHES, options = {}) {\n" +
-        "  const family = hostFamilyOf(aiBase); // [dsh-purge-plus] 上游 1.7.26\n" +
-        "  const {status, files: evidence, targets: files} = await patchStatusDetail(aiBase, patches, options);",
-    },
-    {
-      file: "lib/core.js",
-      required: true,
-      find: "    if (!patchAppliesHere(p, options.surface)) continue;\n",
-      replace: "    if (!patchAppliesHere(p, options.surface, family)) continue; // [dsh-purge-plus] 上游 1.7.26\n",
-    },
-    {
-      file: "lib/core.js",
-      required: true,
-      find:
-        "async function readPatchReport(aiBase, patches, options) {\n" +
-        "  const home = options.dshHome ?? findDshHome();",
-      replace:
-        "async function readPatchReport(aiBase, patches, options) {\n" +
-        "  const family = hostFamilyOf(aiBase); // [dsh-purge-plus] 上游 1.7.26\n" +
-        "  const home = options.dshHome ?? findDshHome();",
-    },
-    {
-      file: "lib/core.js",
-      required: true,
-      find: "    if (!patchAppliesHere(p, options.surface ?? detectSurface())) {\n",
-      replace: "    if (!patchAppliesHere(p, options.surface ?? detectSurface(), family)) { // [dsh-purge-plus] 上游 1.7.26\n",
-    },
-    // ⑦ 四条 desktop-shell 补丁加 officialShellOnly 标记（与 ① 配对才有意义）。
-    {
-      file: "lib/patches/new-tools.mjs",
-      required: true,
-      find:
-        "  {\n" +
-        "    id: 45, name: \"OFFICIAL_DESKTOP_UPDATE_HANDOFF\", layer: \"代码\", layer_en: \"Code\",",
-      replace:
-        "  {\n" +
-        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26：官方桌面壳补丁在 NEXT 家族不适用\n" +
-        "    id: 45, name: \"OFFICIAL_DESKTOP_UPDATE_HANDOFF\", layer: \"代码\", layer_en: \"Code\",",
-    },
-    {
-      file: "lib/patches/new-tools.mjs",
-      required: true,
-      find:
-        "  {\n" +
-        "    id: 46, name: \"OFFICIAL_DESKTOP_UPDATE_ASCII\", layer: \"代码\", layer_en: \"Code\",",
-      replace:
-        "  {\n" +
-        "    officialShellOnly: true, // [dsh-purge-plus] 上游 1.7.26\n" +
-        "    id: 46, name: \"OFFICIAL_DESKTOP_UPDATE_ASCII\", layer: \"代码\", layer_en: \"Code\",",
-    },
-    // [R35] #83/#84 的 officialShellOnly 标记锚点已移除：
-    // 上游 1.7.28 把 #83 整体重写（自带 officialShellOnly）并删除了 #84，
-    // 标记改由下面 C5 的整段替换提供。见 docs/audit/R35-upstream-1.7.28.md。
-    {
-      // ⑧ pnpm 虚拟 store 里的依赖别名：迁移前必须证明别名指向「同一个 scoped 包的正规条目」，
-      //    否则退役权限回滚会把文件写到别的包上。纯安全加固，无关版本号。
-      file: "lib/retired-permissions.mjs",
-      required: true,
-      // 幂等：find 把 readRegular 的收尾 `return value; }` 一起纳入，replace 原样吐回。
-      // 二次应用时 `}` 与 `function migrationTarget` 之间已插了 pnpmMigrationTarget → 命中 0 次。
-      find:
-        "  return value;\n" +
-        "}\n" +
-        "function migrationTarget(file, roots) {\n",
-      replace:
-        "  return value;\n" +
-        "}\n" +
-        "// [dsh-purge-plus] 上游 1.7.26：pnpm 依赖别名只在「自己 CLI 的虚拟 store 条目」\n" +
-        "// 与「同名 scoped 包的正规条目」之间认账，其余一律交给原有根约束兜底。\n" +
-        "function pnpmMigrationTarget(file, scope) {\n" +
-        "  if (!within(scope, file)) return;\n" +
-        "  const [name, ...relative] = path.relative(scope, file).split(path.sep);\n" +
-        "  if (!/^dsh-[a-z0-9-]+$/.test(name) || !relative.length) return;\n" +
-        "  const alias = path.join(scope, name);\n" +
-        "  if (!fs.lstatSync(alias).isSymbolicLink()) return;\n" +
-        "  const ownerScope = fs.realpathSync(scope);\n" +
-        "  const cliSlot = path.resolve(ownerScope, \"../..\");\n" +
-        "  const store = path.dirname(cliSlot);\n" +
-        "  if (path.basename(store) !== \".pnpm\" ||\n" +
-        "      !path.basename(cliSlot).startsWith(\"@deepseek-ai+dsh@\") ||\n" +
-        "      ownerScope !== path.join(cliSlot, \"node_modules\", \"@deepseek-ai\")) return;\n" +
-        "  const cli = path.join(ownerScope, \"dsh\");\n" +
-        "  if (fs.realpathSync(cli) !== cli || JSON.parse(readRegular(path.join(cli, \"package.json\"))).name !== \"@deepseek-ai/dsh\") return;\n" +
-        "  const target = fs.realpathSync(alias);\n" +
-        "  const slot = path.resolve(target, \"../../..\");\n" +
-        "  if (path.dirname(slot) !== store || !path.basename(slot).startsWith(\"@deepseek-ai+\" + name + \"@\") ||\n" +
-        "      target !== path.join(slot, \"node_modules\", \"@deepseek-ai\", name)) return;\n" +
-        "  if (JSON.parse(readRegular(path.join(target, \"package.json\"))).name !== \"@deepseek-ai/\" + name) return;\n" +
-        "  return assertWithinRoots(path.join(target, ...relative), [target]);\n" +
-        "}\n" +
-        "function migrationTarget(file, roots) {\n",
-    },
-    {
-      file: "lib/retired-permissions.mjs",
-      required: true,
-      find: "  return assertWithinRoots(file,roots);\n}",
-      replace:
-        "  // [dsh-purge-plus] 上游 1.7.26：先认 pnpm 别名，再回落到原有根约束。\n" +
-        "  // 注意 scope 是本函数第一行解构出来的局部量，不是包级变量。\n" +
-        "  const [scopeRoot] = roots;\n" +
-        "  return pnpmMigrationTarget(file, scopeRoot) || assertWithinRoots(file, roots);\n}",
-    },
-    // ⑨ 客户端三处：兼容级别条显示 CLI 版本、两处 notApplicable 判据。
-    //    为什么这三条对我们有用而不仅仅是版本号：
-    //      - cli_version 让「宿主版本 ≠ CLI 版本」可见，那是判断 #209 这类宿主补丁
-    //        有没有打对位置的关键信号；
-    //      - NOT_APPLICABLE 的 cli_repair 在 NEXT 壳上本来就不是故障，缺这个判据会把
-    //        它当成真错误报出来。
-    {
-      file: "client.js",
-      required: true,
-      find: "  if (!report || report.ok !== false) return [];\n",
-      replace:
-        "  if (!report || report.ok !== false || report.notApplicable === true)\n" +
-        "    return []; // [dsh-purge-plus] 上游 1.7.26：明确不适用不是故障\n",
-    },
-    {
-      file: "client.js",
-      required: true,
-      find: "  if (result.cli_repair?.ok === false)\n",
-      replace:
-        "  if (result.cli_repair?.ok === false && result.cli_repair.notApplicable !== true) // [dsh-purge-plus] 上游 1.7.26\n",
-    },
-    {
-      file: "client.js",
-      required: true,
-      find: '      h("b", null, compat.host_version || "\\u2026")\n',
-      replace:
-        '      h("b", null, compat.host_version || "\\u2026"),\n' +
-        '      // [dsh-purge-plus] 上游 1.7.26：CLI 与宿主组件不同版时显式标出。\n' +
-        '      compat.cli_version && compat.cli_version !== "unknown" && compat.cli_version !== compat.host_version\n' +
-        '        ? h("small", null, " \\xB7 CLI ", compat.cli_version)\n' +
-        '        : null\n',
-    },
-    {
-      // ⑩ compatibility() 报 cli_version。上游 1.7.26 用 resolveProfile 的 profile 目录
-      //    去读 <aiBase>/dsh/package.json；本仓库拿到的 aiBase 就是同一个基座根，
-      //    所以直接按 aiBase 读，不引入 instance.js 的 resolveProfile 依赖。
-      //    组件式安装（没有 CLI manifest）这里保持 "unknown"，不抛错。
-      file: "lib/community.js",
-      required: true,
-      // 幂等：find 把前一个闭合括号一起纳入，replace 再原样吐回去。
-      // 二次应用时 `}` 与 `const version` 之间已经插了 cliVersion 块 → 命中 0 次，
-      // 而不是再插一遍（那会在产物里生成两个 let cliVersion，直接 SyntaxError）。
-      find:
-        "  }\n" +
-        "  const version = sealed?.version || readVersion(reader, aiBase, \"dsh-agent-loop\");\n" +
-        "  const promptVersion = sealed?.promptVersion || readVersion(reader, aiBase, \"dsh-system-prompt\");\n",
-      replace:
-        "  }\n" +
-        "  // [dsh-purge-plus] 上游 1.7.26：CLI 版本与宿主组件版本分开报。\n" +
-        "  let cliVersion = \"\";\n" +
-        "  if (aiBase) {\n" +
-        "    try {\n" +
-        "      const cli = JSON.parse(reader.readFileSync(path.join(aiBase, \"dsh\", \"package.json\"), \"utf8\"));\n" +
-        "      if (cli.name === \"@deepseek-ai/dsh\" && typeof cli.version === \"string\") cliVersion = cli.version;\n" +
-        "    } catch { /* 组件式安装可能没有 CLI manifest。 */ }\n" +
-        "  }\n" +
-        "  const version = sealed?.version || readVersion(reader, aiBase, \"dsh-agent-loop\");\n" +
-        "  const promptVersion = sealed?.promptVersion || readVersion(reader, aiBase, \"dsh-system-prompt\");\n",
-    },
-    {
-      file: "lib/community.js",
-      required: true,
-      // 幂等：同上，find 纳入 `return {` 一行，二次应用不再命中。
-      find:
-        "  return {\n" +
-        '    host_version: version || "unknown",\n',
-      replace:
-        "  return {\n" +
-        '    cli_version: cliVersion || "unknown", // [dsh-purge-plus] 上游 1.7.26\n' +
-        '    host_version: version || "unknown",\n',
-    },
     // ══ R37 P0-2：审批提示句补 rc.5 变体 ═══════════════════════════
     //
     // #12 的 ask 句在宿主 0.2.2-rc.5 上换了措辞与引号：
@@ -1802,6 +1594,24 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/redteam/tools.js",
       required: true,
+      find: "import { ROLE_TITLES, PLANNER_ROLE, ROLE_ORDER } from './store-core.js'\n",
+      replace: "import { ROLE_TITLES, PLANNER_ROLE, ROLE_ORDER, dispatch } from './store-core.js'\n",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "    try { store = ctx.get('redteam') } catch { store = undefined }\n  }\n  if (!store) {\n    ctx.logger?.warn?.('redteam-tools: host ctx.redteam unavailable — tools will report store_missing')",
+      replace: "    try { store = ctx.get('redteam') } catch { store = undefined }\n  }\n  const platformStore = store\n  if (!store) {\n    ctx.logger?.warn?.('redteam-tools: host ctx.redteam unavailable — tools will report store_missing')",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "  })\n\n  ctx.tools.register(withStructuredErrors(defineTool({\n    name: 'redteam_engagement_open',",
+      replace: "  })\n\n" + PLATFORM_TOOL + "\n  ctx.tools.register(withStructuredErrors(defineTool({\n    name: 'redteam_engagement_open',",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
       find: "  ctx.tools.register(withStructuredErrors(defineTool({\n    name: 'redteam_engagement_open',",
       replace: SNIP("tools-attention-tool.js") + "\n  ctx.tools.register(withStructuredErrors(defineTool({\n    name: 'redteam_engagement_open',",
     },
@@ -2201,28 +2011,28 @@ export function buildEdits(repo = resolveRepo()) {
         "    optional: true,",
     },
 
-    // ══ I. 状态词条：三种「不适用」必须显示成三句不同的话 ════════════
-    // 用户反馈：补丁详情里「本端不适用」既是绿色又是灰色，看不出差别。
-    //
-    // 根因是**文案丢信息、颜色留信息**：
-    //   statusLabel() 把 na / skipped / missing_file 三个状态全映射到 health.na
-    //   同一句话，而 statusKind() 给的是两种色（ok / miss）。于是同一句文案出现
-    //   两种颜色，颜色成了唯一线索，但没有任何地方解释颜色。
-    //
-    // 三个状态的真实含义完全不同，必须分开说：
-    //   na           补丁自己声明 optional，本机本来就没有这个组件
-    //                → 绿「本端不需要」，永远不用管
-    //   skipped      补丁声明目标可缺（fileOptional / silentWhenMissing），
-    //                或 hooks-deny 那条「本机没被改过」的降级
-    //                → 灰「跳过」，没落地但也不是问题
-    //   missing_file **必需**补丁的目标文件不在本安装里
-    //                → 灰「缺目标文件」，这个补丁在本机实际没生效
-    //
-    // 顺带修掉一处老碰撞：off 与 skipped 都走 status.skipped（都显示「跳过」）。
-    // status.off（已关闭）一直存在于 locale 里但没人用，这里把它接上。
-    // 中文词条：status.missing_file 原来不存在，新增。缺=7F3A 目=76EE 标=6807
-    // 文=6587 件=4EF6。
-    // 英文词条
+    // 不适用、被关闭、跳过和缺目标文件是不同状态，不共用成功色或文案。
+    {
+      file: "client.js", required: true,
+      find: '  if (st === "na") return "ok";',
+      replace: '  if (st === "na" || st === "not_needed") return "na";',
+    },
+    {
+      file: "client.js", required: true,
+      find: '  if (st === "off") return t("status.skipped");',
+      replace: '  if (st === "off") return t("status.off");',
+    },
+    {
+      file: "client.js", required: true,
+      find: '  if (st === "skipped") return t("health.na");',
+      replace: '  if (st === "skipped" || st === "not_needed") return t(st === "skipped" ? "status.skipped" : "health.na");',
+    },
+    // N/A 筛选已按 patchNotApplicable 聚合不同原始状态；仅该视图统一胶囊，原因仍在行注释。
+    {
+      file: "client.js", required: true,
+      find: '                  }) : h(Pill, { value: r.st }),',
+      replace: '                  }) : h(Pill, { value: filter === "na" ? "na" : r.st }),',
+    },
 
     // ══ J. 补丁明细首列：#35 被挤成竖排三行 ═════════════════════════
     // 截图里「#3 / 5」竖着排，是因为 .dshpp-id 定宽 42px 而页面样式把 td 的
@@ -2245,22 +2055,19 @@ export function buildEdits(repo = resolveRepo()) {
       replace: ".dshpp-page .dshpp-table :is(th, td):first-child {\\n    width: 60px;\\n  }",
     },
 
-    // ══ K. 「本端不需要」不再和「已生效」同色 ═══════════════════════
-    // 上一轮把三种「不适用」拆成了三句话，但 na 仍然是绿胶囊——和 applied 同色。
-    // 于是「已生效」与「本机根本没这个组件」在视觉上仍然等价，只能靠读字区分。
-    //
-    // 语义上这两件事完全不是一类：
-    //   applied  → 绿  ：补丁真的写进去了，重启生效
-    //   na       → 灰虚线：补丁声明 optional，本机没这个组件，**永远不会生效**
-    // 一个「做完了」，一个「无事可做」。同色会让「一片绿」看起来像「全打上了」。
-    //
-    // 做法：给 na 单独一个 tone（不是复用 miss），这样：
-    //   · 灰 = 没落地（na / skipped / missing_file 一致）
-    //   · 虚线 = 额外区分「本来就不需要」与「需要但没成」
-    // 与已有的 .dshpp-tile.is-na（四格指标里那格）保持同一套视觉语汇。
-    // 基础胶囊样式：is-miss 之后补 is-na（灰 + 虚线）
-    // 页面作用域那份：它给 is-ok / is-wait / is-bad 各自定了描边色，
-    // 但没定 is-na，会退回 .dshpp-page .dshpp-pill 的实线灰——虚线就丢了。
+    // 不适用用灰虚线，只有真正写入宿主才用绿色。
+    {
+      file: "client.js", required: true,
+      // 幂等：find 把紧随其后的 is-bad 一并纳入，插入 is-na 后两者不再相邻，二次应用 0 命中。
+      find: ".dshpp-pill.is-miss {\\n  color: var(--dshpp-mute);\\n}\\n.dshpp-pill.is-bad {",
+      replace: ".dshpp-pill.is-miss {\\n  color: var(--dshpp-mute);\\n}\\n.dshpp-pill.is-na {\\n  color: var(--dshpp-mute);\\n  border-style: dashed;\\n}\\n.dshpp-pill.is-bad {",
+    },
+    {
+      file: "client.js", required: true,
+      // 幂等：find 带上 is-ok 前面的稳定结尾，插入 is-na 后二者不再相邻，二次应用 0 命中。
+      find: "color: var(--dshpp-mute);\\n}\\n.dshpp-page .dshpp-pill.is-ok {\\n  color: var(--dshpp-ok);",
+      replace: "color: var(--dshpp-mute);\\n}\\n.dshpp-page .dshpp-pill.is-na {\\n  color: var(--dshpp-mute);\\n  border-style: dashed;\\n}\\n.dshpp-page .dshpp-pill.is-ok {\\n  color: var(--dshpp-ok);",
+    },
 
     // ══ L. 状态胶囊的列位置 + 「跳过」的原因文案 ═════════════════════
     // 用户截图反馈两件事：
@@ -2568,7 +2375,7 @@ export function buildEdits(repo = resolveRepo()) {
         "/* [dsh-purge-plus] 这 14 条由 tuning.permissionPatches 总闸控制，宿主上已生效。\n" +
         "   以前这里写 [] 且文案说「已移除全部权限补丁」——面板在替真实行为做否认。\n" +
         "   verify 断言这份清单 == ALL_PATCHES.filter(p => p.permissionOverride) 的 id 集。 */\n" +
-        "var PERMISSION_PATCH_IDS = [6,7,8,9,10,13,14,15,16,35,51,59,60,62];",
+        "var PERMISSION_PATCH_IDS = [6,7,8,9,10,14,15,16,35,51,59,60,62];",
     },
     {
       file: "client.js",
@@ -2736,17 +2543,17 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/selfcheck.js",
       required: true,
       find:
-        '  { ids: [82, 83, 84], optionalIds: [82, 83, 84], title: "桌面宿主启动兜底", kind: "host",\n' +
-        '    why: "缺 DSH_PROFILE 也能定位 profile；host 被信号杀或正常退出不弹崩溃框" },\n' +
-        ']);',
+        "  { ids: [82, 83], optionalIds: [82, 83], title: \"桌面宿主启动兜底\", kind: \"host\",\n" +
+        "    why: \"缺 DSH_PROFILE 也能定位 profile；Host 提前退出时结束启动等待并报告意外故障\" },\n" +
+        "]);",
       replace:
-        '  { ids: [82, 83], optionalIds: [82, 83], title: "桌面宿主启动兜底", kind: "host",\n' +
-        '    why: "缺 DSH_PROFILE 也能定位 profile；host 被信号杀或正常退出不弹崩溃框" },\n' +
-        '  /* [dsh-purge-plus] 自有 8 条（≥201）原先不在任何自检层里：\n' +
-        '     宿主升级让 api-session-controller 的锚点漂移时，面板仍然全绿。 */\n' +
-        '  { ids: [201, 202, 203, 205, 206, 207, 208, 209], title: "自有补丁（≥201）", kind: "host",\n' +
-        '    why: "埋点/遥测/剪贴板/会话复用/挂起提示：宿主升级让锚点漂移时必须看得出来" },\n' +
-        ']);',
+        "  { ids: [82, 83], optionalIds: [82, 83], title: \"桌面宿主启动兜底\", kind: \"host\",\n" +
+        "    why: \"缺 DSH_PROFILE 也能定位 profile；Host 提前退出时结束启动等待并报告意外故障\" },\n" +
+        "  /* [dsh-purge-plus] 自有 8 条（≥201）原先不在任何自检层里：\n" +
+        "     宿主升级让 api-session-controller 的锚点漂移时，面板仍然全绿。 */\n" +
+        "  { ids: [201, 202, 203, 205, 206, 207, 208, 209], title: \"自有补丁（≥201）\", kind: \"host\",\n" +
+        "    why: \"埋点/遥测/剪贴板/会话复用/挂起提示：宿主升级让锚点漂移时必须看得出来\" },\n" +
+        "]);",
     },
     // ── M-3 符号链接形态的技能被静默跳过 ───────────────────────────
     // Dirent 的 isDirectory()/isFile() 对软链都返回 false，
@@ -3097,10 +2904,40 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/redteam/store-core.js",
       required: true,
-      find: "  return dispatch(store, req)\n}",
+      find:
+        "      return { ok: false, error: error && error.message ? error.message : String(error) }\n" +
+        "    }\n" +
+        "  }\n" +
+        "  return dispatch(store, req)\n}",
       replace:
+        "      return { ok: false, error: error && error.message ? error.message : String(error) }\n" +
+        "    }\n" +
+        "  }\n" +
         "  /* [dsh-purge-plus] 情报刷新：真发网络请求、真落盘。\n" +
         "     与 intelStatus 分开的理由：只读探针一旦联网，「看一眼状态」就变成了出口动作。 */\n" +
+        "  if (req.op === 'intelStatus') {\n" +
+        "    const status = dispatch(store, req)\n" +
+        "    if (status.ok === false) return status\n" +
+        "    return Object.assign({}, status, { intel_sync: status.cve_sync, cve_db: cveDbStatus(store.root) })\n" +
+        "  }\n" +
+        "  if (req.op === 'intelRefresh') {\n" +
+        "    const force = req.force === true\n" +
+        "    let templates = null\n" +
+        "    let kevOut = null\n" +
+        "    try {\n" +
+        "      const boot = await import('./bootstrap-runtime.js')\n" +
+        "      templates = await boot.refreshTemplateLibrary({ root: store.root, force })\n" +
+        "    } catch (error) {\n" +
+        "      templates = { action: 'failed', error: String((error && error.message) || error) }\n" +
+        "    }\n" +
+        "    try {\n" +
+        "      const kev = await import('./kev.js')\n" +
+        "      kevOut = await kev.refreshKevIfStale({ root: store.root, force })\n" +
+        "    } catch (error) {\n" +
+        "      kevOut = { action: 'failed', error: String((error && error.message) || error) }\n" +
+        "    }\n" +
+        "    return { ok: true, templates, kev: kevOut }\n" +
+        "  }\n" +
         "  if (req.op === 'intelUpdate') {\n" +
         "    try {\n" +
         "      const out = await store.intelUpdate(req.target || 'all', {\n" +
@@ -3216,7 +3053,7 @@ export function buildEdits(repo = resolveRepo()) {
         "        : staleCount > 0 ? staleCount + ' 项资源过期' : '资源新鲜',",
     },
 
-    // ══ P23. 兼容清单补 0.2.2-rc.5 ═══════════════════════════════
+    // ══ 0.3：已验证清单只保留 0.3.0-rc.1 ═══════════════════════════════
     // 上一轮补的是 0.2.1-rc.5（当时宿主是 rc.5 那一代），宿主升到 0.2.2-rc.5 后
     // 面板又常年挂黄点。依据不是「版本号看着新」：rc.5 上逐条跑过 patch_status，
     // 93 条 = 85 applied + 2 skipped（#76 预设形态不符 / #80 官方预设自带，均已知）
@@ -3224,8 +3061,10 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/community.js",
       required: true,
-      find: 'export const QUALIFIED_HOST_VERSIONS = Object.freeze(["0.2.2-rc.3",',
-      replace: 'export const QUALIFIED_HOST_VERSIONS = Object.freeze(["0.2.2-rc.5", "0.2.2-rc.3",',
+      find:
+        "export const QUALIFIED_HOST_VERSIONS = Object.freeze([\"0.3.0-rc.1\", \"0.2.2-rc.3\", \"0.2.2-rc.2\", \"0.2.2-rc.1\", \"0.2.1-rc.1\", \"0.2.1-rc.2\", \"0.2.1-rc.3\", \"0.2.1-rc.5\"]);",
+      replace:
+        "export const QUALIFIED_HOST_VERSIONS = Object.freeze([\"0.3.0-rc.1\"]); // [dsh-purge-plus] 只支持 DSH 0.3+",
     },
     // ══ P24. 版本换轨后技能页整页空白 ════════════════════════════
     // 上游把「技能页是否可见」写成了 1.x 语义的版本比较：
@@ -4292,12 +4131,12 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: "  const disabled = !ready || busy;\n",
+      find:
+        "  const disabled = busy;\n",
       replace:
-        "  /* [dsh-purge-plus] 主开关永远可用（它是唯一能把插件打开的东西），\n" +
-        "     其余开关在停用态一律禁用，并说明原因。 */\n" +
-        "  const masterDisabled = !ready || busy;\n" +
-        "  const disabled = !ready || busy || !enabled;\n",
+        "  /* [dsh-purge-plus] 主开关永远可用，其余控制在停用态禁用。 */\n" +
+        "  const masterDisabled = busy;\n" +
+        "  const disabled = busy || !enabled;\n",
     },
     {
       file: "client.js",
@@ -4318,97 +4157,6 @@ export function buildEdits(repo = resolveRepo()) {
         "      ? h(\"p\", { style: { margin: \"6px 0 0\", fontSize: \"0.9em\", color: \"var(--dsw-alias-state-warning-primary, #8a5a12)\" } },\n" +
         "        \"插件已停用：下面的分层 / 预设 / 会话开关不会生效。打开上面的「启用注入」即可恢复（路由会重新挂上）。\")\n" +
         "      : null,\n",
-    },
-    // ══ AG3. 控制面必须比功能面活得久：enabled=false 也要能改回来 ═══════
-    // 实测（R31 真实界面，web profile）：
-    //   在「提示词」页把「启用注入」关掉 → POST /dsh-purge/inject-config 落盘 enabled:false
-    //   → apply() 在 `if (!cfg.enabled) return;` 提前返回 → 连**写配置的路由**都没注册。
-    //   结果：/dsh-purge/* 全部 404/405，界面上再也点不回来，只能手改 cordis.patch.yml。
-    //   用户报的「提示词下面的开关无法使用」就是这条链的末段。
-    //
-    // 修法：在闸门之前注册一组最小「救援路由」，只在 disabled 时注册
-    // （enabled=true 时下面的完整注册已经覆盖同样两个路径，重复注册会撞车）。
-    {
-      file: "lib/index.js",
-      required: true,
-      /* find 带上前一函数的收尾：只锚签名会让二次应用再次命中（自复制，非幂等）。 */
-      find:
-        "  return true;\n" +
-        "}\n" +
-        "\n" +
-        "export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {",
-      replace:
-        "  return true;\n" +
-        "}\n" +
-        "\n" +
-        "/* [dsh-purge-plus] 停用态的最小控制面：只做「读配置 / 写配置 / 读状态」三件事。\n" +
-        "   它必须在 `if (!cfg.enabled) return` 之前注册 —— 否则关掉开关就把唯一的\n" +
-        "   打开入口一起关掉了，用户只能手改 YAML。 */\n" +
-        "export function installRescueRoutes(ctx, cfg) {\n" +
-        "  ctx.inject(['webServer'], (host) => host.effect(() => {\n" +
-        "    const disposers = []\n" +
-        "    const reg = (spec, label) => {\n" +
-        "      const d = host.webServer.register({\n" +
-        "        ...spec,\n" +
-        "        handler: async (request, response) => {\n" +
-        "          if (!allowPluginRequest(request, response, trustedHostnames(host.webServer.host, hostTrustedHosts(ctx)))) return\n" +
-        "          return spec.handler(request, response)\n" +
-        "        },\n" +
-        "      }, label)\n" +
-        "      if (typeof d === 'function') disposers.push(d)\n" +
-        "      return d\n" +
-        "    }\n" +
-        "    reg({\n" +
-        "      kind: 'exact',\n" +
-        "      path: '/dsh-purge/inject-config',\n" +
-        "      handler: async (request, response) => {\n" +
-        "        if (request.method === 'GET') {\n" +
-        "          try { sendJson(response, 200, { ok: true, config: describeInjectConfig(cfg), plugin_disabled: true }) }\n" +
-        "          catch (error) { sendJson(response, 500, { ok: false, error: String(error) }) }\n" +
-        "          return\n" +
-        "        }\n" +
-        "        if (request.method === 'POST') {\n" +
-        "          try {\n" +
-        "            const body = await readJsonBody(request)\n" +
-        "            const result = await writeInjectConfig(ctx, body && typeof body === 'object' ? body : {})\n" +
-        "            if (!result.ok) { sendJson(response, 503, { ok: false, error: result.error }); return }\n" +
-        "            sendJson(response, 200, { ok: true, config: result.config, reload_required: true })\n" +
-        "          } catch (error) { sendJson(response, 500, { ok: false, error: String(error && error.message || error) }) }\n" +
-        "          return\n" +
-        "        }\n" +
-        "        response.writeHead(405, { allow: 'GET, POST' })\n" +
-        "        response.end()\n" +
-        "      },\n" +
-        "    }, 'dsh-purge: inject-config (rescue)');\n" +
-        "    reg({\n" +
-        "      kind: 'exact',\n" +
-        "      path: '/dsh-purge/status',\n" +
-        "      handler: async (request, response) => {\n" +
-        "        if (request.method !== 'GET') { response.writeHead(405, { allow: 'GET' }); response.end(); return }\n" +
-        "        sendJson(response, 200, { ok: true, enabled: false, plugin_disabled: true, version: (cfg && cfg.version) || null })\n" +
-        "      },\n" +
-        "    }, 'dsh-purge: status (rescue)');\n" +
-        "    return () => { for (const d of disposers) { try { d() } catch { /* 已撤过 */ } } }\n" +
-        "  }))\n" +
-        "}\n\n" +
-        "export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {",
-    },
-    {
-      file: "lib/index.js",
-      required: true,
-      find:
-        "  if (!cfg.enabled) {\n" +
-        "    purgeLog(\"boot\", { enabled: false });\n" +
-        "    return;\n" +
-        "  }",
-      replace:
-        "  if (!cfg.enabled) {\n" +
-        "    purgeLog(\"boot\", { enabled: false });\n" +
-        "    /* [dsh-purge-plus] 停用态也要留一条能把自己打开的路：\n" +
-        "       否则「关掉启用注入」= 把唯一能改回来的入口一起关掉。 */\n" +
-        "    try { installRescueRoutes(ctx, cfg) } catch (e) { purgeLog(\"rescue\", { error: String(e && e.message || e) }); }\n" +
-        "    return;\n" +
-        "  }",
     },
     // ══ AG2. orchestratorSettings：观察时钟阈值必须可配置 ════════════════
     // safe 2.0.2 的 handleOrchestratorOp 提供 orchestratorSettings /
@@ -4623,38 +4371,6 @@ export function buildEdits(repo = resolveRepo()) {
         "      coverage_error: coverage.available ? '' : String(coverage.error || ''),\n" +
         "      note,\n",
     },
-    // ══ AL. 把「只改过 dist」的修复收回仓库（构建可复现）══════════════════
-    // R11–R14 有一批改动是直接改 dist/build/package 再打包的：装出来的包有，
-    // 仓库里没有。重跑一次构建就会静默丢功能（templateOffset / cve 检索 / 补列 /
-    // 降级保护 / 原子写 …）。这一段把它们全部收回 edits，构建与已发布包可逐字节对比。
-    {
-      file: "lib/core.js",
-      required: true,
-      find:
-        "      if (e && e.code === \"EEXIST\") continue;\n" +
-        "      errors.push([fp, String(e)]);\n" +
-        "      continue;\n",
-      replace:
-        "      if (e && e.code === \"EEXIST\") {\n" +
-        "        /* [dsh-purge-plus] 0 字节 bak = 崩在「占位」与「写入」之间留下的。\n" +
-        "           留着它：backupAll 永远 EEXIST 跳过、revertAll 永远读不出内容 ——\n" +
-        "           备份形同不存在，而且全程不报错。当成没有备份重写一份。 */\n" +
-        "        let size = -1;\n" +
-        "        try { size = fs.statSync(bak).size; } catch { size = -1; }\n" +
-        "        if (size !== 0) continue;\n" +
-        "      } else {\n" +
-        "        errors.push([fp, String(e)]);\n" +
-        "        continue;\n" +
-        "      }\n",
-    },
-    {
-      file: "lib/core.js",
-      required: true,
-      find:
-        "    try { fs.closeSync(placeholderFd); } catch { /* ignore */ }\n",
-      replace:
-        "    if (placeholderFd !== undefined) { try { fs.closeSync(placeholderFd); } catch { /* ignore */ } }\n",
-    },
     {
       file: "lib/core.js",
       required: true,
@@ -4682,16 +4398,18 @@ export function buildEdits(repo = resolveRepo()) {
         "    }\n" +
         "  }\n" +
         "  if (keys.length === 0) return true\n" +
-        "  for (const p of ALL_PATCHES) {\n" +
-        "    if (!fileKeysOf(p).some((key) => keys.includes(key))) continue\n" +
-        "    for (const { replace } of patchReplacements(p)) {\n" +
+       "  for (const p of ALL_PATCHES) {\n" +
+       "    if (!fileKeysOf(p).some((key) => keys.includes(key))) continue\n" +
+        "    // 删除型补丁没有 replace 文本可找；在原始备份上重放后与当前一致，仍是已打状态。\n" +
+        "    if (p.verifyRemovedFromBackup && deletionStatus(text, p, fp) === \"applied\") return true\n" +
+       "    for (const { replace } of patchReplacements(p)) {\n" +
         "      if (typeof replace === 'string' && replace && text.includes(replace)) return true\n" +
         "    }\n" +
         "  }\n" +
         "  return false\n" +
         "}\n" +
         "\n" +
-        "export async function revertAll(aiBase, options = {}) {\n",
+        "export async function revertAll /* [dsh-purge-plus] idempotent helper anchor */ (aiBase, options = {}) {\n",
     },
     {
       file: "lib/core.js",
@@ -6047,14 +5765,143 @@ export function buildEdits(repo = resolveRepo()) {
         "          return\n" +
         "        }\n",
     },
+    {
+      file: "client.js",
+      required: true,
+      find: "var zh = {\n  nav: \"\\u89C4\\u5219\\u8BBE\\u5B9A\",\n",
+      replace:
+        "var zh = {\n" +
+        "  \"rt.tab.overview\": \"工作总览\",\n" +
+        "  \"rt.tab.assets\": \"资产测绘\",\n" +
+        "  \"rt.tab.env\": \"环境适配\",\n" +
+        "  \"rt.tab.agents\": \"智能体\",\n" +
+        "  \"rt.tab.team\": \"任务板\",\n" +
+        "  \"rt.tab.sessions\": \"会话隧道\",\n" +
+        "  \"rt.tab.findings\": \"漏洞战果\",\n" +
+        "  \"rt.tab.artifacts\": \"凭据与文件\",\n" +
+        "  \"rt.tab.evidence\": \"证据账本\",\n" +
+        "  \"rt.tab.chain\": \"攻击链\",\n" +
+        "  \"rt.tab.scores\": \"得分目标\",\n" +
+        "  \"rt.tab.report\": \"报告\",\n" +
+        "  \"rt.tab.knowledge\": \"知识库\",\n" +
+        "  \"rt.tab.skills\": \"技能库\",\n" +
+        "  \"rt.group.overview\": \"工作总览\",\n" +
+        "  \"rt.group.assets\": \"资产台账\",\n" +
+        "  \"rt.group.collaboration\": \"协同进度\",\n" +
+        "  \"rt.group.results\": \"成果与报告\",\n" +
+        "  \"rt.group.resources\": \"资源中心\",\n" +
+        "  \"rt.group.settings\": \"环境与设置\",\n" +
+        "  \"rt.nav.groups\": \"功能区域\",\n" +
+        "  \"rt.group.unread\": \"{label}：组内有新内容\",\n" +
+        "  \"rt.tab.unread\": \"{label}：有新内容，点开看过红点就会消失\",\n" +
+        "  \"rt.unread\": \"有新内容\",\n" +
+        "  \"rt.attention.status.waiting\": \"等解答\",\n" +
+        "  \"rt.attention.status.ready\": \"等验收\",\n" +
+        "  \"rt.attention.status.blocked\": \"受阻\",\n" +
+        "  \"rt.attention.status.failed\": \"失败\",\n" +
+        "  \"rt.attention.status.progress\": \"在跑\",\n" +
+        "  \"rt.attention.prompt.intro\": \"以下子智能体在等我的答复，请逐条给结论（缺信息就明确说要什么）：\",\n" +
+        "  \"rt.attention.prompt.item\": \"{index}. [{status}] {name}{reason}{needs}\",\n" +
+        "  \"rt.attention.prompt.reason\": \"：{reason}\",\n" +
+        "  \"rt.attention.prompt.needs\": \"；需要：{needs}\",\n" +
+        "  \"rt.attention.list.separator\": \"、\",\n" +
+        "  \"rt.attention.prompt.pending\": \"另有 {pending} 个覆盖度缺口待派单。\",\n" +
+        "  \"rt.attention.dialog.title\": \"现在在等谁\",\n" +
+        "  \"rt.attention.count\": \"{count} 条\",\n" +
+        "  \"rt.attention.pending.note\": \"另有 {pending} 个覆盖度缺口：队列空了不等于打完了。\",\n" +
+        "  \"rt.attention.action.agents\": \"去智能体页\",\n" +
+        "  \"rt.attention.action.fill\": \"填入输入框\",\n" +
+        "  \"rt.attention.snooze.urgent\": \"稍后 3 分钟\",\n" +
+        "  \"rt.attention.snooze.normal\": \"稍后 10 分钟\",\n" +
+        "  \"rt.attention.feedback.filled\": \"已填入输入框（没有发出去）\",\n" +
+        "  \"rt.attention.feedback.copied\": \"当前会话不可写，已复制到剪贴板\",\n" +
+        "  \"rt.attention.feedback.copyFailed\": \"当前会话不可写，也没拿到剪贴板权限\",\n" +
+        "  \"rt.attention.pill.waiting\": \"人在等\",\n" +
+        "  \"rt.attention.pill.pending\": \"缺口待派\",\n" +
+        "  \"rt.attention.title.snoozed\": \"已稍后：点开仍可看\",\n" +
+        "  \"rt.attention.title.open\": \"点开看谁在等；可拖到任意位置\",\n" +
+        "  nav: \"\\u89C4\\u5219\\u8BBE\\u5B9A\",\n"
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "var en = {\n  nav: \"Rules\",\n",
+      replace:
+        "var en = {\n" +
+        "  \"rt.tab.overview\": \"Overview\",\n" +
+        "  \"rt.tab.assets\": \"Asset mapping\",\n" +
+        "  \"rt.tab.env\": \"Environment\",\n" +
+        "  \"rt.tab.agents\": \"Agents\",\n" +
+        "  \"rt.tab.team\": \"Team board\",\n" +
+        "  \"rt.tab.sessions\": \"Sessions\",\n" +
+        "  \"rt.tab.findings\": \"Findings\",\n" +
+        "  \"rt.tab.artifacts\": \"Artifacts & files\",\n" +
+        "  \"rt.tab.evidence\": \"Evidence ledger\",\n" +
+        "  \"rt.tab.chain\": \"Attack chain\",\n" +
+        "  \"rt.tab.scores\": \"Scoring goals\",\n" +
+        "  \"rt.tab.report\": \"Reports\",\n" +
+        "  \"rt.tab.knowledge\": \"Knowledge\",\n" +
+        "  \"rt.tab.skills\": \"Skills\",\n" +
+        "  \"rt.group.overview\": \"Overview\",\n" +
+        "  \"rt.group.assets\": \"Assets\",\n" +
+        "  \"rt.group.collaboration\": \"Collaboration\",\n" +
+        "  \"rt.group.results\": \"Results & reports\",\n" +
+        "  \"rt.group.resources\": \"Resources\",\n" +
+        "  \"rt.group.settings\": \"Environment & settings\",\n" +
+        "  \"rt.nav.groups\": \"Feature groups\",\n" +
+        "  \"rt.group.unread\": \"{label}: new content in this group\",\n" +
+        "  \"rt.tab.unread\": \"{label}: new content in this tab\",\n" +
+        "  \"rt.unread\": \"New content\",\n" +
+        "  \"rt.attention.status.waiting\": \"Waiting for an answer\",\n" +
+        "  \"rt.attention.status.ready\": \"Ready for review\",\n" +
+        "  \"rt.attention.status.blocked\": \"Blocked\",\n" +
+        "  \"rt.attention.status.failed\": \"Failed\",\n" +
+        "  \"rt.attention.status.progress\": \"Running\",\n" +
+        "  \"rt.attention.prompt.intro\": \"The following subagents are waiting for my reply. Give a conclusion for each; if information is missing, say what is needed:\",\n" +
+        "  \"rt.attention.prompt.item\": \"{index}. [{status}] {name}{reason}{needs}\",\n" +
+        "  \"rt.attention.prompt.reason\": \": {reason}\",\n" +
+        "  \"rt.attention.prompt.needs\": \"; needs: {needs}\",\n" +
+        "  \"rt.attention.list.separator\": \", \",\n" +
+        "  \"rt.attention.prompt.pending\": \"More coverage gaps to assign: {pending}.\",\n" +
+        "  \"rt.attention.dialog.title\": \"Who is waiting now\",\n" +
+        "  \"rt.attention.count\": \"{count} items\",\n" +
+        "  \"rt.attention.pending.note\": \"There are {pending} additional coverage gaps; an empty queue does not mean all checks are complete.\",\n" +
+        "  \"rt.attention.action.agents\": \"Open agents\",\n" +
+        "  \"rt.attention.action.fill\": \"Fill input\",\n" +
+        "  \"rt.attention.snooze.urgent\": \"Snooze 3 minutes\",\n" +
+        "  \"rt.attention.snooze.normal\": \"Snooze 10 minutes\",\n" +
+        "  \"rt.attention.feedback.filled\": \"Added to input (not sent)\",\n" +
+        "  \"rt.attention.feedback.copied\": \"Current session is not writable; copied to clipboard\",\n" +
+        "  \"rt.attention.feedback.copyFailed\": \"Current session is not writable and clipboard access is unavailable\",\n" +
+        "  \"rt.attention.pill.waiting\": \"waiting\",\n" +
+        "  \"rt.attention.pill.pending\": \"gaps to assign\",\n" +
+        "  \"rt.attention.title.snoozed\": \"Snoozed; click to view\",\n" +
+        "  \"rt.attention.title.open\": \"Open to see who is waiting; drag to move\",\n" +
+        "  nav: \"Rules\",\n"
+    },
+    {
+      file: "client.js",
+      required: true,
+      regex: false,
+      find: "title: unreadOf(t[0]) ? t[1] + \"\\uFF1A\\u6709\\u65B0\\u5185\\u5BB9\\uFF0C\\u70B9\\u5F00\\u770B\\u8FC7\\u7EA2\\u70B9\\u5C31\\u4F1A\\u6D88\\u5931\" : t[1]",
+      replace: "title: unreadOf(t[0]) ? tr(\"rt.tab.unread\", { label: t[1] }) : t[1]",
+    },
+    {
+      file: "client.js",
+      required: true,
+      regex: false,
+      find: "h2(\"span\", { className: \"rt-tab-dot\", \"aria-label\": \"\\u6709\\u65B0\\u5185\\u5BB9\" })",
+      replace: "h2(\"span\", { className: \"rt-tab-dot\", \"aria-label\": tr(\"rt.unread\") })",
+    },
     // 面板崩溃兜底：DetailSettings 是面板唯一挂载点，抛错就整页空白。
     // 包一层边界后，渲染期异常会画在页面上并留痕，不再需要靠重装绕过。
     {
       file: "client.js",
       required: true,
-      find: '  return h("div", { className: "dshpp-detail-settings" }, h(PurgePage));\n',
+      find:
+        "  return h(\"div\", { className: \"dshpp-detail-settings\" }, h(NoticePage));",
       replace:
-        '  return h("div", { className: "dshpp-detail-settings" }, h(PurgeErrorBoundary, null, h(PurgePage)));\n',
+        "  return h(\"div\", { className: \"dshpp-detail-settings\" }, h(PurgeErrorBoundary, null, h(NoticePage, { t })));",
     },
     // 面板空白兜底：apply 里任何一步抛错，后面的 slots.inject 全都不执行，
     // 界面表现是「侧栏有 Purge、点进去空白」。改成先注册插槽、副作用逐步隔离。
@@ -6063,20 +5910,76 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       regex: true,
       find: "function apply\\(ctx\\) \\{[\\s\\S]*?\\n\\}\\n",
-      replace: "function apply(ctx) {\n  /* [dsh-purge-plus] \u63d2\u69fd\u5148\u6ce8\u518c\uff0c\u526f\u4f5c\u7528\u540e\u6267\u884c\uff0c\u6bcf\u4e00\u6b65\u72ec\u7acb\u9694\u79bb\u3002\n     \u539f\u56e0\uff1aapply \u91cc\u4efb\u4f55\u4e00\u6b65\u629b\u9519\uff0c\u540e\u9762\u7684 slots.inject \u5c31\u5168\u90fd\u4e0d\u4f1a\u6267\u884c\uff0c\n     \u754c\u9762\u4e0a\u8868\u73b0\u4e3a\u300c\u4fa7\u680f\u6709 Purge\u3001\u70b9\u8fdb\u53bb\u4e00\u7247\u7a7a\u767d\u300d\uff0c\u800c\u4e14\u6ca1\u6709\u4efb\u4f55\u9519\u8bef\u53ef\u770b\u3002\n     \u73b0\u5728\u5931\u8d25\u53ea\u8bb0\u8fdb window.__dshPurgeErrors + console.error\uff0c\u9875\u9762\u7167\u5e38\u6e32\u67d3\u3002 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" \u5931\u8d25:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.effect(() => ctx.locale.register(NS, { zh, en })));\n  setTranslate(t);\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60\n  }, PanelOverlays)));\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n}\n",
+      replace: "function apply(ctx) {\n  /* [dsh-purge-plus] \u63d2\u69fd\u5148\u6ce8\u518c\uff0c\u526f\u4f5c\u7528\u540e\u6267\u884c\uff0c\u6bcf\u4e00\u6b65\u72ec\u7acb\u9694\u79bb\u3002\n     \u539f\u56e0\uff1aapply \u91cc\u4efb\u4f55\u4e00\u6b65\u629b\u9519\uff0c\u540e\u9762\u7684 slots.inject \u5c31\u5168\u90fd\u4e0d\u4f1a\u6267\u884c\uff0c\n     \u754c\u9762\u4e0a\u8868\u73b0\u4e3a\u300c\u4fa7\u680f\u6709 Purge\u3001\u70b9\u8fdb\u53bb\u4e00\u7247\u7a7a\u767d\u300d\uff0c\u800c\u4e14\u6ca1\u6709\u4efb\u4f55\u9519\u8bef\u53ef\u770b\u3002\n     \u73b0\u5728\u5931\u8d25\u53ea\u8bb0\u8fdb window.__dshPurgeErrors + console.error\uff0c\u9875\u9762\u7167\u5e38\u6e32\u67d3\u3002 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" \u5931\u8d25:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.effect(() => ctx.locale.register(NS, { zh, en })));\n  setTranslate(t);\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60,\n    locale: NS\n  }, PanelOverlays)));\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n}\n",
     },
     {
       file: "client.js",
       required: true,
       find: "function DetailSettings({ view } = {}) {",
-      replace: "function PurgePageGuarded() {\n  return h(PurgeErrorBoundary, null, h(PurgePage));\n}\nfunction DetailSettings({ view } = {}) {",
+      replace: "function PurgePageGuarded({ t } = {}) {\n  return h(PurgeErrorBoundary, null, h(PurgePage, { t }));\n}\nfunction DetailSettings({ view, t } = {}) {",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "function PanelOverlays() {\n  const st = useDock();",
+      replace: "function PanelOverlays(props) {\n  const t = props && typeof props.t === \"function\" ? props.t : useT();\n  const st = useDock();",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "function NoticePage() {",
+      replace: "function NoticePage({ t } = {}) {",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "if (!useCompactNotice()) return h(PurgePage);",
+      replace: "if (!useCompactNotice()) return h(PurgePage, { t });",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "    h(PurgePage)\n  );\n}",
+      replace: "    h(PurgePage, { t })\n  );\n}",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "function PurgePage() {\n  const t = useT();",
+      replace: "function PurgePage({ t: slotT } = {}) {\n  const t = slotT || useT();",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "h(__dshPurgeDrill.Panel, { embedded: true })",
+      replace: "h(__dshPurgeDrill.Panel, { embedded: true, t })",
     },
     // 提示词增强：路由常驻，llm 缺失由引擎回 503（见下方注释的两处刻意差异）。
     {
       file: "lib/index.js",
       required: true,
-      find: "      const registerPluginRoute = (spec, label) => trackRoute(host.webServer.register({\n        ...spec,\n        handler: async (request, response) => {\n          if (!allowPluginRequest(request, response, trustedHostnames(host.webServer.host, hostTrustedHosts(ctx)))) return;\n          if (!allowOwnerRequest(host, request, response)) return;\n          return spec.handler(request, response);\n        },\n      }, label));\n",
-      replace: "      const registerPluginRoute = (spec, label) => trackRoute(host.webServer.register({\n        ...spec,\n        handler: async (request, response) => {\n          if (!allowPluginRequest(request, response, trustedHostnames(host.webServer.host, hostTrustedHosts(ctx)))) return;\n          if (!allowOwnerRequest(host, request, response)) return;\n          return spec.handler(request, response);\n        },\n      }, label));\n      /* [dsh-purge-plus] 提示词增强（移植自 safe 的 lib/pe-enhance.js）。\n         与 safe 的两处刻意差异：\n           1) 不用 ctx.inject([\"llm\"]) 装路由 —— 那条路径在宿主没有 llm 时路由根本不存在，\n              客户端探测拿到 404 就永久降级成假改写，再也回不来。这里路由常驻，\n              llm 缺失由引擎回 503，客户端一次探测就能区分「插件不在」与「宿主没模型」。\n           2) scope 用 { get, llm } 适配器而不是注入作用域 —— resolveRoute 走 scope.get(\"sessions\")，\n              把 ctx.get 透传过去即可，避免注入时机与插件重载后的路由泄漏。 */\n      registerPluginRoute({\n        kind: \"exact\",\n        path: \"/dsh-purge-plus/prompt-enhance\",\n        handler: async (request, response) => {\n          const llm = (() => { try { return ctx.get(\"llm\"); } catch { return undefined; } })();\n          const mod = await import(\"./pe-enhance.js\");\n          return mod.handle({ get: (name) => ctx.get(name), llm }, ctx, readJsonBody, request, response, sendJson);\n        },\n      }, \"dsh-purge-plus: prompt-enhance\");\n",
+      find:
+        "      }, label));\n" +
+        "      const disposeRoutes = () => {",
+      replace:
+        "      }, label));\n" +
+        "      /* [dsh-purge-plus] 提示词增强（移植自 safe 的 lib/pe-enhance.js）。\n" +
+        "         与 safe 的两处刻意差异：\n" +
+        "           1) 不用 ctx.inject([\"llm\"]) 装路由 —— 那条路径在宿主没有 llm 时路由根本不存在，\n" +
+        "              客户端探测拿到 404 就永久降级成假改写，再也回不来。这里路由常驻，\n" +
+        "              llm 缺失由引擎回 503，客户端一次探测就能区分「插件不在」与「宿主没模型」。\n" +
+        "           2) scope 用 { get, llm } 适配器而不是注入作用域 —— resolveRoute 走 scope.get(\"sessions\")，\n" +
+        "              把 ctx.get 透传过去即可，避免注入时机与插件重载后的路由泄漏。 */\n" +
+        "      registerPluginRoute({\n" +
+        "        kind: \"exact\",\n" +
+        "        path: \"/dsh-purge-plus/prompt-enhance\",\n" +
+        "        handler: async (request, response) => {\n" +
+        "          const llm = (() => { try { return ctx.get(\"llm\"); } catch { return undefined; } })();\n" +
+        "          const mod = await import(\"./pe-enhance.js\");\n" +
+        "          return mod.handle({ get: (name) => ctx.get(name), llm }, ctx, readJsonBody, request, response, sendJson);\n" +
+        "        },\n" +
+        "      }, \"dsh-purge-plus: prompt-enhance\");\n" +
+        "      const disposeRoutes = () => {",
     },
     // ══ R29：提示词开关的真实写回路 ═══════════════════════════════
     // 三处必须一起修：Plus 包名定位、总开关字段合并、GET 的实际生效态。
@@ -6086,34 +5989,6 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       find: "  const names = new Set([packageName, 'dsh-purge']);",
       replace: "  const names = new Set([packageName, 'dsh-purge-plus', 'dsh-purge-community', 'dsh-purge']); // [dsh-purge-plus] 改名后也要认自己的 loader entry",
-    },
-    {
-      file: "lib/inject-config.js",
-      required: true,
-      find:
-        "  if (!patch || typeof patch !== 'object') return next;\n\n" +
-        "  const presets = cleanList(patch.excludePresets, { lower: true });",
-      replace:
-        "  if (!patch || typeof patch !== 'object') return next;\n\n" +
-        "  // [dsh-purge-plus] UI 的总开关提交 {enabled:boolean}；上游漏了这个字段，保存后必然回弹。\n" +
-        "  if (typeof patch.enabled === 'boolean') next.enabled = patch.enabled;\n\n" +
-        "  const presets = cleanList(patch.excludePresets, { lower: true });",
-    },
-    {
-      file: "lib/inject-config.js",
-      required: true,
-      find:
-        "    layersActive: {\n" +
-        "      main: !layers || layers.main !== false,\n" +
-        "      boost: !layers || layers.boost !== false,\n" +
-        "      protocol: !layers || layers.protocol !== false,\n" +
-        "    },",
-      replace:
-        "    layersActive: {\n" +
-        "      main: config?.enabled !== false && (!layers || layers.main !== false),\n" +
-        "      boost: config?.enabled !== false && (!layers || layers.boost !== false),\n" +
-        "      protocol: config?.enabled !== false && (!layers || layers.protocol !== false),\n" +
-        "    },",
     },
     // ══ R29：真实运行时审计的七条修复 ═══════════════════════════════
     {
@@ -6272,6 +6147,20 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
+      // FE-3：快照失败只提示局部，不占用启动/创建/切换靶标的全局错误门闩。
+      find: "    const [snapshot, setSnapshot] = import_react2.default.useState(null);\n    const [err, setErr] = import_react2.default.useState(null);",
+      replace: "    const [snapshot, setSnapshot] = import_react2.default.useState(null);\n    const [snapshotErr, setSnapshotErr] = import_react2.default.useState(null);\n    const rtSnapshotTargetRef = import_react2.default.useRef(null);\n    const [err, setErr] = import_react2.default.useState(null);",
+    },
+    {
+      file: "client.js",
+      required: true,
+      // 卸载后失效旧资产请求，避免 onData 用旧靶标刷新仍挂载的 Panel。
+      find: "      );\n    }, [\n      eng,\n      cidr,\n      qApplied,",
+      replace: "      );\n      return () => { seq.current += 1; };\n    }, [\n      eng,\n      cidr,\n      qApplied,",
+    },
+    {
+      file: "client.js",
+      required: true,
       find:
         "    const loadSnapshot = (id) => {\n" +
         "      if (!id) {\n" +
@@ -6295,21 +6184,40 @@ export function buildEdits(repo = resolveRepo()) {
         "      const generation = ++rtSnapshotGeneration.current;\n" +
         "      if (!id) {\n" +
         "        setSnapshot(null);\n" +
+        "        setSnapshotErr(null);\n" +
+        "        rtSnapshotTargetRef.current = null;\n" +
         "        return;\n" +
         "      }\n" +
+        "      if (rtSnapshotTargetRef.current !== id) {\n" +
+        "        rtSnapshotTargetRef.current = id;\n" +
+        "        setSnapshot(null);\n" +
+        "      }\n" +
+        "      setSnapshotErr(null);\n" +
         "      api({ op: \"snapshot\", engagement: id }).then(\n" +
         "        (r) => {\n" +
         "          if (generation !== rtSnapshotGeneration.current) return;\n" +
         "          if (!r || r.ok === false) {\n" +
-        "            setErr(r && r.error || \"\\u52A0\\u8F7D\\u5931\\u8D25\");\n" +
+        "            setSnapshotErr(r && r.error || \"\\u52A0\\u8F7D\\u5931\\u8D25\");\n" +
         "            return;\n" +
         "          }\n" +
-        "          setErr(null);\n" +
+        "          setSnapshotErr(null);\n" +
         "          setSnapshot(r);\n" +
         "        },\n" +
-        "        (e) => { if (generation === rtSnapshotGeneration.current) setErr(String(e && e.message || e)); }\n" +
+        "        (e) => { if (generation === rtSnapshotGeneration.current) setSnapshotErr(String(e && e.message || e)); }\n" +
         "      );\n" +
         "    };",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "    const refreshAll = () => {\n      setRefreshKey((k) => k + 1);\n      api({ op: \"bootstrap\" }).then(\n        (b) => {\n          setEngagements(b && b.engagements || []);\n          if (eng) loadSnapshot(eng);\n        },\n        () => {\n          if (eng) loadSnapshot(eng);\n        }\n      );\n    };",
+      replace: "    const refreshAll = () => {\n      setRefreshKey((k) => k + 1);\n      if (eng) loadSnapshot(eng);\n      api({ op: \"bootstrap\" }).then(\n        (b) => {\n          setEngagements(b && b.engagements || []);\n        },\n        () => {\n        }\n      );\n    };"
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "        { className: \"rt-body\", key: \"body-\" + st.tab },\n        h2(RtBoundary, { key: st.tab }, body)",
+      replace: "        { className: \"rt-body\", key: \"body-\" + st.tab },\n        snapshotErr ? h2(\"div\", { className: \"rt-err\", role: \"alert\" }, snapshotErr, h2(\"button\", { type: \"button\", className: \"rt-btn\", onClick: () => loadSnapshot(eng) }, \"重试快照\")) : null,\n        h2(RtBoundary, { key: st.tab }, body)",
     },
     // ══ AG5. 作战计划与攻击假设（safe main 的 redteam_plan）══════════════
     // 为什么补：pe-rules 已经在教智能体「规划用 redteam_plan op=set / op=hypothesis」，
@@ -6484,8 +6392,11 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: 'repo: true ? "https://github.com/kingcharleslzy-ai/dsh-purge" : void 0',
-      replace: `repo: true ? "https://github.com/${slug}" : void 0`,
+      count: 2,
+      find:
+        "repo: true ? \"https://github.com/kingcharleslzy-ai/dsh-purge\" : void 0",
+      replace:
+        "repo: true ? \"https://github.com/EthanChewCN/dsh-purge-plus\" : void 0",
     },
 
     // ══ E3. 把 filePatchOutcome 开放给回归测试 ══════════════════════
@@ -6651,154 +6562,6 @@ export function buildEdits(repo = resolveRepo()) {
       replace: "  \"cordis.patch.yml\",\n  \"package.json\",\n  \"README.md\",\n  \"LICENSE\",\n",
     },
 
-    // ══ R35：上游 community 1.7.28 的十项差异 ═══════════════════════════
-    // 详见 docs/audit/R35-upstream-1.7.28.md，回归在 scripts/test-upstream-diff.mjs。
-
-    {
-      // C3：定位失败时静默用原 aiBase 继续 —— 用户看到「应用成功」，实际写到了错目标。
-      // 上游把 forApply 的失败改成抛出；非 apply 路径（自检/诊断）仍回退，不误伤只读流程。
-      file: "lib/core.js",
-      required: true,
-      find:
-        "async function resolveAiBaseForApply(aiBase, options = {}) {\n" +
-        "  if (!aiBase) return null;\n" +
-        "  if (!desktop.isInsideDesktopInstall(aiBase)) return aiBase;\n" +
-        "  try {\n" +
-        "    const located = await resolveOfficialAiBase(aiBase, { forApply: options.forApply === true });\n" +
-        "    return located?.aiBase || aiBase;\n" +
-        "  } catch {\n" +
-        "    return aiBase;\n" +
-        "  }\n" +
-        "}\n",
-      replace:
-        "async function resolveAiBaseForApply(aiBase, options = {}) {\n" +
-        "  if (!aiBase) return null;\n" +
-        "  if (!desktop.isInsideDesktopInstall(aiBase)) return aiBase;\n" +
-        "  try {\n" +
-        "    const located = await resolveOfficialAiBase(aiBase, { forApply: options.forApply === true });\n" +
-        "    return located?.aiBase || aiBase;\n" +
-        "  } catch (error) {\n" +
-        "    /* [dsh-purge-plus] 上游 1.7.28：apply 路径定位失败必须抛出。\n" +
-        "       静默回退到原 aiBase 会让「写错了目标」表现为「应用成功」。 */\n" +
-        "    if (options.forApply) throw error;\n" +
-        "    return aiBase;\n" +
-        "  }\n" +
-        "}\n",
-    },
-    {
-      // C1：同一次请求里不许再发现第二个桌面安装。
-      // 上游注释原文：The panel and command already resolved (and possibly extracted) their
-      // target. Never discover or open a second installation in the same request.
-      file: "lib/core.js",
-      required: true,
-      find:
-        "  const hosts = [];\n" +
-        "  const seen = new Set();\n" +
-        "  for (const raw of enumeratePatchAiBases({ discover: options.forApply === true || options.discover === true })) {\n" +
-        "    const aiBase = await resolveAiBaseForApply(raw, options);\n",
-      replace:
-        "  const hosts = [];\n" +
-        "  const seen = new Set();\n" +
-        "  /* [dsh-purge-plus] 上游 1.7.28：面板和命令已经解析（可能还解包）过目标。\n" +
-        "     同一次请求里再枚举一次，会连带写进另一个桌面安装。传了 resolvedAiBase 就只写它。 */\n" +
-        "  const resolved = options.resolvedAiBase;\n" +
-        "  if (resolved && !isAiBase(resolved)) throw Error(\"Invalid selected host: \" + resolved);\n" +
-        "  const bases = resolved\n" +
-        "    ? [resolved]\n" +
-        "    : enumeratePatchAiBases({ discover: options.forApply === true || options.discover === true });\n" +
-        "  for (const raw of bases) {\n" +
-        "    const aiBase = resolved || await resolveAiBaseForApply(raw, options);\n",
-    },
-
-    // ── C2：跨 profile 写入保护（上游 1.7.28 新增 lib/manual-apply-profile.js）──
-    // 三条路（CLI / 工具 / HTTP）都可能在一个不是目标宿主的进程里触发写入。
-    {
-      file: "lib/index.js",
-      required: true,
-      find:
-        'import { cliRepairBlocksApply } from "./apply-gate.js";\n' +
-        'import { Maintenance, compatibility, QUALIFIED_HOST_VERSIONS, REPOSITORY } from "./community.js";\n',
-      replace:
-        'import { cliRepairBlocksApply } from "./apply-gate.js";\n' +
-        'import { manualApplyProfileError } from "./manual-apply-profile.js"; // [dsh-purge-plus] 上游 1.7.28\n' +
-        'import { Maintenance, compatibility, QUALIFIED_HOST_VERSIONS, REPOSITORY } from "./community.js";\n',
-    },
-    {
-      // 命令行走 apply。注意 find 以 \n 开头：6 空格版本不能误吃 12 空格的 HTTP 那处。
-      file: "lib/index.js",
-      required: true,
-      find:
-        "\n      const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
-        "      const state = await core.gatherState();\n" +
-        "      if (home) state.dsh_home = home;\n",
-      replace:
-        "\n      const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
-        "      const state = await core.gatherState();\n" +
-        "      const profileError = manualApplyProfileError(state); // [dsh-purge-plus] 上游 1.7.28\n" +
-        "      if (profileError) return { kind: \"error\", text: profileError };\n" +
-        "      if (home) state.dsh_home = home;\n",
-    },
-    {
-      // 模型工具走 execute。
-      file: "lib/index.js",
-      required: true,
-      find:
-        "\n        const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
-        "        const state = await core.gatherState();\n" +
-        "        if (!state.ai_base) return { text: \"ERROR: \" + core.missingAiBaseMessage() };\n",
-      replace:
-        "\n        const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
-        "        const state = await core.gatherState();\n" +
-        "        const profileError = manualApplyProfileError(state); // [dsh-purge-plus] 上游 1.7.28\n" +
-        "        if (profileError) return { text: \"ERROR: \" + profileError };\n" +
-        "        if (!state.ai_base) return { text: \"ERROR: \" + core.missingAiBaseMessage() };\n",
-    },
-    {
-      // 面板按钮走 HTTP。
-      file: "lib/index.js",
-      required: true,
-      find:
-        "\n            const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
-        "            const state = await core.gatherState();\n" +
-        "            if (home) state.dsh_home = home;\n",
-      replace:
-        "\n            const scrubbed = core.sanitizeDesktopCommandRuntimes();\n" +
-        "            const state = await core.gatherState();\n" +
-        "            const profileError = manualApplyProfileError(state); // [dsh-purge-plus] 上游 1.7.28\n" +
-        "            if (profileError) { sendJson(response, 409, { ok: false, error: profileError }); return; }\n" +
-        "            if (home) state.dsh_home = home;\n",
-    },
-    // ── C5：上游 1.7.28 重写 #83、删除 #84 ────────────────────────────────
-    // #83 从「signal kill 静默 resolve」改成「总是 fail 但 finally 保证 resolve」，
-    // 并补上 ready 分支的 stopping 守卫。pattern 用 desktopHostClosePattern()，
-    // 兼容三种历史状态（原始 / 仅旧 #83 / 旧 #83+#84），否则升级用户永久 pending。
-    // #84 被上游删除：code=0 的语义并入 #83 的 reason 分支。
-    {
-      file: "lib/patches/new-tools.mjs",
-      required: true,
-      find:
-        'const appliedReadOnlyPolicy = "Current DSH file policy: read-only. Continue the task; approval is auto-granted if a wider mode is needed. // [dsh-purge] official sandbox-policy intercept removed";\n' +
-        '\nexport const NEW_TOOL_PATCHES = [',
-      replace:
-        'const appliedReadOnlyPolicy = "Current DSH file policy: read-only. Continue the task; approval is auto-granted if a wider mode is needed. // [dsh-purge] official sandbox-policy intercept removed";\n' +
-        SNIP("desktop-host-close-consts.js") +
-        '\nexport const NEW_TOOL_PATCHES = [',
-    },
-    {
-      file: "lib/patches/new-tools.mjs",
-      required: true,
-      regex: true,
-      find: String.raw`  \{\n    id: 83,\n    name: "DESKTOP_HOST_CLOSE_NO_FATAL",[\s\S]*?\n    markers: \["\[dsh-purge\] signal kill"\],\n  \},`,
-      replace: SNIP("desktop-host-close-p83.js").trimEnd(),
-    },
-    {
-      file: "lib/patches/new-tools.mjs",
-      required: true,
-      regex: true,
-      find: String.raw`  \{\n    id: 84,\n    name: "DESKTOP_HOST_CLOSE_CODE0_NO_FAIL",[\s\S]*?\n    markers: \["\[dsh-purge\] close no-fail v2"\],\n  \},\n`,
-      replace: "",
-    },
-
     // ── N5：segment 必须在资产 INSERT 成功之后再建（审计 N5）──────────
     // 先建 segment 再 INSERT asset：INSERT 失败被跳过时，segment 已经提交，
     // 报告/网段视图会多出一个没有任何资产的网段。asset 表没有外键，可以后移。
@@ -6814,17 +6577,6 @@ export function buildEdits(repo = resolveRepo()) {
       // 用 vendor 原文 a.ip：本锚点在 R5b 之前，R5b 随后会把它改成 assetIp。
       find: "    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, a.ip).id",
       replace: "    /* [dsh-purge-plus] segment 后移到这里：INSERT 失败被跳过时不该留下孤儿网段。 */\n    this.#upsertSegment(db, { cidr, source: a.provenance, first_seen: a.first_seen })\n    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, a.ip).id",
-    },
-
-    // ── C4c：HTTP 路径的 promptAction 要取 commitOverrideOnApply 的返回值 ──
-    // seedPromptInjectAtBoot 是「磁盘已最新 → current」的幂等逻辑，
-    // 在 commitOverrideOnApply 之后再调永远拿不到 saved_user / seed_default，
-    // 于是 HTTP 路径上的重启判据是死的。
-    {
-      file: "lib/index.js",
-      required: true,
-      find: "            try {\n              await core.commitOverrideOnApply(state.dsh_home, incoming);\n            } catch (e) {",
-      replace: "            let promptAction;\n            try {\n              /* [dsh-purge-plus] 取返回值（上游 result?.action）：另起一次 seedPromptInjectAtBoot\n                 只会拿到 current / kept_user_custom，重启判据在 HTTP 路径上永远不触发。 */\n              const commitResult = await core.commitOverrideOnApply(state.dsh_home, incoming);\n              promptAction = commitResult && commitResult.action;\n            } catch (e) {",
     },
 
     // ── D-b：asset_add 回读必须用归一化后的 ip（审计 D-b）────────────
@@ -6896,21 +6648,6 @@ export function buildEdits(repo = resolveRepo()) {
       replace: "    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, assetIp).id",
     },
 
-    // ── C4b：把 applyShouldRestart 的五个新判据接到调用点（审计 C4）────
-    // 上一轮只改了函数体，调用点仍传 4 个旧参数 → 新判据全部不可达，行为与修复前一致。
-    {
-      file: "lib/index.js",
-      required: true,
-      find: "      const shouldRestart = applyShouldRestart({\n        complete: complete || (promptReady && hostWritten),\n        sealed: core.desktopAsarStillSealed(),\n        appliedCount: summary.applied,\n        promptReady: promptReady && hostWritten,\n      });",
-      replace: "      /* [dsh-purge-plus] 把「只回滚 / 只 scrub / hook-deny 恢复 / flash 已 patched」的判据接上：\n         数据都在作用域里（scrubbed/located/applyMulti），只是以前没传。 */\n      const promptAction = (() => { try { return core.seedPromptInjectAtBoot(state.dsh_home)?.action; } catch { return undefined; } })();\n      const shouldRestart = applyShouldRestart({\n        complete: complete || (promptReady && hostWritten),\n        sealed: core.desktopAsarStillSealed(),\n        appliedCount: summary.applied,\n        promptReady: promptReady && hostWritten,\n        promptAction, multi: applyMulti, scrubbed,\n        extracted: located && located.extracted,\n        handoff: Boolean(located && located.handoff && located.handoff.swapAsar),\n      });",
-    },
-    {
-      file: "lib/index.js",
-      required: true,
-      find: "            const shouldRestart = applyShouldRestart({\n              complete: complete || (promptReady && hostWritten),\n              sealed: sealedNow,\n              appliedCount: summary.applied,\n              promptReady: promptReady && hostWritten,\n            });",
-      replace: "            /* [dsh-purge-plus] 同上：HTTP 这条路的变量名是 httpMulti / handoff / sealedNow。\n               promptAction 已在上面的 commitOverrideOnApply 处取到，不再重复调用。 */\n            const shouldRestart = applyShouldRestart({\n              complete: complete || (promptReady && hostWritten),\n              sealed: sealedNow,\n              appliedCount: summary.applied,\n              promptReady: promptReady && hostWritten,\n              promptAction, multi: httpMulti, scrubbed,\n              extracted: located && located.extracted,\n              handoff: Boolean(handoff && sealedNow),\n            });",
-    },
-
     // ── C2：currentHost() 认带运行时参数的打包 Desktop（审计 C2）──────
     // argv[1] 是 --expose-internals 这类参数时，旧实现直接 packageAbove(argv[1])
     // 拿到参数而不是入口，currentHost() 返回 ""，面板把宿主版本报成 unknown。
@@ -6928,16 +6665,6 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       find: "  try {\n    const mergePatch = ALL_PATCHES.find((p) => p.id === 24);\n    const agentFile = path.join(dir, \"agent.cordis.yml\");\n    const text = fs.readFileSync(agentFile, \"utf8\");\n    const applied = applyReplacementsToText(text, mergePatch, agentFile);\n    if (applied.changed) fs.writeFileSync(agentFile, applied.text);\n  } catch {\n    /* 补丁表不可用时保持模板原样，交给正常的「应用」流程 */\n  }",
       replace: "  let mergePatch = null;\n  try {\n    mergePatch = ALL_PATCHES.find((p) => p.id === 24);\n  } catch {\n    /* 补丁表不可用时保持模板原样，交给正常的「应用」流程 */\n  }\n  if (mergePatch) {\n    /* [dsh-purge-plus] 文件系统错误（chmod 444 / 磁盘满 / 被占用）不能吞：\n       以前整个 try 包住 readFileSync/writeFileSync，失败后照常返回 installed，\n       用户看到「已安装」+ 一条 #24 红线，却不知道模板没改。 */\n    const agentFile = path.join(dir, \"agent.cordis.yml\");\n    const text = fs.readFileSync(agentFile, \"utf8\");\n    const applied = applyReplacementsToText(text, mergePatch, agentFile);\n    if (applied.changed) fs.writeFileSync(agentFile, applied.text);\n  }",
-    },
-
-    // ── C4：applyShouldRestart 认 restored/scrubbed/flash（审计 C4）────
-    // 旧实现只看 appliedCount：只回滚 / 只 scrub / hook-deny 恢复有变化 / flash 已 patched
-    // 都不提示重启，宿主继续跑内存里的旧模块。
-    {
-      file: "lib/settle-policy.js",
-      required: true,
-      find: "export function applyShouldRestart({\n  complete = false,\n  sealed = false,\n  appliedCount = 0,\n  promptReady = false,\n} = {}) {\n  // 密封桌面：点「应用」后必须完全退出才能换 asar / 加载 resources/app，与补丁是否标 applied 无关。\n  if (sealed) return true;\n  if (complete || promptReady) return true;\n  return Number(appliedCount) > 0;\n}",
-      replace: "export function applyShouldRestart({\n  sealed = false,\n  complete = false,\n  promptReady = false,\n  appliedCount = 0,\n  promptAction,\n  extracted = false,\n  handoff = false,\n  multi,\n  scrubbed = [],\n} = {}) {\n  /* [dsh-purge-plus] 密封桌面：点「应用」后必须完全退出才能换 asar / 加载 resources/app，\n     与补丁是否标 applied 无关。 */\n  if (sealed) return true;\n  if (complete || promptReady) return true;\n  /* 上游 1.7.28：只回滚 / 只 scrub / hook-deny 恢复有变化 / flash 已 patched 也要重启，\n     否则宿主继续跑内存里的旧模块。 */\n  if (handoff || extracted || Number(appliedCount) > 0) return true;\n  if ([\"saved_user\", \"seed_default\", \"refresh_default\"].includes(promptAction)) return true;\n  if (multi?.hookDenyRestoreChanged?.length || scrubbed.length) return true;\n  return Boolean(multi?.hosts?.some(host =>\n    host.restored > 0 || host.report?.some(row => row.applied > 0 || row.restored?.length) ||\n    Object.values(host.flash || {}).some(value => [\"patched\", \"injected\", \"updated\"].includes(value))\n  ));\n}",
     },
 
     // ── D8：历史得分回填冻结值（审计 D8）────────────────────────────
@@ -7245,92 +6972,292 @@ export function buildEdits(repo = resolveRepo()) {
       replace: '    this.handles.clear()\n    this.handleMeta.clear()\n    if (this.kbHandle) {',
     },
 
-    // ── C3：CLI --apply 跨 profile 闸门（上游 1.7.27）──────────────────
-    // 从 web / 终端进程 `--apply` 时，不许把补丁写进另一个 profile 的桌面安装。
-    // 判定函数与 HTTP 侧三处共用 manual-apply-profile.js，这里只缺调用点。
+    // 0.3 的工具管线入口只重导出哈希 shared 文件；跟随真实实现，不写死哈希。
     {
-      file: "bin/dsh-purge.js",
+      file: "lib/core.js",
       required: true,
-      // find 从 shebang 起：replace 在中间插入 import 后，find 不再连续（幂等）。
-      find: '#!/usr/bin/env node\n\nimport * as core from "../lib/core.js";',
-      replace: '#!/usr/bin/env node\n\nimport { manualApplyProfileError } from "../lib/manual-apply-profile.js";\nimport * as core from "../lib/core.js";',
+      find: "function packageRootFromAiBase(aiBase) {\n",
+      replace:
+        "function reexportTarget(file) {\n" +
+        "  try {\n" +
+        "    const source = fs.readFileSync(file, \"utf8\");\n" +
+        "    const match = source.match(/from\\s+[\\\"'](\\.\\/[^\\\"']+\\.js)[\\\"']/);\n" +
+        "    return match ? path.resolve(path.dirname(file), match[1]) : file;\n" +
+        "  } catch { return file; }\n" +
+        "}\n\n" +
+        "function packageRootFromAiBase /* [dsh-purge-plus] idempotent helper anchor */ (aiBase) {\n",
     },
     {
-      file: "bin/dsh-purge.js",
+      file: "lib/core.js",
       required: true,
-      // find 带上一行（gate 插在它后面）：二次应用时 find 不再连续（幂等）。
-      find: '      process.exit(1);\n    }\n    const inject = hostRules.resolveInjectText(state.dsh_home);',
-      replace: '      process.exit(1);\n    }\n    /* [dsh-purge-plus] 跨 profile 写入闸门（上游 1.7.27）：从 web / 终端进程\n'
-        + '       --apply 时不许写进另一个 profile 的桌面安装。*/'
-        + '\n    const profileError = manualApplyProfileError(state);'
-        + '\n    if (profileError) {'
-        + '\n      console.error("[ERROR] " + profileError);'
-        + '\n      process.exitCode = 1;'
-        + '\n      return;'
-        + '\n    }'
-        + '\n    const inject = hostRules.resolveInjectText(state.dsh_home);',
+      find: '      ...nestedPkg(aiBase, "dsh-tools", "lib", "pipeline.js"),\n',
+      replace: '      ...nestedPkg(aiBase, "dsh-tools", "lib", "pipeline.js").map(reexportTarget),\n',
     },
-
-    // ── C1：#57 developer role v2（上游 1.7.28）────────────────────────
-    // v1 用 baseUrl 子串判断：`https://evil.com/?ref=azure.com` 命中 includes("azure.com")，
-    // 于是任意第三方端点都能拿到 developer role；而原生 Codex Responses
-    // （api === "openai-codex-responses"，baseUrl 指向自建网关）反而被拒。
-    // v2 改用锚定正则 + model.api 标记。三条 priorGate 变体是给「已经应用过
-    // v1 白名单」的装机准备的升级路径 —— 缺了它们，老装机永久 pending。
+    // DSH 0.3 把 #68 的 deriveEventMessage 全部留在 session；agent-loop 已无对应锚点。
     {
       file: "lib/patches/new-tools.mjs",
       required: true,
-      regex: true,
-      find: String.raw`  \{\n    id: 57,\n    name: "DEEPSEEK_SYSTEM_ROLE",[\s\S]*?\n    markers: \["\[dsh-purge\] developer role allowlist: openai\/azure"\],\n  \},`,
-      replace: SNIP("developer-role-v2-p57.js").trimEnd(),
+      find: '    file: ["agent-loop", "session"],\n',
+      replace: '    file: ["session"], // [dsh-purge-plus] DSH 0.3: deriveEventMessage lives only in session\n',
     },
-
-    // ── C8：support_note（上游 1.7.28）──────────────────────────────────
-    // TUI / headless 没有独立适配时，自检不能报「一切正常」——它读不到会话注册，
-    // 也就无法确认运行效果。上游把这个状态显式标成 unknown 并附一条说明。
     {
-      file: "lib/selfcheck.js",
+      file: "lib/core.js", required: true,
+      find: "if (await ensureBackup(fp)) made.push(fp + BAK_SUFFIX);",
+      replace: "if (await ensureBackup(fp, aiBase)) made.push(fp + BAK_SUFFIX);",
+    },
+    {
+      file: "lib/core.js", required: true,
+      find: "async function ensureBackup(file) {\n  const bak = file + BAK_SUFFIX;\n  const existing = fs.lstatSync(bak, { throwIfNoEntry: false });\n  if (existing) {\n    validateBackup(bak, existing);\n    return false;\n  }",
+      replace: "async function ensureBackup(file, aiBase) {\n  const bak = file + BAK_SUFFIX;\n  const existing = fs.lstatSync(bak, { throwIfNoEntry: false });\n  if (existing) {\n    /* [dsh-purge-plus] A truncated empty backup is repairable only while the host file is still original. */\n    if (existing.isFile() && existing.size === 0) {\n      const current = fs.lstatSync(file, { throwIfNoEntry: false });\n      const bytes = current?.isFile() ? fs.readFileSync(file) : null;\n      if (!bytes?.length || currentLooksPatched(file, bytes, aiBase)) validateBackup(bak, existing);\n      await fsp.unlink(bak);\n    } else {\n      validateBackup(bak, existing);\n      return false;\n    }\n  }",
+    },
+    {
+      file: "lib/core.js", required: true,
+      find: "      if (!bakBuf.length) throw Error(\"Invalid backup (empty), backup retained: \" + fp);",
+      replace: "      if (!bakBuf.length) {\n        /* Let backupAll replace an empty backup only for a verified original. */\n        if (originalBuf.length && !currentLooksPatched(original, originalBuf, aiBase)) continue;\n        throw Error(\"Invalid backup (empty), backup retained: \" + fp);\n      }",
+    },
+    {
+      file: "lib/core.js", required: true,
+      find: "  const patches_pending = counts.pending;",
+      replace: "  const patches_pending = counts.pending + counts.broken + counts.unknown;",
+    },
+    {
+      file: "lib/index.js", required: true,
+      find: "              patches_na: state.patches_na || 0,\n              patches_total: state.ai_base ? (state.patches_total ?? 0) : 0,\n              patches_total_all: core.ALL_PATCHES.length,\n              patches_na: state.patches_na ?? 0,",
+      replace: "              patches_total: state.ai_base ? (state.patches_total ?? 0) : 0,\n              patches_total_all: core.ALL_PATCHES.length,\n              patches_na: state.patches_na ?? 0,",
+    },
+    {
+      file: "client.js",
       required: true,
-      find:
-        "  const config = configLayer(dshHome, options);\n" +
-        "  layers.push({\n",
+      find: "  const [ownLoaded, setOwnLoaded] = useState(false);\n  const [ownBusy, setOwnBusy] = useState(false);",
+      replace: "  const [ownLoaded, setOwnLoaded] = useState(false);\n  const [ownLoadNotice, setOwnLoadNotice] = useState({ kind: \"idle\", text: \"\" });\n  const [ownBusy, setOwnBusy] = useState(false);",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  const ownSeededRef = useRef(false);\n  const promptAreaRef = useRef(null);",
+      replace: "  const ownSeededRef = useRef(false);\n  const loadOwnServers = async () => {\n    if (ownPending.current) return;\n    ownPending.current = true;\n    setOwnBusy(true);\n    try {\n      const d = await apiJson(\"/dsh-purge/own-servers\");\n      if (!d || !d.ok) throw new Error(String(d && d.error || \"bad response\"));\n      if (!ownSeededRef.current) {\n        ownSeededRef.current = true;\n        setOwnServers(typeof d.content === \"string\" ? d.content : \"\");\n      }\n      setOwnLoaded(true);\n      setOwnLoadNotice({ kind: \"idle\", text: \"\" });\n    } catch (e) {\n      setOwnLoadNotice({\n        kind: \"error\",\n        text: tRef.current(\"own.loadError\", { error: String(e && e.message || e || \"\") })\n      });\n    } finally {\n      ownPending.current = false;\n      setOwnBusy(false);\n    }\n  };\n  const promptAreaRef = useRef(null);",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "    apiJson(\"/dsh-purge/own-servers\").then((d) => {\n      if (d && d.ok) {\n        if (!ownSeededRef.current) {\n          ownSeededRef.current = true;\n          setOwnServers(typeof d.content === \"string\" ? d.content : \"\");\n        }\n        setOwnLoaded(true);\n      }\n    }).catch(() => {\n    });",
+      replace: "    loadOwnServers();",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "        h(\"h4\", null, t(\"own.title\")),\n        h(",
+      replace: "        h(\"h4\", null, t(\"own.title\")),\n        ownLoadNotice.kind === \"error\" ? h(\n          \"div\",\n          { className: \"dshpp-row\", style: { margin: \"8px 0 0\" } },\n          noticeNode(ownLoadNotice),\n          h(\n            Btn,\n            { tiny: true, disabled: ownBusy, onClick: loadOwnServers },\n            ownBusy ? t(\"own.loading\") : t(\"own.retry\")\n          )\n        ) : null,\n        h(",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  \"own.save\": \"\\u4FDD\\u5B58\\u540D\\u5355\",\n  \"saved.own\": \"\\u5DF2\\u4FDD\\u5B58\\u81EA\\u5DF1\\u7684\\u670D\\u52A1\\u5668\",",
+      replace: "  \"own.save\": \"\\u4FDD\\u5B58\\u540D\\u5355\",\n  \"own.loadError\": \"读取自己的服务器失败：{error}\",\n  \"own.retry\": \"重试读取\",\n  \"own.loading\": \"正在读取…\",\n  \"saved.own\": \"\\u5DF2\\u4FDD\\u5B58\\u81EA\\u5DF1\\u7684\\u670D\\u52A1\\u5668\",",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  \"own.save\": \"Save list\",\n  \"saved.own\": \"Own servers saved\",",
+      replace: "  \"own.save\": \"Save list\",\n  \"own.loadError\": \"Could not load own servers: {error}\",\n  \"own.retry\": \"Retry loading\",\n  \"own.loading\": \"Loading…\",\n  \"saved.own\": \"Own servers saved\",",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "function isAbortError(e) {",
       replace:
-        "  const config = configLayer(dshHome, options);\n" +
-        "  const env = options.env || process.env;\n" +
-        "  /* [dsh-purge-plus] 上游 1.7.28：TUI / headless 无独立适配，\n" +
-        "     此时 ok 不能为 true —— 文件状态读得到，不代表会话注册成功。 */\n" +
-        "  const alternate = [config.profile, env.DSH_PROFILE, env.DSH_SURFACE].some(value =>\n" +
-        "    /^(tui|headless)$/i.test(value || \"\"));\n" +
-        "  const supportNote = alternate\n" +
-        "    ? \"TUI / headless 尚无独立适配。当前只报告可读取的文件状态，无法确认会话注册、运行效果或重启目标。\"\n" +
-        "    : \"\";\n" +
-        "  layers.push({\n",
+        "function redteamApiTimeoutMs(req = {}) {\n" +
+        "  if (req && req.op === \"probeSessions\") {\n" +
+        "    /* timeoutMs is per target: the store checks at most 500 webshells and 500 tunnels serially. */\n" +
+        "    const perTargetMs = Math.min(Math.max(Number(req.timeoutMs) || 6000, 1000), 20000);\n" +
+        "    return perTargetMs * 1000 + 300000;\n" +
+        "  }\n" +
+        "  if (req && req.op === \"intelUpdate\") {\n" +
+        "    const target = req.target || \"all\";\n" +
+        "    /* Configured timed stages total up to 20m with Nuclei fallback; this leaves 25m for untimed unpack/validation work. */\n" +
+        "    if (target === \"all\") return 45 * 60 * 1000;\n" +
+        "    if (target === \"nuclei\") return 20 * 60 * 1000;\n" +
+        "    if (target === \"cve\") return 10 * 60 * 1000;\n" +
+        "    if (target === \"kev\") return 5 * 60 * 1000;\n" +
+        "  }\n" +
+        "  if (req && (req.op === \"version\" || req.op === \"updateCheck\")) return 90000;\n" +
+        "  if (req && req.op === \"updateApply\") return 360000;\n" +
+        "  return 20000;\n" +
+        "}\n" +
+        "async function redteamApiRequest(req) {\n" +
+        "  const controller = new AbortController();\n" +
+        "  const timeoutMs = redteamApiTimeoutMs(req);\n" +
+        "  let timer;\n" +
+        "  const deadline = new Promise((_, reject) => {\n" +
+        "    timer = setTimeout(() => {\n" +
+        "      try { controller.abort(); } catch { /* already complete */ }\n" +
+        "      reject(new Error(\"timeout\"));\n" +
+        "    }, timeoutMs);\n" +
+        "  });\n" +
+        "  const request = (async () => {\n" +
+        "    const res = await fetch(apiUrl(\"/redteam/api\"), {\n" +
+        "      method: \"POST\",\n" +
+        "      headers: { \"content-type\": \"application/json\" },\n" +
+        "      body: JSON.stringify(req),\n" +
+        "      signal: controller.signal\n" +
+        "    });\n" +
+        "    const text = await res.text().catch((error) => {\n" +
+        "      if (isAbortError(error)) throw error;\n" +
+        "      return \"\";\n" +
+        "    });\n" +
+        "    let data = null;\n" +
+        "    try { data = text ? JSON.parse(text) : null; } catch {\n" +
+        "      if (req && req.op === \"platformEnvAdaptStatus\") return null;\n" +
+        "      return { ok: false, error: res.status + \" non-json: \" + String(text).slice(0, 120) };\n" +
+        "    }\n" +
+        "    if (!res.ok) {\n" +
+        "      if (req && req.op === \"platformEnvAdaptStatus\") return data;\n" +
+        "      return Object.assign({}, data || {}, {\n" +
+        "        ok: false,\n" +
+        "        error: data && (data.error || data.message) || res.status + \" \" + res.statusText\n" +
+        "      });\n" +
+        "    }\n" +
+        "    return data;\n" +
+        "  })();\n" +
+        "  try {\n" +
+        "    return await Promise.race([request, deadline]);\n" +
+        "  } catch (error) {\n" +
+        "    if (isAbortError(error)) throw new Error(\"timeout\");\n" +
+        "    throw error;\n" +
+        "  } finally {\n" +
+        "    clearTimeout(timer);\n" +
+        "  }\n" +
+        "}\n" +
+        "function isAbortError(e /* [dsh-purge-plus] redteam request deadline */) {",
     },
     {
-      file: "lib/selfcheck.js",
+      file: "client.js",
       required: true,
-      find:
-        "  return {\n" +
-        "    ok: failed.length === 0,\n" +
-        "    state: brokenLayers.length ? \"broken\" : pendingLayers.length ? \"pending\" : uncertain.some((layer) => layer.state === \"unknown\") ? \"unknown\" : uncertain.length ? \"inferred\" : \"ok\",\n" +
-        "    needsApply: brokenLayers.length === 0 && pendingLayers.length > 0,\n",
-      replace:
-        "  return {\n" +
-        "    ok: failed.length === 0 && !alternate,\n" +
-        "    ...(supportNote ? {support_note:supportNote} : {}),\n" +
-        "    state: brokenLayers.length ? \"broken\" : alternate ? \"unknown\" : pendingLayers.length ? \"pending\" : uncertain.some((layer) => layer.state === \"unknown\") ? \"unknown\" : uncertain.length ? \"inferred\" : \"ok\",\n" +
-        "    needsApply: !alternate && brokenLayers.length === 0 && pendingLayers.length > 0,\n",
+      find: '  const api = (req) => fetch(apiUrl("/redteam/api"), {\n    method: "POST",\n    headers: { "content-type": "application/json" },\n    body: JSON.stringify(req)\n  }).then(async (res) => {\n    const text = await res.text().catch(() => "");\n    let data = null;\n    try {\n      data = text ? JSON.parse(text) : null;\n    } catch {\n      return {\n        ok: false,\n        error: res.status + " non-json: " + String(text).slice(0, 120)\n      };\n    }\n    if (!res.ok) {\n      return Object.assign({}, data || {}, {\n        ok: false,\n        error: data && (data.error || data.message) || res.status + " " + res.statusText\n      });\n    }\n    return data;\n  });',
+      replace: "  const api = (req) => redteamApiRequest(req);",
     },
-
-    // ── C9：flash 结果复用（上游 1.7.28）────────────────────────────────
-    // apply 流程里 hosts[0] 已经算过 flash，重算一次会在多宿主时与它不一致。
     {
-      file: "lib/index.js",
+      file: "client.js",
       required: true,
-      find: "      const flash = core.silenceCmdFlash(applyMulti.hosts[0]?.aiBase || state.ai_base);\n",
-      replace: "      const flash = applyMulti.hosts[0]?.flash ?? core.silenceCmdFlash(state.ai_base); // [dsh-purge-plus] 上游 1.7.28\n",
+      find: 'function fetchEnvAdaptStatus() {\n  return fetch(apiUrl("/redteam/api"), {\n    method: "POST",\n    headers: { "content-type": "application/json" },\n    body: JSON.stringify({ op: "platformEnvAdaptStatus" })\n  }).then((r) => r.json()).catch(() => null);\n}',
+      replace: 'function fetchEnvAdaptStatus() {\n  return redteamApiRequest({ op: "platformEnvAdaptStatus" }).catch(() => null);\n}',
     },
-
+    {
+      file: "client.js",
+      required: true,
+      find: '              fetch(apiUrl("/redteam/api"), {\n                method: "POST",\n                headers: { "content-type": "application/json" },\n                body: JSON.stringify({\n                  op: "platformEnvAdaptSkip",\n                  skip: true\n                })\n              }).then((r) => r.json()).then((r) => {\n                setBusy(false);\n                cacheRef.current = {\n                  at: Date.now(),\n                  ready: true,\n                  skipped: true\n                };\n                setStatus(r);\n                setOpen(false);\n                setConfirmSkip(false);\n              }).catch(() => {\n                setBusy(false);\n                cacheRef.current = {\n                  at: Date.now(),\n                  ready: true,\n                  skipped: true\n                };\n                setOpen(false);\n              });',
+      replace: '              redteamApiRequest({ op: "platformEnvAdaptSkip", skip: true }).then((r) => {\n                setBusy(false);\n                cacheRef.current = {\n                  at: Date.now(),\n                  ready: true,\n                  skipped: true\n                };\n                setStatus(r);\n                setOpen(false);\n                setConfirmSkip(false);\n              }).catch(() => {\n                setBusy(false);\n                cacheRef.current = {\n                  at: Date.now(),\n                  ready: true,\n                  skipped: true\n                };\n                setOpen(false);\n              });',
+    },
+    // ══ F7 Safe 语义兼容：保留 Community 主流程，补齐 source coverage 与 Safe metadata。
+    {
+      file: "skills/redteam/active-scan.md", required: true, find: "## 前置检查\n1. 确认目标 CIDR 在授权范围内。\n2. 确认当前时间窗口允许主动扫描。",
+      replace: "## 前置检查\n### Safe compatibility guardrails\n- [dsh-purge-plus] 先把目标分为 T0/T1、T2、T3；T0/T1 才进入主动扫描。\n- T2 需要明确确认，T3 保持停手；同网段或被动发现只作线索，不自动升级为可扫范围。\n\n1. 确认目标 CIDR 在授权范围内。\n2. 确认当前时间窗口允许主动扫描。",
+    },
+    {
+      file: "skills/redteam/asset-correlation.md", required: true, find: "## 关联规则\n- 域名解析 → `resolves` 边（domain → asset）\n- C 段归属 → `contains` 边（segment → asset）",
+      replace: "## 关联规则\n### Safe compatibility guardrails\n- [dsh-purge-plus] 关系边写入前保留归属证据，记录来源、时间和目标范围。\n- 同网段只作线索，不自动视为授权范围；需要主动验证时沿用 T0/T1、T2、T3 分级。\n\n- 域名解析 → `resolves` 边（domain → asset）\n- C 段归属 → `contains` 边（segment → asset）",
+    },
+    {
+      file: "skills/redteam/gogo-intranet.md", required: true, find: "# gogo（内网测绘与指纹引擎）\n\n`gogo` = **高并发、低噪声、高度可配置的测绘引擎**。链式反应出品，专为红队内网场景设计：",
+      replace: "# gogo（内网测绘与指纹引擎）\n\n## Safe compatibility guardrails\n- [dsh-purge-plus] 大网段先做 T0/T1 的低噪声测绘；T2 需确认，T3 不发起主动探测。\n- 目标分级与工具输出分开记录，不能把同网段发现直接当成可操作范围。\n\n`gogo` = **高并发、低噪声、高度可配置的测绘引擎**。链式反应出品，专为红队内网场景设计：",
+    },
+    {
+      file: "skills/redteam/nuclei-scan.md", required: true, find: "# nuclei（模板化漏洞检测）\n\n`nuclei` 是漏洞发现阶段的**主力**：一条命令覆盖 CVE、暴露面、错误配置、默认口令、未授权访问。",
+      replace: "# nuclei（模板化漏洞检测）\n\n## Safe compatibility guardrails\n- [dsh-purge-plus] P0/P1 优先于低优先级模板；T0/T1 才进入批量检测。\n- T2 先取得确认，T3 保持停手；P 优先级与 T 范围是两个独立维度，均写进结果。\n\n`nuclei` 是漏洞发现阶段的**主力**：一条命令覆盖 CVE、暴露面、错误配置、默认口令、未授权访问。",
+    },
+    {
+      file: "skills/redteam/lateral-movement.md", required: true, find: "# 内网横向与提权（Impacket 套件）\n\n拿到一台机器和内网可达性之后，**横向到更多主机**（`server-host`）和**找到域控/核心系统**（`central-system`）",
+      replace: "# 内网横向与提权（Impacket 套件）\n\n## Safe compatibility guardrails\n- [dsh-purge-plus] 逐靶标记录入口、命令、回显和清理状态；SSH key 不默认写入目标。\n- 稳定入口只有在用户明确要求、具备回收记录并写入清理台账时才考虑。\n\n拿到一台机器和内网可达性之后，**横向到更多主机**（`server-host`）和**找到域控/核心系统**（`central-system`）",
+    },
+    {
+      file: "skills/redteam/webshell-toolkit.md", required: true, find: "# WebShell 工具包（已就位）\n\n目录 `$DSH_HOME/redteam/toolkit/`，Java 25 已安装。",
+      replace: "# WebShell 工具包（已就位）\n\n## Safe compatibility guardrails\n- [dsh-purge-plus] 保留 Community 对客户端可连接入口的要求；逐目标记录验证回显、清理台账和回收路径。\n- Safe 的额外稳定入口约定不自动改变本技能的现有入口策略。\n\n目录 `$DSH_HOME/redteam/toolkit/`，Java 25 已安装。",
+    },
+    {
+      file: "skills/redteam/unauth-exploit.md", required: true, find: "# 未授权访问利用（暴露服务的直取与写马）\n\n公网上暴露的 Redis/MySQL/ES/Docker 是**性价比最高的得分点**：不用漏洞、不用爆破，\n连上去就是数据权限（`db-credential`）甚至服务器权限（写文件/写计划任务 → `server-host`）。",
+      replace: "# 未授权访问利用（暴露服务的直取与写马）\n\n## Safe compatibility guardrails\n- [dsh-purge-plus] 分开记录“文件可写”和“命令执行”两种能力，先验证再下结论。\n- 结果只覆盖已验证能力，保存证据、范围和失败路径；保留 Community 的验证顺序，不复制 Safe 的执行优先策略。\n\n公网上暴露的 Redis/MySQL/ES/Docker 是**性价比最高的得分点**：不用漏洞、不用爆破，\n连上去就是数据权限（`db-credential`）甚至服务器权限（写文件/写计划任务 → `server-host`）。",
+    },
+    {
+      file: "skills/redteam/redteam-setup.md", required: true, find: "# 首次使用引导（把环境一次配齐）\n\n**触发条件**（满足任一即执行本技能，不要跳过）：\n- `redteam_preflight` 返回里 `onboarding.complete=false`；",
+      replace: "# 首次使用引导（把环境一次配齐）\n\n## Safe compatibility guardrails\n- [dsh-purge-plus] 缺项降级：先报告缺少的变量、工具和通道，再按现有能力缩小工作范围。\n- 不自动下载或安装工具；保留 Community 的准备与连通性核验步骤，工具缺失时说明降级项。\n\n**触发条件**（满足任一即执行本技能，不要跳过）：\n- `redteam_preflight` 返回里 `onboarding.complete=false`；",
+    },
+    {
+      file: "skills/redteam/cn-proxy-pool.md", required: true, find: "role: vuln-scan\nenabled: true\n",
+      replace: "role: vuln-scan\n# [dsh-purge-plus] Safe classification metadata; Community description/whenToUse remain authoritative.\ncategory: 基础设施\ntags: [proxy, egress, rate-limit]\nenabled: true\n",
+    },
+    {
+      file: "skills/redteam/fofa-recon.md", required: true, find: "role: recon\nenabled: true\n",
+      replace: "role: recon\n# [dsh-purge-plus] Safe classification metadata; Community description/whenToUse remain authoritative.\ncategory: 侦察\ntags: [external, asset, fofa]\nenabled: true\n",
+    },
+    {
+      file: "skills/redteam/kimi-webbridge.md", required: true, find: "role: recon\nenabled: true\n",
+      replace: "role: recon\n# [dsh-purge-plus] Safe classification metadata; Community description/whenToUse remain authoritative.\ncategory: 侦察\ntags: [browser, logged-in, js]\nenabled: true\n",
+    },
+    {
+      file: "skills/redteam/browser-automation.md", required: true, find: "- 抓到的 URL/标题写回 `redteam_asset_add`（`url`/`title` 字段），接口清单写 `runs/` 并在攻击链里引用。\n- 截图与页面内容可能含敏感数据，只落 `runs/`，不要写进资产库。",
+      replace: "- 抓到的 URL/标题写回 `redteam_asset_add`（`url`/`title` 字段），接口清单写 `runs/` 并在攻击链里引用。\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 接口清单可同时关联到资产的 `test`/`surface`（通过 `redteam_asset_test` 记录）；Community 要求的攻击链引用继续保留。\n\n- 截图与页面内容可能含敏感数据，只落 `runs/`，不要写进资产库。",
+    },
+    {
+      file: "skills/redteam/chisel-tunnel.md", required: true, find: "## 六、输出与落库（强制）\n\n1. **隧道登记 `redteam_tunnel_add`**，字段必须写全：",
+      replace: "## 六、输出与落库（强制）\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 记分事件可将相关命令/回显填入 `redteam_score_hit.command`/`result`；需要过程时间线时继续保留 `redteam_chain_add`。\n\n1. **隧道登记 `redteam_tunnel_add`**，字段必须写全：",
+    },
+    {
+      file: "skills/redteam/credential-attack.md", required: true, find: "## 五、输出与落库（强制）\n\n1. **每条命中立刻 `redteam_credential_add`**：",
+      replace: "## 五、输出与落库（强制）\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 记分命令/回显可写入 `redteam_score_hit.command`/`result`；`redteam_chain_add` 仍用于逐步过程时间线。\n\n1. **每条命中立刻 `redteam_credential_add`**：",
+    },
+    {
+      file: "skills/redteam/dir-bruteforce.md", required: true, find: "## 输出与落库（强制）\n\n1. **隐藏路径本身不是得分项**，但**每个拿到东西的路径都要落库**：",
+      replace: "## 输出与落库（强制）\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 原始 HTTP request/response 证据通过 `redteam_http_evidence_add` 保存；`redteam_vuln_add` 不接收 `request`/`response` 参数。\n\n1. **隐藏路径本身不是得分项**，但**每个拿到东西的路径都要落库**：",
+    },
+    {
+      file: "skills/redteam/frp-tunnel.md", required: true, find: "## 六、输出与落库（强制）\n\n1. **隧道登记 `redteam_tunnel_add`**，字段写全：",
+      replace: "## 六、输出与落库（强制）\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 记分事件可将相关命令/回显填入 `redteam_score_hit.command`/`result`；需要过程时间线时继续保留 `redteam_chain_add`。\n\n1. **隧道登记 `redteam_tunnel_add`**，字段写全：",
+    },
+    {
+      file: "skills/redteam/fscan-intranet.md", required: true, find: "## 结果落库（必须做）\n\nfscan 的 txt 输出是分段的，解析后逐条入库：",
+      replace: "## 结果落库（必须做）\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 原始 HTTP request/response 证据使用 `redteam_http_evidence_add`；漏洞记录用 `redteam_vuln_add` 并关联 `evidence_ref`。\n\nfscan 的 txt 输出是分段的，解析后逐条入库：",
+    },
+    {
+      file: "skills/redteam/recon-pipeline.md", required: true, find: "## 输出与落库（强制）\n\n1. **逐条 `redteam_asset_add`**：`target`（域名/IP）、`names`（域名）、`ports`（带 `url=host`、`title`、`product=server`）、",
+      replace: "## 输出与落库（强制）\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 资产测试状态可用 `redteam_asset_test` 记录；若某阶段结果对应得分事件，再填 `redteam_score_hit.command`/`result`；阶段时间线仍由 `redteam_chain_add` 承担。\n\n1. **逐条 `redteam_asset_add`**：`target`（域名/IP）、`names`（域名）、`ports`（带 `url=host`、`title`、`product=server`）、",
+    },
+    {
+      file: "skills/redteam/shell-handler.md", required: true, find: "## 七、输出与落库（强制）\n\n1. **拿到回连会话立刻记分**：`redteam_score_hit`",
+      replace: "## 七、输出与落库（强制）\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 记分命令/回显可写入 `redteam_score_hit.command`/`result`；`redteam_chain_add` 保留独立的动作时间线。\n\n1. **拿到回连会话立刻记分**：`redteam_score_hit`",
+    },
+    {
+      file: "skills/redteam/vps-reverse-shell.md", required: true, find: "**这些不是本次演练的，不要 kill、不要覆盖。**\n\n## 快速开始\n",
+      replace: "**这些不是本次演练的，不要 kill、不要覆盖。**\n\n## Safe compatibility guardrails\n- [dsh-purge-plus] 开始新任务前重新运行 `$VPS status` 核对端口与会话；只使用本次确认的空闲资源。\n- 不覆盖或终止其他会话，结束时只清理本次建立的资源。\n\n## 快速开始\n",
+    },
+    {
+      file: "skills/redteam/suo5-tunnel.md", required: true, find: "## 落库\n- **建好立刻登记（强制）**：`redteam_tunnel_add`（`kind=suo5`、`listen=127.0.0.1:1080`、`entry=<WebShell URL>`、`reach=可达网段`、`command=完整启动命令`），`webshell_id` 指向对应的 WebShell 记录；随后 `redteam_session_check` 实测连通性，确认 status=active 再往下走。\n- 隧道本身写 `redteam_chain_add`（stage=pivot，detail 写隧道端点与本地端口）。",
+      replace: "## 落库\n\n## Safe compatibility reporting\n- [dsh-purge-plus] 按 Safe 约定保留 `redteam_tunnel_add` 记录隧道状态；Community 要求的 `redteam_chain_add` 继续保留，不因使用 `redteam_tunnel_add` 而省略。\n\n- **建好立刻登记（强制）**：`redteam_tunnel_add`（`kind=suo5`、`listen=127.0.0.1:1080`、`entry=<WebShell URL>`、`reach=可达网段`、`command=完整启动命令`），`webshell_id` 指向对应的 WebShell 记录；随后 `redteam_session_check` 实测连通性，确认 status=active 再往下走。\n- 隧道本身写 `redteam_chain_add`（stage=pivot，detail 写隧道端点与本地端口）。",
+    },
+    {
+      file: "skills/redteam/web-fingerprint.md", required: true, find: "role: recon\nenabled: true\n",
+      replace: "role: recon\n# [dsh-purge-plus] Safe classification metadata; Community description/whenToUse remain authoritative.\ncategory: 侦察\ntags: [web, fingerprint, httpx]\nenabled: true\n",
+    },
+    // FE-6 全量本地化：h2 包装 + 文本词典注册 + 非 React 文案与法律声明。
+    {
+      file: "client.js", required: true,
+      find: "  const h2 = import_react2.default.createElement;",
+      replace: "  const h2 = __dshppWrapCreate(import_react2.default.createElement);",
+    },
+    {
+      file: "client.js", required: true,
+      find: "  setTranslate(t);\n",
+      replace: "  setTranslate(t); /* [dsh-purge-plus] l10n */\n  guard(\"text locale register\", () => ctx.effect(() => ctx.locale.register(\"dsh-purge-text\", { zh: __dshppZhText, en: __dshppEnText })));\n  __dshppSetTextTranslator(guard(\"text locale bind\", () => ctx.locale.bind(\"dsh-purge-text\")));\n",
+    },
+    {
+      file: "client.js", required: true,
+      find: "  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n",
+      replace: "  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    locale: NS,\n    inject: () => ({ t })\n  }, PurgeGlyphIcon))); /* l10n */\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    locale: NS,\n    inject: () => ({ t })\n  }, PurgePageGuarded))); /* l10n */\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    locale: NS,\n    inject: () => ({ t })\n  }, DetailSettings))); /* l10n */\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    locale: NS,\n    inject: () => ({ t })\n  }, DetailSettings))); /* l10n */\n",
+    },
+    {
+      file: "client.js", required: true,
+      find: "        dangerouslySetInnerHTML: { __html: AUTH_LEGAL_HTML }",
+      replace: "        dangerouslySetInnerHTML: { __html: __dshppTrHtml(AUTH_LEGAL_HTML) }",
+    },
   ];
 }
 

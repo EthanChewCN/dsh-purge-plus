@@ -15,19 +15,15 @@
    * 本文件用 2 空格缩进：面板产物的适配器会整体减 2 空格，正好落到顶层（列 0），
    * 与 PanelOverlays 同级。不要给它加更多缩进。
    */
-  /* 顶层没有演练台 IIFE 私有的 api 请求器：这里自带一个同语义的。
-     只差在失败处理——角标不能因为一次网络抖动把外壳一起炸掉。 */
-  const attnApi = (req) => fetch(apiUrl("/redteam/api"), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(req)
-  }).then((r) => r.json())
+  /* 红队请求共用 deadline；角标调用方单独处理失败，不影响宿主外壳。 */
+  const attnApi = (req) => redteamApiRequest(req)
   const ATTN_LS_KEY = "dsh-purge-plus:attention-badge"
   const ATTN_GOTO_EVENT = "dsh-purge-plus:goto-tab"
   const ATTN_POLL_MS = 30000
   const ATTN_SNOOZE_MS = 10 * 60 * 1000
   const ATTN_SNOOZE_URGENT_MS = 3 * 60 * 1000
-  const ATTN_STATUS = { waiting: "等解答", ready: "等验收", blocked: "受阻", failed: "失败", progress: "在跑" }
+  const ATTN_STATUS = { waiting: true, ready: true, blocked: true, failed: true, progress: true }
+  const attnStatus = (status, t) => ATTN_STATUS[status] ? t("rt.attention.status." + status) : status
   const ATTN_CSS = ".dshpp-attn-wrap{position:fixed;z-index:12040;font:inherit;font-size:12px;" +
     "line-height:1.5;color:var(--dsw-alias-label-primary,#171717);pointer-events:auto}" +
     ".dshpp-attn-pill{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;" +
@@ -98,23 +94,23 @@
     }
     return attnText(need)
   }
-  const attnNeedsText = (items) => (Array.isArray(items) ? items : []).map(attnNeedText).filter(Boolean).join("、")
+  const attnNeedsText = (items, separator) => (Array.isArray(items) ? items : []).map(attnNeedText).filter(Boolean).join(separator)
   /* 整理成一段能直接发给主会话的话：只说事实（谁、什么状态、缺什么），
      不替人写结论 —— 「该怎么答」是人的判断，不是角标该替他想的事。 */
-  const attnPromptText = (items, pending) => {
-    const lines = ["以下子智能体在等我的答复，请逐条给结论（缺信息就明确说要什么）："]
+  const attnPromptText = (items, pending, t) => {
+    const lines = [t("rt.attention.prompt.intro")]
     for (let i = 0; i < items.length; i += 1) {
       const it = items[i]
-      const head = (i + 1) + ". [" + (ATTN_STATUS[it.status] || it.status) + "] " + attnName(it)
-      const why = it.reason ? "：" + it.reason : ""
-      const need = Array.isArray(it.needs) && it.needs.length ? "；需要：" + attnNeedsText(it.needs) : ""
-      lines.push(head + why + need)
+      const reason = it.reason ? t("rt.attention.prompt.reason", { reason: it.reason }) : ""
+      const needs = Array.isArray(it.needs) && it.needs.length ? t("rt.attention.prompt.needs", { needs: attnNeedsText(it.needs, t("rt.attention.list.separator")) }) : ""
+      lines.push(t("rt.attention.prompt.item", { index: i + 1, status: attnStatus(it.status, t), name: attnName(it), reason, needs }))
     }
-    if (pending > 0) lines.push("另有 " + pending + " 个覆盖度缺口待派单。")
+    if (pending > 0) lines.push(t("rt.attention.prompt.pending", { pending }))
     return lines.join("\n")
   }
 
-  function AttentionBadge() {
+  function AttentionBadge(props) {
+    const t = props && typeof props.t === "function" ? props.t : useT()
     const [data, setData] = React.useState(null)
     const [open, setOpen] = React.useState(false)
     const [snoozeUntil, setSnoozeUntil] = React.useState(() => Number(attnReadPrefs().snoozeUntil) || 0)
@@ -193,8 +189,8 @@
       window.setTimeout(fire, 160)
       setOpen(false)
     }
-    const fillInput = () => {
-      const text = attnPromptText(items, pending)
+    const fillInput = async () => {
+      const text = attnPromptText(items, pending, t)
       let sid = ""
       try { sid = currentSessionId(host2 && host2.sessions) || "" } catch { sid = "" }
       let ok = false
@@ -202,19 +198,19 @@
       if (ok) {
         /* 提示只在卡片内部渲染，立刻 setOpen(false) 等于让用户永远看不到它。
            留 1.2s 再收起；期间点别处仍可手动关。 */
-        setMsg("已填入输入框（没有发出去）")
+        setMsg(t("rt.attention.feedback.filled"))
         setTimeout(() => { try { setOpen(false) } catch { /* 组件已卸载 */ } }, 1200)
         return
       }
       /* 拿不到会话写入口时退到剪贴板 —— 不是「失败」，是换一条路把同一段话交到人手上。 */
       try {
         if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-          navigator.clipboard.writeText(text)
-          setMsg("当前会话不可写，已复制到剪贴板")
+          await navigator.clipboard.writeText(text)
+          setMsg(t("rt.attention.feedback.copied"))
           return
         }
       } catch { /* 无剪贴板权限 */ }
-      setMsg("当前会话不可写，也没拿到剪贴板权限")
+      setMsg(t("rt.attention.feedback.copyFailed"))
     }
     const snooze = () => {
       const until = Date.now() + (urgent ? ATTN_SNOOZE_URGENT_MS : ATTN_SNOOZE_MS)
@@ -272,9 +268,6 @@
       }
     }
 
-    const label = total > 0
-      ? (snoozed ? String(total) : total + " 人在等")
-      : (pending + " 缺口待派")
     const clampPos = (p) => {
       if (!p) return null
       try {
@@ -291,34 +284,34 @@
     return h(React.Fragment, null,
       h("style", null, ATTN_CSS),
       h("div", { ref: boxRef, className: "dshpp-attn-wrap", style: anchor },
-        open ? h("div", { className: "dshpp-attn-card" + (pos ? " left" : ""), role: "dialog", "aria-label": "现在在等谁" },
+        open ? h("div", { className: "dshpp-attn-card" + (pos ? " left" : ""), role: "dialog", "aria-label": t("rt.attention.dialog.title") },
           h("div", { className: "dshpp-attn-head" },
-            h("span", null, "现在在等谁"),
+            h("span", null, t("rt.attention.dialog.title")),
             h("span", { style: { marginLeft: "auto", fontSize: 11, fontWeight: 400, color: "var(--dsw-alias-label-secondary,#666)" } },
-              total + " 条")),
+              t("rt.attention.count", { count: total }))),
           h("p", { className: "dshpp-attn-note" }, (data && data.note) || ""),
           items.map((it) => h("div", { className: "dshpp-attn-row", key: String(it.session_id) + ":" + String(it.at || "") },
             h("span", { className: "dshpp-attn-tag" + (it.status === "blocked" || it.status === "failed" ? " bad" : "") },
-              ATTN_STATUS[it.status] || it.status),
+              attnStatus(it.status, t)),
             h("span", { className: "dshpp-attn-who" }, attnName(it)),
             (attnText(it.reason) || attnNeedsText(it.needs))
-              ? h("span", { className: "dshpp-attn-why" }, attnText(it.reason) || attnNeedsText(it.needs))
+              ? h("span", { className: "dshpp-attn-why" }, attnText(it.reason) || attnNeedsText(it.needs, t("rt.attention.list.separator")))
               : null)),
           pending > 0
             ? h("p", { className: "dshpp-attn-note", style: { marginTop: 8 } },
-              "另有 " + pending + " 个覆盖度缺口：队列空了不等于打完了。")
+              t("rt.attention.pending.note", { pending }))
             : null,
           h("div", { className: "dshpp-attn-ops" },
-            h("button", { type: "button", className: "dshpp-attn-btn", onClick: goAgents }, "去智能体页"),
-            h("button", { type: "button", className: "dshpp-attn-btn", onClick: fillInput }, "填入输入框"),
+            h("button", { type: "button", className: "dshpp-attn-btn", onClick: goAgents }, t("rt.attention.action.agents")),
+            h("button", { type: "button", className: "dshpp-attn-btn", onClick: fillInput }, t("rt.attention.action.fill")),
             h("button", { type: "button", className: "dshpp-attn-btn", onClick: snooze },
-              urgent ? "稍后 3 分钟" : "稍后 10 分钟")),
+              urgent ? t("rt.attention.snooze.urgent") : t("rt.attention.snooze.normal"))),
           msg ? h("div", { className: "dshpp-attn-msg" }, msg) : null)
           : null,
         h("button", {
           type: "button",
           className: "dshpp-attn-pill" + (urgent ? " urgent" : "") + (snoozed ? " idle" : ""),
-          title: snoozed ? "已稍后：点开仍可看" : "点开看谁在等；可拖到任意位置",
+          title: snoozed ? t("rt.attention.title.snoozed") : t("rt.attention.title.open"),
           "aria-expanded": open ? "true" : "false",
           onPointerDown,
           onPointerMove,
@@ -328,5 +321,5 @@
         },
           h("span", { className: "dshpp-attn-dot" }),
           h("span", { className: "dshpp-attn-num" }, String(total > 0 ? total : pending)),
-          snoozed && total > 0 ? null : h("span", null, total > 0 ? "人在等" : "缺口待派"))))
+          snoozed && total > 0 ? null : h("span", null, total > 0 ? t("rt.attention.pill.waiting") : t("rt.attention.pill.pending")))))
   }
