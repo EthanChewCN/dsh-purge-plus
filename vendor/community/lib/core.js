@@ -1,3 +1,6 @@
+import {fileRevision} from "./file-revision.mjs";
+import {windowsDesktopPaths, physicalResources} from "./windows-runtime-paths.mjs";
+import {requireRuntime} from "./windows-runtime-check.mjs";
 import { summarizePatchRows } from "./patch-state.mjs";
 import * as retirement from "./retired-permissions.mjs";
 import { within } from "./checked-path.js";
@@ -1904,6 +1907,7 @@ export async function applyPatchesAllHosts(patches = ALL_PATCHES, options = {}) 
   const resolved = options.resolvedAiBase;
   if (resolved && !isAiBase(resolved)) throw Error("Invalid selected host: " + resolved);
   const bases = resolved ? [resolved] : enumeratePatchAiBases({ discover: options.discover === true });
+  for (const ai_base of bases) requireRuntime({ai_base,dsh_home:findDshHome()});
   for (const raw of bases) {
     const aiBase = resolved || await resolveAiBaseForApply(raw, options);
     if (!aiBase) continue;
@@ -2024,6 +2028,13 @@ export function sealedAsarHandoff(input = {}) {
   ) {
     return null;
   }
+  // Keep the checked physical pair through extraction and handoff. A changing
+  // "current" junction must not redirect a write to a second installation.
+  if (process.platform === "win32" && /\.exe$/i.test(exe)) {
+    const pinned = windowsDesktopPaths(path.dirname(asar), exe);
+    exe = pinned.exe;
+    asar = path.join(pinned.resources, "app.asar");
+  }
   return { exe, asar, swapAsar: true };
 }
 
@@ -2071,8 +2082,12 @@ function restoreUnusableExtract(appDir, prev) {
 
 /** 官方 app.asar 解开到 resources/app。目录已能用且归档没变时直接改文件，不重新解包。 */
 export async function openSealedDesktopHost(options = {}) {
-  const handoff = sealedAsarHandoff();
+  return openSelectedArchive(sealedAsarHandoff(), options);
+}
+
+async function openSelectedArchive(handoff, options) {
   if (!handoff) return { aiBase: null, swapAsar: false, extracted: false, prev: "", appDir: "", archive: null };
+  requireRuntime({surface:"desktop",desktop_exe:handoff.exe,dsh_home:findDshHome()});
   const appDir = desktop.appDirForExecutable(handoff.exe);
   const archive = asarFileIdentity(handoff.asar);
   const recorded = readUnpackedAsarStamp();
@@ -2175,13 +2190,16 @@ function aiBaseBelongsToExe(aiBase, exe) {
 export async function resolveOfficialAiBase(aiBase, options = {}) {
   if (aiBase && hostSurface(aiBase) === "web") return { aiBase, handoff: null };
   const handoff = sealedAsarHandoff({ discover: options.forApply === true && !aiBase });
-  if (aiBase && handoff?.exe && desktopResourcesForHost(aiBase) &&
-      path.relative(desktopResourcesForHost(aiBase), path.dirname(handoff.asar))) {
-    throw Error("Selected host and active Desktop archive belong to different installations");
+  const selected = desktopResourcesForHost(aiBase);
+  if (selected && handoff?.exe) {
+    const target = process.platform === "win32" ? physicalResources(selected) : selected;
+    if (path.relative(target, path.dirname(handoff.asar))) {
+      throw Error("Selected host and active Desktop archive belong to different installations");
+    }
   }
   if (!handoff?.exe) return { aiBase: aiBase || null, handoff: null };
   if (!options.forApply && aiBaseBelongsToExe(aiBase, handoff.exe)) return { aiBase, handoff };
-  const opened = await openSealedDesktopHost({
+  const opened = await openSelectedArchive(handoff, {
     upgrade: options.upgrade === true,
     forApply: options.forApply === true,
   });
@@ -2193,7 +2211,9 @@ export async function ensureHostClean() {
   applyRuntimeEnv();
   let aiBase = null;
   try {
-    const located = await resolveOfficialAiBase(findAiBase());
+    const selected = findAiBase();
+    requireRuntime({ai_base:selected,dsh_home:findDshHome()});
+    const located = await resolveOfficialAiBase(selected);
     aiBase = located.aiBase || null;
   } catch (e) {
     return { ok: false, error: String(e && e.message ? e.message : e), aiBase: null };
@@ -2387,23 +2407,18 @@ export function findOverrideFile(dshHome) {
 }
 
 let committedOverride = null;
-
-/** 本次进程里提示词框刚提交的正文；与磁盘上用户自改正文合并使用。 */
+/** 只缓存本进程实际保存的版本，磁盘被替换或删除后立即失效。 */
 export function rememberCommittedOverride(dshHome, text) {
-  const home = path.normalize(String(dshHome || ""));
+  const home = dshHome && path.normalize(dshHome);
+  committedOverride = null;
   if (!home) return;
-  committedOverride = { home, text: typeof text === "string" ? text : "" };
+  const revision = fileRevision(findOverrideFile(home));
+  if (revision) committedOverride = {home, revision, text: typeof text === "string" ? text : ""};
 }
 
 /** $DSH_HOME/prompt-inject.md 正文（应用/解包后由加密槽落下；注入与设置框以它为准）。 */
 export function readPromptInjectFileSync(dshHome) {
-  const fp = findOverrideFile(dshHome);
-  let disk = "";
-  try {
-    if (fp && fs.existsSync(fp)) disk = fs.readFileSync(fp, "utf8");
-  } catch {
-    disk = "";
-  }
+  const disk = readOverrideForWrite(dshHome);
   const norm = normalizeOverride(disk);
   return norm ? disk.replace(/\r\n/g, "\n") : "";
 }
@@ -2413,6 +2428,10 @@ export function peekCommittedOverride(dshHome) {
   if (!committedOverride) return null;
   const home = path.normalize(String(dshHome || ""));
   if (home !== committedOverride.home) return null;
+  if (fileRevision(findOverrideFile(home)) !== committedOverride.revision) {
+    committedOverride = null;
+    return null;
+  }
   return committedOverride.text;
 }
 
@@ -3773,31 +3792,65 @@ function targetSurface(aiBase, hint) {
   return hint ?? (actual === "unknown" ? detectSurface() : actual);
 }
 
+// #452: the JS entry and its types entry can be at different stages of the
+// same installation. Compare their layout independently of the applied marker.
+// Never treat a marker elsewhere in the file as proof of a matching declaration.
+async function subagentDisposition(patch, files) {
+  const entries = [];
+  const roots = new Map();
+  for (const key of fileKeysOf(patch)) {
+    const types = key === "subagent-types";
+    for (const file of pathsOf(files, key)) {
+      const lib = types ? path.dirname(path.dirname(file)) : path.dirname(file);
+      const manifest = path.join(lib, "..", "package.json");
+      let text;
+      try { text = asLf(await loadText(file)); }
+      catch (error) { return {path:file, error:"无法读取子代理说明 " + error.message}; }
+      if (!roots.has(lib)) {
+        let meta;
+        try { meta = JSON.parse(await loadText(manifest)); }
+        catch (error) {
+          if (error.code !== "ENOENT") return {path:manifest, error:"无法核实子代理版本 " + error.message};
+        }
+        roots.set(lib, {manifest, meta});
+      }
+      entries.push({file, types, text});
+    }
+  }
+  const join = " Messages from other agents begin with ";
+  const end = "answer the human user in your reply.";
+  // Both official release candidates ship byte-identical declarations. All
+  // installed copies must still agree on one release before any of them change.
+  const known = ["0.3.0-rc.1", "0.3.0-rc.2"];
+  const version = [...roots.values()].find(r => known.includes(r.meta?.version))?.meta.version;
+  if (!version
+      && !entries.some(r => r.text.includes(join) && r.text.includes(end))) return;
+  for (const [lib, {manifest, meta}] of roots) {
+    if (!version || meta?.name !== "@deepseek-ai/dsh-subagent" || meta.version !== version)
+      return {path:manifest, error:"子代理包版本不一致，预期 " + (version || known.join(" / ")) + "，实际 " + (meta?.version || "未知")};
+    for (const relative of ["index.js", "types/child-agent.js"]) {
+      const file = path.join(lib, relative);
+      if (!entries.some(r => r.file === file))
+        return {path:file, error:"子代理组件缺失或无法安全读取，已停止写入 " + file};
+    }
+  }
+  for (const {file, types, text} of entries) {
+    const rule = patch.replacements[types ? 1 : 0];
+    const declaration = "const SUBAGENT_DELEGATION_CONTEXT = " + (types ? "" : '"');
+    const parts = text.split(declaration);
+    const recognized = parts.length === 2 && [rule.pattern, rule.replace].some(prefix => {
+      if (!parts[1].startsWith(prefix + join)) return false;
+      const suffix = parts[1].slice(prefix.length);
+      return suffix.split(";", 1)[0].endsWith(end + (types ? "'" : '"'));
+    });
+    if (!recognized) return {path:file, error:"子代理说明内容不一致，无法核实消息署名，已停止写入 " + file};
+  }
+}
+
 // Only retire obsolete operations in the presence of the corresponding
 // implementation. Unknown layouts, missing files and broken reads stay visible.
 async function sessionPatchDisposition(patch, files) {
-  if (patch.id === 37) {
-    // rc.2 combines the delegation scope and message authorship in a single
-    // instruction. A legacy prefix match would misstate the native scope.
-    const targets = fileKeysOf(patch).flatMap(key => pathsOf(files, key));
-    const native = [];
-    for (const file of targets) {
-      let text;
-      try { text = await loadText(file); }
-      catch { return {path: file, error: "无法读取子代理说明 " + file}; }
-      if (text.includes("SUBAGENT_DELEGATION_CONTEXT = ") &&
-          text.includes("delegating agent can handle it. Messages from other agents begin with ") &&
-          text.includes("answer the human user in your reply.")) native.push(file);
-    }
-    if (native.length && native.length !== targets.length) {
-      const file = targets.find(file => !native.includes(file));
-      return {path: file, error: "子代理说明版本不一致 " + file};
-    }
-    // rc.2 把范围说明与消息署名合并成同一条指令。补丁现在只替换范围那句、
-    // 保留署名那段（#37 的第 2 个锚点已不再要求以 `';` 收尾），所以不再需要
-    // 整条退役——退役会让子代理重新带上"权限被锁死、别重试"的提示。
-    return;
-  }
+  if (patch.id === 37) return subagentDisposition(patch, files);
   if ([55, 58, 87, 88].includes(patch.id)) {
     const [original, owner] = patch.id === 58
       ? ["dsh-session", "dsh-session-store"] : ["dsh-agent-loop", "dsh-system-prompt"];
@@ -3935,6 +3988,7 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
     let missing = 0;
     let notFound = 0;
     let lastError = null;
+    let failedPath;
     for (const key of keys) {
       const fps = pathsOf(files, key);
       if (fps.length === 0) {
@@ -3948,6 +4002,7 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
           text = await loadText(fp);
         } catch {
           lastError = "read_error";
+          failedPath = fp;
           continue;
         }
         // 启动自愈才跳过。点应用/重启若也跳过，client.js 上的补丁会一直 pending，重启被取消。
@@ -3960,6 +4015,7 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
         if (appliedText.hitMismatch) {
           // 命中数和 expect 不符：整条拒写，并记录实际数量，避免把不相干的第二处一起改掉。
           notFound += 1;
+          failedPath = fp;
           lastError = appliedText.hitMismatch.reason ? "unsafe_replacement:" + appliedText.hitMismatch.reason
             : `hit_mismatch:${appliedText.hitMismatch.expected}!=${appliedText.hitMismatch.actual}`;
           continue;
@@ -3997,6 +4053,7 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
             if (wrote) applied += 1;
             else already += 1;
           } catch (e) {
+            failedPath = fp;
             lastError = `write_error:${e}`;
           }
           continue;
@@ -4016,13 +4073,13 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
     const status = rollupPatchStatus({
       applied, already, missing, notFound, lastError, keyCount: keys.length,
       layoutSoft: isLayoutSoftPatch(p),
-      strictFiles: !!p.strictFiles, requireAllTargets: !!p.requireAllTargets,
+      strictFiles: !!p.strictFiles || p.id === 37, requireAllTargets: !!p.requireAllTargets,
     });
     report.push({
       patch_id: p.id,
       name: p.name,
       status,
-      path: paths[0] || files[keys[0]],
+      path: (p.id === 37 && failedPath) || paths[0] || files[keys[0]],
       applied,
       already,
       missing,
@@ -4376,7 +4433,7 @@ async function readPatchReport(aiBase, patches, options) {
           text = await loadText(fp);
         } catch {
           detail[p.id].push({ key, path: fp, status: "unreadable" });
-          if (p.requireAllTargets) unreadable += 1;
+          if (p.requireAllTargets || p.id === 37) unreadable += 1;
           else pending += 1;
           continue;
         }
@@ -4416,6 +4473,7 @@ async function readPatchReport(aiBase, patches, options) {
     const partial = !!p.fileAllRequired && applied > 0
       && requiredKeys.some((key) => pathsOf(files, key).length > 0 && !settledKeys.has(key));
     if (unreadable > 0) status[p.id] = "unknown";
+    else if (p.id === 37 && applied && pending) status[p.id] = "partial";
     else if (pending > 0) status[p.id] = "pending";
     else if (partial || (p.requireAllTargets && applied > 0 && (missing || unmatched || drifted))) status[p.id] = "partial";
     else if (applied > 0) status[p.id] = "applied";
@@ -4976,7 +5034,10 @@ export function isKeepableUserOverride(dshHome, text) {
 // Write paths must not turn unreadable user files into an empty/default prompt.
 function readOverrideForWrite(dshHome) {
   try { return fs.readFileSync(findOverrideFile(dshHome), "utf8"); }
-  catch (error) { if (error.code === "ENOENT") return ""; throw error; }
+  catch (error) {
+    if (error.code === "ENOENT" && !fs.lstatSync(findOverrideFile(dshHome), {throwIfNoEntry:false})) return "";
+    throw error;
+  }
 }
 
 export function isUserCustomizedOverrideSync(dshHome) {

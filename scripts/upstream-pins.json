@@ -36,6 +36,13 @@
       "tarballBytes": 2149305,
       "contentDigest": "0fa2f4c599f9d5fb7b041b69059bdd27cd3beb9fd2511699e691b4a53c8e52a0",
       "note": "2026-12-15 实测：release tarball sha256 与 GitHub API digest 一致；解包后 410 个文件，官方 release 包本身不含 test/packages；新增 DSH 0.3.0-rc.2 兼容、默认提示词 1.8.0 换代及 1.8.1 旧默认迁移、Web restart deferral、Windows runtime junction 加固、签名 sidecar 与 #37 适配。"
+    },
+    "dsh-purge-community@1.8.9": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.9/dsh-purge-community-1.8.9.tgz",
+      "tarballSha256": "840a7c00930c28de244f9a1dd3fad1bb5b1093437928e7856e6eebe11ca309fb",
+      "tarballBytes": 2180582,
+      "contentDigest": "820529e7e0b6e69e9dc54c86113f59c5354c5fb175c71536d454cd2a704358fb",
+      "note": "2026-12-16 实测：release tarball sha256 与 GitHub API digest 一致；解包后 428 个文件，官方 release 包本身不含 test/packages；包含 1.8.2 配置/提示词/围栏与 Windows 运行时修复、1.8.3–1.8.8 提示词与 PR #464、1.8.9 q74 candidate 默认提示词与文档中性化。"
     }
   },
   "reference": {
@@ -92,6 +99,12 @@
       "tag": "v1.8.1",
       "commit": "b6756a1c679cf3f0443104796fb8f9c99fa412c5",
       "note": "2026-12-15 经 GitHub API/ref 与 git ls-remote 核对；annotated tag object 1f8d04c9324adba93d6395553cd80572d0621e70，解引用 commit 与 master HEAD 相同。"
+    },
+    "community@v1.8.9": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.8.9",
+      "commit": "55dc7f6a77f03fc7c00fb4b7d1f0ad14735d98ff",
+      "note": "2026-12-16 经 git ls-remote 与 release API 核对；tag 解引用 commit 与 master HEAD 相同，正式 release 已发布。"
     }
   },
   "partialPorts": {

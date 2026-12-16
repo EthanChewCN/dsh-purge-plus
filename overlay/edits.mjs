@@ -6918,8 +6918,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/core.js",
       required: true,
-      find: '      strictFiles: !!p.strictFiles, requireAllTargets: !!p.requireAllTargets,',
-      replace: '      strictFiles: !!p.strictFiles, requireAllTargets: !!p.requireAllTargets,\n      fileAllRequired: !!p.fileAllRequired,',
+      find: '      layoutSoft: isLayoutSoftPatch(p),\n      strictFiles: !!p.strictFiles || p.id === 37, requireAllTargets: !!p.requireAllTargets,\n    });',
+      replace: '      layoutSoft: isLayoutSoftPatch(p),\n      strictFiles: !!p.strictFiles || p.id === 37, requireAllTargets: !!p.requireAllTargets,\n      fileAllRequired: !!p.fileAllRequired,\n    });',
     },
 
     // ── D6：settings.json 坏文件不得被静默覆盖（审计 D6）──────────────
@@ -7019,11 +7019,6 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/core.js", required: true,
       find: "  const patches_pending = counts.pending;",
       replace: "  const patches_pending = counts.pending + counts.broken + counts.unknown;",
-    },
-    {
-      file: "lib/index.js", required: true,
-      find: "              patches_na: state.patches_na || 0,\n              patches_total: state.ai_base ? (state.patches_total ?? 0) : 0,\n              patches_total_all: core.ALL_PATCHES.length,\n              patches_na: state.patches_na ?? 0,",
-      replace: "              patches_total: state.ai_base ? (state.patches_total ?? 0) : 0,\n              patches_total_all: core.ALL_PATCHES.length,\n              patches_na: state.patches_na ?? 0,",
     },
     {
       file: "client.js",

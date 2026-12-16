@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 基座：dsh-purge-community 1.8.1
+## 1. 基座：dsh-purge-community 1.8.9
 
 | 项 | 值 |
 |---|---|
@@ -204,7 +204,7 @@ community 的 redteam 模块派生自第三方，本仓库随副本一并继承�
 | 观察时钟 | `orchestrator-clock.js` + `settings.js` | **已移植并接线**（v0.1.250）。safe 的 `handleOrchestratorOp` 提供 `orchestratorSettings` / `setOrchestratorSettings` 两个 op，面板上有「停滞阈值」输入框。本包此前只**读** `settings.json` 的 `stallMinutes`、没有任何写入入口（阈值只能手改文件，等于界面上不存在），R31 审计把它记为真实缺口；现已在 `dispatchAsync` 加同名两个 op（0 = 关闭，1–240 夹紧，默认 20 分钟），并在任务板工具栏加输入框与保存按钮 |
 | 作战计划 | `redteam_plan`（safe **main** 新增，2.0.2 发布版没有） | **已移植并接线**（v0.1.271）。`plan`（每靶标库一份，`id CHECK (id = 1)`）+ `hypothesis` 两张表与 `getPlan` / `savePlan` / `addHypothesis` / `updateHypothesis` 四个方法，外加 `redteam_plan` 工具（`op=get/set/hypothesis/hypothesis_update`）。**为什么必须补**：本包 `pe-rules.mjs` 早已在教智能体「规划用 redteam_plan」，但工具和表都不存在 —— 提示词指向一个调不到的工具。与 safe 的一处刻意不同：`savePlan` 显式区分 `undefined`（保持原值）与 `null` / `""`（显式清空） |
 
-技能来源补充（候选 0.1.399 / Community 1.8.1 / Safe 2.0.2）：当前发行包包含 40 个红队技能，其中 17 个 Safe 独有文件有 16 个与 Safe 逐字节一致，host-post-exploit.md 增加 Plus SSH 入口显式请求门槛；另有 23 个两边共有的文件，当前以 Community 文本为基准。8 项高影响、10 项较小正文和 4 项 frontmatter 差异已通过 overlay 做最小兼容处置，另保留 `passive-recon.md` 的 Plus 工具名修正；Community 主流程保持不变，高代价 Safe 稳定入口、执行顺序、目标准入和持久访问策略未默认改变。以上计数只说明文件来源，不表示 40 个技能完全语义等价。
+技能来源补充（候选 0.1.402 / Community 1.8.9 / Safe 2.0.2）：当前发行包包含 40 个红队技能，其中 17 个 Safe 独有文件有 16 个与 Safe 逐字节一致，host-post-exploit.md 增加 Plus SSH 入口显式请求门槛；另有 23 个两边共有的文件，当前以 Community 文本为基准。8 项高影响、10 项较小正文和 4 项 frontmatter 差异已通过 overlay 做最小兼容处置，另保留 `passive-recon.md` 的 Plus 工具名修正；Community 主流程保持不变，高代价 Safe 稳定入口、执行顺序、目标准入和持久访问策略未默认改变。以上计数只说明文件来源，不表示 40 个技能完全语义等价。
 
 ## 6. 本仓库自身
 
