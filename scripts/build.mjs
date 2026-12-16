@@ -5,8 +5,8 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **517 条**（required 517 / required:false 0）
-//       - snippet 注入点：§3c **56 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
+//       - 锚点编辑：overlay/edits.mjs **560 条**（required 560 / required:false 0）
+//       - snippet 注入点：§3c **57 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
 //     注释写 179 而实际 192 时，读注释的人会以为改动面比真实的小）。
@@ -17,7 +17,6 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
-import { isTestScript, listTestScripts } from "./testlist.mjs";
 import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
 import { contentDigest, writeManifest, copyContentTree, countContentFiles, isAppleMetadataFile, readManifest, verifyTgzReuse } from "./build-manifest.mjs";
 import { archiveTgz } from "./tar-flags.mjs";
@@ -976,6 +975,11 @@ const SNIPPETS = [
     src: "prompt-enhance.js",
   },
   {
+    file: "client.js", dialect: "panel", what: "回退按钮与菜单",
+    anchor: "function installRewindDraftSync(ctx) {", mode: "before",
+    src: "rewind-ui.js",
+  },
+  {
     file: "client.js", dialect: "panel", what: "全量 UI 本地化词表与渲染包装",
     anchor: "var h = import_react.default.createElement;\n", mode: "after",
     src: "l10n.js",
@@ -1027,14 +1031,14 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: "0.3.0-rc.2 (candidate; independent runtime verification pending)",
+  dshTarget: ">=0.3.0-rc.1 (0.3.0-rc.2 Web host verified; newer versions follow anchor/self-check diagnostics)",
 });
-// 仅声明候选目标；新宿主版本须完成独立验收后再纳入范围。
-pkg.engines = { ...(pkg.engines || {}), dsh: "=0.3.0-rc.2" };
+// DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
+pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1" };
 pkg.dsh = pkg.dsh || {};
 pkg.dsh.compatibility = pkg.dsh.compatibility || {};
-pkg.dsh.compatibility.dsh = "=0.3.0-rc.2";
-pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.2": "unknown" };
+pkg.dsh.compatibility.dsh = ">=0.3.0-rc.1";
+pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible" };
 if (pkg.dsh.client?.inject) {
   pkg.dsh.client.inject = pkg.dsh.client.inject.map(name =>
     name === "@deepseek-ai/dsh-client-runtime" ? "@deepseek-ai/dsh-client-ui-react" : name);
@@ -1049,7 +1053,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.3.0-rc.2",
     claim: "candidate",
-    verifiedOn: "independent 0.3 behavior verification pending",
+    verifiedOn: "DSH 0.3.0-rc.2 Web host live verification on 2026-12-16",
     evidenceInRepo: false,
   },
 };

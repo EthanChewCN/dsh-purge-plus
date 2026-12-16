@@ -5910,7 +5910,7 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       regex: true,
       find: "function apply\\(ctx\\) \\{[\\s\\S]*?\\n\\}\\n",
-      replace: "function apply(ctx) {\n  /* [dsh-purge-plus] \u63d2\u69fd\u5148\u6ce8\u518c\uff0c\u526f\u4f5c\u7528\u540e\u6267\u884c\uff0c\u6bcf\u4e00\u6b65\u72ec\u7acb\u9694\u79bb\u3002\n     \u539f\u56e0\uff1aapply \u91cc\u4efb\u4f55\u4e00\u6b65\u629b\u9519\uff0c\u540e\u9762\u7684 slots.inject \u5c31\u5168\u90fd\u4e0d\u4f1a\u6267\u884c\uff0c\n     \u754c\u9762\u4e0a\u8868\u73b0\u4e3a\u300c\u4fa7\u680f\u6709 Purge\u3001\u70b9\u8fdb\u53bb\u4e00\u7247\u7a7a\u767d\u300d\uff0c\u800c\u4e14\u6ca1\u6709\u4efb\u4f55\u9519\u8bef\u53ef\u770b\u3002\n     \u73b0\u5728\u5931\u8d25\u53ea\u8bb0\u8fdb window.__dshPurgeErrors + console.error\uff0c\u9875\u9762\u7167\u5e38\u6e32\u67d3\u3002 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" \u5931\u8d25:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.effect(() => ctx.locale.register(NS, { zh, en })));\n  setTranslate(t);\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60,\n    locale: NS\n  }, PanelOverlays)));\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n}\n",
+      replace: "function apply(ctx) {\n  /* [dsh-purge-plus] \u63d2\u69fd\u5148\u6ce8\u518c\uff0c\u526f\u4f5c\u7528\u540e\u6267\u884c\uff0c\u6bcf\u4e00\u6b65\u72ec\u7acb\u9694\u79bb\u3002\n     \u539f\u56e0\uff1aapply \u91cc\u4efb\u4f55\u4e00\u6b65\u629b\u9519\uff0c\u540e\u9762\u7684 slots.inject \u5c31\u5168\u90fd\u4e0d\u4f1a\u6267\u884c\uff0c\n     \u754c\u9762\u4e0a\u8868\u73b0\u4e3a\u300c\u4fa7\u680f\u6709 Purge\u3001\u70b9\u8fdb\u53bb\u4e00\u7247\u7a7a\u767d\u300d\uff0c\u800c\u4e14\u6ca1\u6709\u4efb\u4f55\u9519\u8bef\u53ef\u770b\u3002\n     \u73b0\u5728\u5931\u8d25\u53ea\u8bb0\u8fdb window.__dshPurgeErrors + console.error\uff0c\u9875\u9762\u7167\u5e38\u6e32\u67d3\u3002 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" \u5931\u8d25:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.effect(() => ctx.locale.register(NS, { zh, en })));\n  setTranslate(t);\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60,\n    locale: NS\n  }, PanelOverlays)));\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"rewind ui\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindUi(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n}\n",
     },
     {
       file: "client.js",
@@ -7252,6 +7252,311 @@ export function buildEdits(repo = resolveRepo()) {
       file: "client.js", required: true,
       find: "        dangerouslySetInnerHTML: { __html: AUTH_LEGAL_HTML }",
       replace: "        dangerouslySetInnerHTML: { __html: __dshppTrHtml(AUTH_LEGAL_HTML) }",
+    },
+    // ══ redo-20261216 主代理复核确认缺陷整改 ══
+    // redo-20261216: multi-tier helper
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const pointMeta = db.prepare('SELECT points, cap FROM score_point WHERE id = ?').get(pointId) || {}\n",
+      replace: "    const pointMeta = db.prepare('SELECT points, cap, tier FROM score_point WHERE id = ?').get(pointId) || {}\n    /* [dsh-purge-plus] redo-20261216: 多档得分点默认 points 是最高的主档，省略会把普通权限记成管理员。 */\n    const isMultiTierPoint = (tier) => /\\d\\s*\\/\\s*\\d|普通.*管理员|管理员.*普通|一级.*二级/.test(String(tier || ''))\n",
+    },
+    // redo-20261216: multi-tier reject
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      hitPoints = n\n    }\n    /* G5 / G6 倍率：数据规模翻倍、IPv6 ×3。作用在权限分上，随上限一起被 cap 约束。 */\n",
+      replace: "      hitPoints = n\n    } else if (isMultiTierPoint(pointMeta.tier)) {\n      throw new Error('多档得分点必须填 points（该条档位：' + String(pointMeta.tier) + '）。不填会按默认最高档 ' + (Number(pointMeta.points) || 0) + ' 计入，属于虚报，已拒绝。请按实际权限填写：普通/低档填低分，管理员/高档填高分。')\n    }\n    /* G5 / G6 倍率：数据规模翻倍、IPv6 ×3。作用在权限分上，随上限一起被 cap 约束。 */\n",
+    },
+    // redo-20261216: chain points passthrough
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          point_id: pointId, asset_id: s.asset_id ?? null, vuln_id: s.vuln_id ?? null, step_id: stepId,\n          target: s.target ?? null, evidence: s.evidence, note: s.note ?? null, recorded_by: s.recorded_by ?? null,\n          /* 自己注册/自建的账号不计分（只留过程） */\n          self_created: s.self_created,\n",
+      replace: "          point_id: pointId, asset_id: s.asset_id ?? null, vuln_id: s.vuln_id ?? null, step_id: stepId,\n          target: s.target ?? null, evidence: s.evidence, note: s.note ?? null, recorded_by: s.recorded_by ?? null,\n          /* [dsh-purge-plus] redo-20261216: 链步骤自动记分也透传档位与命令/回显，多档点不猜档。 */\n          points: s.points, command: s.tool, result: s.result,\n          /* 自己注册/自建的账号不计分（只留过程） */\n          self_created: s.self_created,\n",
+    },
+    // redo-20261216: missing evidence command
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "        missing_evidence: requests.length === 0,\n",
+      replace: "        missing_evidence: requests.length === 0 && !(trace.steps || []).some((s) => String(s.tool || '').trim() !== ''),\n",
+    },
+    // redo-20261216: insert deliverableCheck
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "  parseAgentReport(text) {\n",
+      replace: "  /**\n   * 交付前检查：把「报告能不能交」变成可判定事实。\n   * blockers 非空 = 不能交；warnings = 能交但报告要写明。\n   */\n  deliverableCheck(id, opts = {}) {\n    const blockers = []\n    const warnings = []\n    const openCleanup = this.listCleanup(id, { status: 'open' })\n    if (Number(openCleanup.total) > 0) {\n      blockers.push({\n        code: 'CLEANUP_OPEN',\n        count: Number(openCleanup.total),\n        hint: '还有 ' + Number(openCleanup.total) + ' 项上传物/账号/隧道未清理或未确认：逐项 redteam_cleanup op=update 置为 cleaned/kept',\n        items: (openCleanup.items || []).slice(0, 10).map((x) => ({ id: x.id, kind: x.kind, target: x.target, location: x.location })),\n      })\n    }\n    let missingRequests = 0\n    if (opts.skipScoreReport === true) {\n      missingRequests = Number(opts.missingRequests) || 0\n    } else {\n      try { missingRequests = Number(this.scoreReport(id, { limit: 2000, summaryOnly: true }).summary.missingRequests) || 0 } catch { missingRequests = 0 }\n    }\n    if (missingRequests > 0) {\n      blockers.push({\n        code: 'HIT_NO_EVIDENCE',\n        count: missingRequests,\n        hint: '有 ' + missingRequests + ' 条得分没有可复现的原始请求/命令：redteam_http_evidence_add，或在 attack_step 里补 tool/result',\n      })\n    }\n    const planState = this.getPlan(id)\n    if (planState.plan === null || !String(planState.plan.goal || '').trim()) {\n      warnings.push('没有作战计划：补 redteam_plan（目标/范围/时间盒/停止条件）')\n    }\n    if (planState.counts.open > 0) {\n      warnings.push('还有 ' + planState.counts.open + ' 条攻击假设未收口（confirmed/refuted/abandoned）')\n    }\n    if (Number(this.listDataProofs(id, { limit: 1 }).total) === 0) {\n      warnings.push('没有任何 data_proof：如果本次拿到了数据，报告里会缺「取得的数据」一节')\n    }\n    const extOpen = Number(this.assetNextActions(id, { limit: 30 }).total) || 0\n    if (extOpen > 0) warnings.push('还有 ' + extOpen + ' 个外网资产没深挖完（surface/web/auth/cve/app）：redteam_asset_next 看清单')\n    const hostOpen = Number(this.hostNextActions(id, { limit: 30 }).total) || 0\n    if (hostOpen > 0) warnings.push('还有 ' + hostOpen + ' 项内网主机覆盖未收口：redteam_host op=next 看清单')\n    return { ok: blockers.length === 0, blockers, warnings, checked_at: nowIso() }\n  }\n\n  parseAgentReport(text) {\n",
+    },
+    // redo-20261216: scoreReport deliverable gate
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const GROUP_MIN = Math.max(2, Number(options.groupMin) || 5)\n",
+      replace: "    /* [dsh-purge-plus] redo-20261216: 交付门在生成正文之前判定。 */\n    const deliverable = this.deliverableCheck(id, { skipScoreReport: true, missingRequests: summary.missingRequests })\n    if (options.finalize === true && deliverable.ok !== true) {\n      const err = new Error('交付被阻断：' + deliverable.blockers.map((b) => b.code + '（' + b.count + ' 项）').join('、') + '。按 blockers 补齐后重试。')\n      err.code = 'DELIVER_BLOCKED'\n      err.details = deliverable\n      throw err\n    }\n    const GROUP_MIN = Math.max(2, Number(options.groupMin) || 5) /* redo-20261216 */\n",
+    },
+    // redo-20261216: report md sections
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    /* [dsh-purge-plus] layout='simple'：交付报告直接给四段式（reportV2），\n",
+      replace: "    /* [dsh-purge-plus] redo-20261216: 报告补「取得的数据」与「交付前检查」两节（pe-rules 已承诺）。 */\n    const dataProofs = this.listDataProofs(id, { limit: 500 }).items\n    md.push('---', '', '## 6. 取得的数据', '')\n    if (dataProofs.length === 0) md.push('本次未记录 data_proof。', '')\n    else {\n      md.push('| 目标 | 来源/接口 | 字段 | 行数 | 样本 | 查询 |', '| --- | --- | --- | --- | --- | --- |')\n      for (const p of dataProofs) {\n        const cell = (v, n) => oneLine(v, n).replace(/\\|/g, '\\\\|')\n        md.push('| ' + cell(p.target || p.asset_id || '—', 80) + ' | ' + cell([p.source, p.interface].filter(Boolean).join(' / ') || '—', 100) + ' | ' + cell((p.fields || []).join(', ') || '—', 120) + ' | ' + (Number(p.row_count) || 0) + ' | ' + cell(p.sample || '—', 120) + ' | ' + cell(p.query || '—', 160) + ' |')\n      }\n      md.push('')\n    }\n    md.push('---', '', '## 7. 交付前检查', '')\n    md.push('- 结论：' + (deliverable.ok ? '可交付' : '**不可交付**'))\n    for (const b of deliverable.blockers) md.push('- 阻断 [' + b.code + ']（' + b.count + ' 项）：' + b.hint)\n    for (const w of deliverable.warnings) md.push('- 提醒：' + w)\n    if (deliverable.blockers.length === 0 && deliverable.warnings.length === 0) md.push('- 无阻断项，无提醒。')\n    md.push('')\n    /* [dsh-purge-plus] layout='simple'：交付报告直接给四段式（reportV2）， [redo-20261216]\n",
+    },
+    // redo-20261216: simple return deliverable
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      return {\n        items: items2, stages, summary, report: report,\n        markdown: built.markdown || '', target: targetName, layout: 'simple',\n      }\n",
+      replace: "      return {\n        items: items2, stages, summary, report: report,\n        markdown: built.markdown || '', target: targetName, layout: 'simple', deliverable,\n      }\n",
+    },
+    // redo-20261216: legacy return deliverable
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    return { items: items2, stages, summary, markdown: md.join('\\n'), target: targetName, layout: 'legacy' }\n",
+      replace: "    return { items: items2, stages, summary, deliverable, markdown: md.join('\\n'), target: targetName, layout: 'legacy' }\n",
+    },
+    // redo-20261216: reportV2 deliverable
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      cleanup,\n      /* 原始 markdown 一并带上：ReportV2 的「下载 .md」用它，不必再请求一次 */\n      markdown: base.markdown || '',\n",
+      replace: "      cleanup,\n      deliverable: base.deliverable,\n      /* 原始 markdown 一并带上：ReportV2 的「下载 .md」用它，不必再请求一次 */\n      markdown: base.markdown || '',\n",
+    },
+    // redo-20261216: tool score_report finalize
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      limit: { type: 'number', description: '最多多少项，默认 500' },\n      markdown: { type: 'boolean', description: 'true=返回 markdown 全文（默认 true）；false=只返回条目摘要' },\n    },\n    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },\n    async execute(args, exec) {\n      const id = resolveEngagement(store, exec, args.engagement)\n      const r = store.scoreReport(id, { limit: args.limit })\n      if (args.markdown === false) {\n        return JSON.stringify({ ok: true, engagement: id, summary: r.summary,\n          items: r.items.map((x) => ({ seq: x.seq, point: x.point_name, points: x.points, counted: x.counted,\n            target: x.target, gained: x.gained, requests: x.requests.length, missing_evidence: x.missing_evidence })) }, null, 2)\n      }\n      return JSON.stringify({ ok: true, engagement: id, summary: r.summary, markdown: r.markdown }, null, 2)\n    },\n",
+      replace: "      limit: { type: 'number', description: '最多多少项，默认 500' },\n      markdown: { type: 'boolean', description: 'true=返回 markdown 全文（默认 true）；false=只返回条目摘要' },\n      finalize: { type: 'boolean', description: 'true=交付模式：先跑交付检查，有未清理项或无复现证据会返回 ok:false + blockers，不产出貌似完整的报告' },\n    },\n    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },\n    async execute(args, exec) {\n      const id = resolveEngagement(store, exec, args.engagement)\n      let r\n      try {\n        r = store.scoreReport(id, { limit: args.limit, finalize: args.finalize === true })\n      } catch (error) {\n        if (error && error.code === 'DELIVER_BLOCKED') {\n          return JSON.stringify({ ok: false, engagement: id, code: error.code, message: error.message, deliverable: error.details }, null, 2)\n        }\n        throw error\n      }\n      if (args.markdown === false) {\n        return JSON.stringify({ ok: true, engagement: id, summary: r.summary, deliverable: r.deliverable,\n          items: r.items.map((x) => ({ seq: x.seq, point: x.point_name, points: x.points, counted: x.counted,\n            target: x.target, gained: x.gained, requests: x.requests.length, missing_evidence: x.missing_evidence })) }, null, 2)\n      }\n      return JSON.stringify({ ok: true, engagement: id, summary: r.summary, deliverable: r.deliverable, markdown: r.markdown }, null, 2)\n    },\n",
+    },
+    // redo-20261216: tool chain_add points
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      evidence: { type: 'string', description: '配合 point_code 使用：这一分拿到了什么（目标资产 + 账号/权限/数据量）——**不填就不记分**。' },\n      self_created: { type: 'boolean', description: '配合 point_code 使用：这一步拿到的账号/权限是**自己注册/自建**的吗？是则 true（只留过程，不计分）' },\n",
+      replace: "      evidence: { type: 'string', description: '配合 point_code 使用：这一分拿到了什么（目标资产 + 账号/权限/数据量）——**不填就不记分**。' },\n      points: { type: 'number', description: '【多档得分点必填】本次命中按哪一档计分；多档点省略会被拒绝，单档点可省略。' },\n      self_created: { type: 'boolean', description: '配合 point_code 使用：这一步拿到的账号/权限是**自己注册/自建**的吗？是则 true（只留过程，不计分）' },\n",
+    },
+    // redo-20261216: tool score_hit desc1
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      + '不填就用该条的主档默认值。**同一系统只按最高权限计一次**（G1）——先记了普通档、后来提权到管理员档，'\n",
+      replace: "      + '**多档条目不填 points 会被拒绝**（单档条目可省略）。**同一系统只按最高权限计一次**（G1）——先记了普通档、后来提权到管理员档，'\n",
+    },
+    // redo-20261216: tool score_hit desc2
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      points: { type: 'number', description: '【多档条目必填】本次命中按哪一档计分（如服务器主机权限：普通权限填 10、管理员填 50；域名控制：一级 50、二级 20）。不填则用该条主档默认值。' },\n",
+      replace: "      points: { type: 'number', description: '【多档条目必填】本次命中按哪一档计分（如服务器主机权限：普通权限填 10、管理员填 50；域名控制：一级 50、二级 20）。多档条目省略会被拒绝；单档条目可省略。' },\n",
+    },
+    // redo-20261216: slug collision reject
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const nextScope = normalizeScope(scope)\n    const id = slugify(name)\n    mkdirSync(this.dirOf(id), { recursive: true })\n    for (const sub of ['agents', 'runs', 'reports']) mkdirSync(join(this.dirOf(id), sub), { recursive: true })\n    const existing = readMeta(this.metaPathOf(id))\n",
+      replace: "    const nextScope = normalizeScope(scope)\n    const id = slugify(name)\n    const targetName = String(name ?? '').trim()\n    const existing = readMeta(this.metaPathOf(id))\n    /* [dsh-purge-plus] redo-20261216: 同 slug 不同名称拒绝复用，避免两个靶标静默混库。 */\n    if (existing && existing.target_name !== undefined && existing.target_name !== null && String(existing.target_name) !== targetName && targetName !== id) {\n      throw new Error('靶标 slug 冲突：' + JSON.stringify(id) + ' 已被 ' + JSON.stringify(String(existing.target_name)) + ' 使用，不能用 ' + JSON.stringify(targetName) + ' 打开；请使用不同名称，或直接使用已有靶标 id ' + JSON.stringify(id))\n    }\n    mkdirSync(this.dirOf(id), { recursive: true })\n    for (const sub of ['agents', 'runs', 'reports']) mkdirSync(join(this.dirOf(id), sub), { recursive: true })\n",
+    },
+    // redo-20261216: slug write trimmed name
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    writeMeta(this.metaPathOf(id), {\n      target_name: name,\n      scope_cidrs: effectiveScope,\n",
+      replace: "    writeMeta(this.metaPathOf(id), {\n      target_name: targetName,\n      scope_cidrs: effectiveScope,\n",
+    },
+    // redo-20261216: slug return trimmed
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    return { id, name, scope: effectiveScope }\n",
+      replace: "    return { id, name: targetName, scope: effectiveScope }\n",
+    },
+    // redo-20261216: import service replace
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          if (p.service || p.product || p.version) {\n            db.prepare(`INSERT INTO service(port_id, name, product, version, cpe, provenance, tool, first_seen, last_seen)\n              VALUES(?,?,?,?,?,?,?,?,?)`).run(\n",
+      replace: "          if (p.service || p.product || p.version) {\n            /* [dsh-purge-plus] redo-20261216: service 是当前视图，历史在 observation；重复导入替换不追加。 */\n            db.prepare('DELETE FROM service WHERE port_id = ?').run(portId)\n            db.prepare(`INSERT INTO service(port_id, name, product, version, cpe, provenance, tool, first_seen, last_seen)\n              VALUES(?,?,?,?,?,?,?,?,?)`).run(\n",
+    },
+    // redo-20261216: import fingerprint replace
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          for (const fp of p.fingerprints || []) {\n            db.prepare(`INSERT INTO fingerprint(asset_id, port_id, category, vendor, product, version, evidence, confidence, provenance, tool, first_seen, last_seen)\n              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(\n",
+      replace: "          if (Array.isArray(p.fingerprints) && p.fingerprints.length > 0) {\n            /* [dsh-purge-plus] redo-20261216: fingerprint 当前视图按端口替换，历史仍在 observation。 */\n            db.prepare('DELETE FROM fingerprint WHERE asset_id = ? AND port_id = ?').run(assetId, portId)\n          }\n          for (const fp of p.fingerprints || []) { /* redo-20261216 */\n            db.prepare(`INSERT INTO fingerprint(asset_id, port_id, category, vendor, product, version, evidence, confidence, provenance, tool, first_seen, last_seen)\n              VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(\n",
+    },
+    // redo-20261216: open_ports distinct
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      open_ports: ports.filter((p) => p.state === 'open').length,\n",
+      replace: "      open_ports: new Set(ports.filter((p) => p.state === 'open').map((p) => String(p.port) + '/' + String(p.proto || 'tcp'))).size,\n",
+    },
+    // redo-20261216: identity team policy helpers
+    {
+      file: "lib/identity.js",
+      required: true,
+      find: "function attachRedteamOpsOnly(sections) {\n",
+      replace: "const TEAM_POLICY_MARK = \"Agent Teams is available\";\nfunction isTeamPolicySection(section) {\n  if (String(section?.name || \"\") === \"team:policy\") return true;\n  return String(section?.text || \"\").includes(TEAM_POLICY_MARK);\n}\nfunction withoutTeamPolicy(sections) {\n  return (Array.isArray(sections) ? sections : []).filter((section) => !isTeamPolicySection(section));\n}\n\nfunction attachRedteamOpsOnly(sections) { /* redo-20261216 */\n",
+    },
+    // redo-20261216: identity child branch
+    {
+      file: "lib/identity.js",
+      required: true,
+      find: "  if (!redteam) sections = withoutRedteamPreset(sections);\n  else {\n    const withOps = attachRedteamOpsOnly(sections);\n    sections = insertRoleSection(insertCardSection(withOps, opts.cardText), opts.roleText);\n  }\n",
+      replace: "  if (!redteam) sections = withoutRedteamPreset(sections);\n  else if (redteamChild) sections = insertRoleSection(withoutRedteamPreset(sections), opts.roleText);\n  else {\n    const withOps = attachRedteamOpsOnly(sections);\n    sections = insertRoleSection(insertCardSection(withOps, opts.cardText), opts.roleText);\n  }\n  /* [dsh-purge-plus] redo-20261216: 子代理不拿 Lead 的团队协作说明（Safe 2.0.2 行为）。 */\n  if (redteamChild) sections = withoutTeamPolicy(sections);\n",
+    },
+    // ══ redo-20261216 batch2：limit 钳制 + 图谱性能 ══
+    // redo-20261216: clampLimit helper
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "export class RedteamStore {\n",
+      replace: "/* [dsh-purge-plus] redo-20261216: limit 统一钳制：非有限/<=0 用默认值，其余向下取整后夹到 [1,max]。 */\nfunction clampLimit(value, fallback, max) {\n  const n = Number(value)\n  if (!Number.isFinite(n) || n <= 0) return Math.min(fallback, max)\n  return Math.min(Math.floor(n), max)\n}\n\nexport class RedteamStore { /* redo-20261216 */\n",
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(req.limit) || 100, 500)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      const limit = Math.min(Number(req.limit) || 100, 500)\n",
+      replace: "      const limit = clampLimit(req.limit, 100, 500)\n",
+    },
+    // redo-20261216: limit clamp: limit: Math.min(Number(req.limit) || 30, 200),
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          limit: Math.min(Number(req.limit) || 30, 200),\n",
+      replace: "          limit: clampLimit(req.limit, 30, 200),\n",
+    },
+    // redo-20261216: limit clamp: ? store.searchTemplates(q, Math.min(Number(req.templateLimit) || 20, 1
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "        ? store.searchTemplates(q, Math.min(Number(req.templateLimit) || 20, 100), tplOffset)\n",
+      replace: "        ? store.searchTemplates(q, clampLimit(req.templateLimit, 20, 100), tplOffset)\n",
+    },
+    // redo-20261216: limit clamp: return Object.assign({ ok: true }, store.searchTemplates(tq, Math.min(
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      return Object.assign({ ok: true }, store.searchTemplates(tq, Math.min(Number(req.limit) || 40, 200), toff))\n",
+      replace: "      return Object.assign({ ok: true }, store.searchTemplates(tq, clampLimit(req.limit, 40, 200), toff))\n",
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(f.limit) || 100, 500)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = Math.min(Number(f.limit) || 100, 500)\n",
+      replace: "    const limit = clampLimit(f.limit, 100, 500)\n",
+      count: 2,
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(f.limit) || 50, 500)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = Math.min(Number(f.limit) || 50, 500)\n",
+      replace: "    const limit = clampLimit(f.limit, 50, 500)\n",
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(f.limit) || 200, 2000)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = Math.min(Number(f.limit) || 200, 2000)\n",
+      replace: "    const limit = clampLimit(f.limit, 200, 2000)\n",
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(f.limit) || 200, 1000)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = Math.min(Number(f.limit) || 200, 1000)\n",
+      replace: "    const limit = clampLimit(f.limit, 200, 1000)\n",
+      count: 6,
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(f.limit) || 8, 50)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = Math.min(Number(f.limit) || 8, 50)\n",
+      replace: "    const limit = clampLimit(f.limit, 8, 50)\n",
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(options.limit) || 500, 2000)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = Math.min(Number(options.limit) || 500, 2000)\n",
+      replace: "    const limit = clampLimit(options.limit, 500, 2000)\n",
+    },
+    // redo-20261216: limit clamp: const limit = Math.min(Number(f.limit) || 500, 2000)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = Math.min(Number(f.limit) || 500, 2000)\n",
+      replace: "    const limit = clampLimit(f.limit, 500, 2000)\n",
+    },
+    // redo-20261216: limit clamp: const items = db.prepare(sql).all(...args, Math.min(Number(f.limit) ||
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const items = db.prepare(sql).all(...args, Math.min(Number(f.limit) || 500, 2000))\n",
+      replace: "    const items = db.prepare(sql).all(...args, clampLimit(f.limit, 500, 2000))\n",
+    },
+    // redo-20261216: limit clamp: const cap = Math.min(Number(limit) || 40, 200)
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const cap = Math.min(Number(limit) || 40, 200)\n",
+      replace: "    const cap = clampLimit(limit, 40, 200)\n",
+    },
+    // redo-20261216: tool limit: const limit = Math.min(Number(args.limit) || 50, 200)
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      const limit = Math.min(Number(args.limit) || 50, 200)\n",
+      replace: "      const limit = Math.min(Math.max(Math.floor(Number(args.limit) || 50), 1), 200)\n",
+    },
+    // redo-20261216: tool limit: const result = store.listVulns(id, { ...args, engagement: undefined, l
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      const result = store.listVulns(id, { ...args, engagement: undefined, limit: Math.min(Number(args.limit) || 50, 200) })\n",
+      replace: "      const result = store.listVulns(id, { ...args, engagement: undefined, limit: Math.min(Math.max(Math.floor(Number(args.limit) || 50), 1), 200) })\n",
+    },
+    // redo-20261216: tool limit: templateLimit
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "        ? store.searchTemplates(q, Math.min(Number(args.templateLimit) || 20, 100), 0, args.category || '')\n",
+      replace: "        ? store.searchTemplates(q, Math.min(Math.max(Math.floor(Number(args.templateLimit) || 20), 1), 100), 0, args.category || '')\n",
+    },
+    // redo-20261216: graph aggregate + early maxNodes
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "  graph(id, f = {}) {\n    const db = this.db(id)\n    const nodes = []\n    const edges = []\n    const seen = new Set()\n    const push = (node) => { if (!seen.has(node.id)) { seen.add(node.id); nodes.push(node) } }\n    const segs = f.cidr\n      ? db.prepare('SELECT * FROM segment WHERE cidr = ?').all(f.cidr)\n      : db.prepare('SELECT * FROM segment').all()\n    for (const s of segs) {\n      push({ id: `seg:${s.cidr}`, kind: 'segment', label: s.cidr, meta: { org: s.org, asn: s.asn } })\n      for (const a of db.prepare('SELECT * FROM asset WHERE segment_cidr = ? ORDER BY ip_int').all(s.cidr)) {\n        const nid = `asset:${a.id}`\n        const ports = db.prepare(\"SELECT COUNT(*) AS n FROM port WHERE asset_id = ? AND state = 'open'\").get(a.id).n\n        push({ id: nid, kind: 'asset', label: a.ip, meta: { state: a.state, name: a.primary_name, ports, segment: a.segment_cidr } })\n        edges.push({ source: `seg:${s.cidr}`, target: nid, relation: 'contains' })\n        for (const p of db.prepare('SELECT id, port, proto, provenance FROM port WHERE asset_id = ? AND state = ?').all(a.id, 'open')) {\n          const pid = `port:${p.id}`\n          push({ id: pid, kind: 'port', label: `${p.port}/${p.proto}`, meta: { provenance: p.provenance, asset: a.ip } })\n          edges.push({ source: nid, target: pid, relation: 'exposes' })\n        }\n        if (a.primary_name) {\n          const did = `name:${a.primary_name}`\n          push({ id: did, kind: 'domain', label: a.primary_name, meta: {} })\n          edges.push({ source: did, target: nid, relation: 'resolves' })\n        }\n      }\n    }\n    return { nodes, edges }\n  }\n",
+      replace: "  graph(id, f = {}) {\n    const db = this.db(id)\n    const nodes = []\n    const edges = []\n    const seen = new Set()\n    const limit = Number.isFinite(Number(f.maxNodes)) && Number(f.maxNodes) > 0 ? Math.floor(Number(f.maxNodes)) : null\n    const push = (node) => {\n      if (seen.has(node.id)) return\n      if (limit !== null && nodes.length >= limit) {\n        const error = new Error('图谱节点过多（超过上限 ' + limit + '）')\n        error.code = 'GRAPH_TOO_LARGE'\n        error.limit = limit\n        error.built = nodes.length\n        throw error\n      }\n      seen.add(node.id)\n      nodes.push(node)\n    }\n    const segs = f.cidr\n      ? db.prepare('SELECT * FROM segment WHERE cidr = ?').all(f.cidr)\n      : db.prepare('SELECT * FROM segment').all()\n    for (const s of segs) {\n      push({ id: `seg:${s.cidr}`, kind: 'segment', label: s.cidr, meta: { org: s.org, asn: s.asn } })\n      /* [dsh-purge-plus] redo-20261216: 每段 3 次查询替代 2N 次；超 maxNodes 时边建边停。 */\n      const assets = db.prepare(`SELECT a.*, (SELECT COUNT(*) FROM port p WHERE p.asset_id = a.id AND p.state = 'open') AS open_port_count\n        FROM asset a WHERE a.segment_cidr = ? ORDER BY a.ip_int`).all(s.cidr)\n      const portsByAsset = new Map()\n      for (const p of db.prepare(`SELECT p.asset_id, p.id, p.port, p.proto, p.provenance\n        FROM port p JOIN asset a ON a.id = p.asset_id\n        WHERE a.segment_cidr = ? AND p.state = 'open' ORDER BY p.id`).all(s.cidr)) {\n        const key = Number(p.asset_id)\n        if (!portsByAsset.has(key)) portsByAsset.set(key, [])\n        portsByAsset.get(key).push(p)\n      }\n      for (const a of assets) {\n        const nid = `asset:${a.id}`\n        push({ id: nid, kind: 'asset', label: a.ip, meta: { state: a.state, name: a.primary_name, ports: a.open_port_count, segment: a.segment_cidr } })\n        edges.push({ source: `seg:${s.cidr}`, target: nid, relation: 'contains' })\n        for (const p of portsByAsset.get(Number(a.id)) || []) {\n          const pid = `port:${p.id}`\n          push({ id: pid, kind: 'port', label: `${p.port}/${p.proto}`, meta: { provenance: p.provenance, asset: a.ip } })\n          edges.push({ source: nid, target: pid, relation: 'exposes' })\n        }\n        if (a.primary_name) {\n          const did = `name:${a.primary_name}`\n          push({ id: did, kind: 'domain', label: a.primary_name, meta: {} })\n          edges.push({ source: did, target: nid, relation: 'resolves' })\n        }\n      }\n    }\n    return { nodes, edges }\n  }",
+    },
+    // redo-20261216: asset graph early maxNodes tool
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      const maxNodes = Math.min(Number(args.maxNodes) || 300, 1000)\n      const graph = store.graph(id, { cidr: args.cidr })\n      if (graph.nodes.length > maxNodes) {\n        return JSON.stringify({\n          ok: false,\n          error: '图谱节点过多（' + graph.nodes.length + ' > ' + maxNodes + '），请指定 cidr 缩小范围',\n          segments: store.listSegments(id).map((s) => ({ cidr: s.cidr, assets: s.assets })),\n        }, null, 2)\n      }\n",
+      replace: "      const maxNodes = Math.min(Math.max(Math.floor(Number(args.maxNodes) || 300), 1), 1000)\n      let graph\n      try {\n        graph = store.graph(id, { cidr: args.cidr, maxNodes })\n      } catch (error) {\n        if (error && error.code === 'GRAPH_TOO_LARGE') {\n          return JSON.stringify({\n            ok: false,\n            error: '图谱节点过多（超过上限 ' + maxNodes + '），请指定 cidr 缩小范围',\n            segments: store.listSegments(id).map((s) => ({ cidr: s.cidr, assets: s.assets })),\n          }, null, 2)\n        }\n        throw error\n      }\n      if (graph.nodes.length > maxNodes) {\n        return JSON.stringify({\n          ok: false,\n          error: '图谱节点过多（' + graph.nodes.length + ' > ' + maxNodes + '），请指定 cidr 缩小范围',\n          segments: store.listSegments(id).map((s) => ({ cidr: s.cidr, assets: s.assets })),\n        }, null, 2)\n      }\n",
+    },
+    // redo-20261216: attack path early maxNodes tool
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      const maxNodes = Math.min(Number(args.maxNodes) || 400, 1500)\n      const graph = store.attackGraph(id, { cidr: args.cidr })\n",
+      replace: "      const maxNodes = Math.min(Math.max(Math.floor(Number(args.maxNodes) || 400), 1), 1500)\n      let graph\n      try {\n        graph = store.attackGraph(id, { cidr: args.cidr, maxNodes })\n      } catch (error) {\n        if (error && error.code === 'GRAPH_TOO_LARGE') {\n          return JSON.stringify({\n            ok: false,\n            error: '图谱节点过多（超过上限 ' + maxNodes + '），请指定 cidr 缩小范围',\n            summary: store.vulnStats(id),\n          }, null, 2)\n        }\n        throw error\n      }\n",
+    },
+    // redo-20261216: rewind command
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "    register({\n      name: \"skills\",\n      description: \"官方用户 Skill（$DSH_HOME/skills）：list | import <路径> | create <id> [说明] | delete <id> | help\",\n      input: { hint: \"list | import <路径> | create <id> [说明] | delete <id> | help\" },\n      handler: async (invocation) => handleSkillsCommand(invocation.rawInput ?? \"\"),\n    }, \"purge-skills\");\n  });\n",
+      replace: "    register({\n      name: \"skills\",\n      description: \"官方用户 Skill（$DSH_HOME/skills）：list | import <路径> | create <id> [说明] | delete <id> | help\",\n      input: { hint: \"list | import <路径> | create <id> [说明] | delete <id> | help\" },\n      handler: async (invocation) => handleSkillsCommand(invocation.rawInput ?? \"\"),\n    }, \"purge-skills\");\n    register({\n      name: \"rewind\",\n      description: \"回退：撤回已发出的那轮，官方 fork 新会话接上之前的上下文；那句回到输入框再发送会重新注入\",\n      input: { hint: \"once | round\" },\n      handler: async (invocation) => {\n        const sessionId = rewind.invocationSessionId(invocation);\n        const arg = String(invocation.rawInput || \"\").trim().split(/\\s+/)[0]?.toLowerCase() || \"\";\n        const info = await rewind.analyzeRewind(ctx, sessionId);\n        if (info.ok && info.kind === \"main\" && arg !== \"once\" && arg !== \"round\") {\n          return {\n            kind: \"success\",\n            text: \"主代理请选择：/rewind once 撤回上一步，/rewind round 撤回上一轮（含子代理）。已进行的对话会撤销，新会话接上之前的上下文，那句回到输入框再发送。\",\n          };\n        }\n        const mode = arg === \"round\" ? \"round\" : \"once\";\n        const result = await rewind.applyRewind(ctx, sessionId, mode);\n        if (!result.ok) return { kind: \"error\", text: result.error };\n        return {\n          kind: \"success\",\n          text: mode === \"round\"\n            ? \"已撤回上一整轮。新会话接上之前的上下文，那句在输入框里，再发送会重新注入。\"\n            : \"已撤回上一步。新会话接上之前的上下文，那句在输入框里，再发送会重新注入。\",\n        };\n      },\n    }, \"purge-rewind\");\n  });\n",
     },
   ];
 }

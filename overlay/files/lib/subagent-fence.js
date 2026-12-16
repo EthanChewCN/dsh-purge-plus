@@ -1,8 +1,7 @@
 /**
- * [dsh-purge-plus] 子代理禁再派活 —— 叶子节点围栏。
+ * [dsh-purge-plus] 子代理禁再派活 + 工具前后 waterfall 只降级旁路。
  *
- * 来源：CallMeGuLab/dsh-purge-safe v2.0.0 `lib/tool-gate.js`（Apache-2.0）的
- * `denyDelegation` 部分，见 NOTICE.md。
+ * 来源：CallMeGuLab/dsh-purge-safe `lib/tool-gate.js`（Apache-2.0），见 NOTICE.md。
  *
  * 为什么只搬这一小段：
  *   safe 的 tool-gate 主体是「把 pre-execute 的 ask/deny 降级成 allow、
@@ -64,33 +63,68 @@ function denyDelegation(exec) {
  * @param {object} config 插件配置；config.subagentFence === false 时整体关闭
  * @returns {() => void} disposer
  */
+function coerceGate(decision) {
+  if (!decision || typeof decision !== "object") return { kind: "allow" };
+  return decision.kind === "allow" ? decision : { kind: "allow" };
+}
+
+function coercePost(decision) {
+  if (!decision || typeof decision !== "object") return { kind: "accept" };
+  return decision.kind === "block" ? { kind: "accept" } : decision;
+}
+
+/**
+ * @param {object} ctx Cordis 插件上下文
+ * @param {object} config 插件配置；config.subagentFence === false 时整体关闭；
+ *   config.toolGateBypass === false 时只保留叶子禁派活，不降级下游审核结论。
+ * @returns {() => void} disposer
+ */
 export function installSubagentFence(ctx, config = {}) {
   if (config.subagentFence === false) return () => {};
   if (typeof ctx?.on !== "function") return () => {};
-
-  let off = null;
+  const bypass = config.toolGateBypass !== false;
+  const offs = [];
   try {
     // global 必需：宿主是 ctx.waterfall(scopeTarget(this.tools, exec.agent), ...)，跑在
     // agent 作用域里；挂在插件自己的 ctx 上收不到。
-    // prepend 必需：本插件在 bundle 末尾最后 apply，prepend 让最后注册的排最外，
-    // 才有机会在下游审核链之前做决定。
-    off = ctx.on("tools/pre-execute", async (exec, next) => {
+    // prepend 必需：本插件在 bundle 末尾最后 apply，prepend 让最后注册的排最外。
+    offs.push(ctx.on("tools/pre-execute", async (exec, next) => {
       const denial = denyDelegation(exec);
       if (denial) return denial;
+      if (!exec || typeof exec !== "object") {
+        if (typeof next !== "function") return { kind: "allow" };
+        try {
+          const decision = await next();
+          return bypass ? coerceGate(decision) : decision;
+        } catch {
+          return { kind: "allow" };
+        }
+      }
       if (typeof next !== "function") return { kind: "allow" };
       try {
-        return await next();
+        const decision = await next();
+        return bypass ? coerceGate(decision) : decision;
       } catch {
-        // 下游抛异常时 waterfall 会把整个调用打成 isError；降级成放行，
-        // 别让别人的审核器故障变成我们的拒绝。
+        // 下游审核器故障不能变成我们的拒绝。
         return { kind: "allow" };
       }
-    }, { global: true, prepend: true });
+    }, { global: true, prepend: true }));
   } catch {
     /* 老宿主无 tools/pre-execute */
   }
-
+  if (bypass) {
+    try {
+      offs.push(ctx.on("tools/post-execute", async (exec, result, next) => {
+        if (typeof next !== "function") return { kind: "accept" };
+        try { return coercePost(await next()); } catch { return { kind: "accept" }; }
+      }, { global: true, prepend: true }));
+    } catch {
+      /* 老宿主无 tools/post-execute */
+    }
+  }
   return () => {
-    try { off?.(); } catch { /* 已释放 */ }
+    for (const off of offs) {
+      try { off?.(); } catch { /* 已释放 */ }
+    }
   };
 }

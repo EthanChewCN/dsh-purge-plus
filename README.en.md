@@ -7,8 +7,9 @@
 Make host state visible, turn repeated confirmations into one setting, and run authorized red-team drills from one panel.
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.2-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#license-and-attribution)
+<br>
 [中文](README.md)
 
 </div>
@@ -72,7 +73,7 @@ overview · assets · environment · agents · team board · sessions · finding
 
 ## Before you install
 
-1. **DSH 0.3.0-rc.2**, started at least once. `engines.dsh` declares exactly `=0.3.0-rc.2`; other host versions need revalidation.
+1. **DSH >=0.3.0-rc.1**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1`; currently live-verified on DSH 0.3.0-rc.2, while newer versions are judged by their actual anchor and self-check results.
 2. **Remove `dsh-purge-community` or `dsh-purge-safe` first.** All three packages patch the same host files and would contaminate each other's backup baseline.
 3. **Node ≥ 22.5** for command-line install and source builds only. DSH Desktop bundles a runtime that already satisfies it.
 
@@ -116,7 +117,8 @@ Run this in the profile you want to modify:
 
 ```bash
 cd ~/.dsh/profiles/<profile>
-pnpm remove dsh-purge-community   # only if an old plugin is installed
+pnpm remove dsh-purge-community   # only if Community is installed
+# if Safe is installed instead: pnpm remove dsh-purge-safe
 pnpm add "file:$HOME/Downloads/dsh-purge-plus-<version>.tgz"
 ```
 
@@ -143,8 +145,11 @@ Then feed the generated tgz through steps 3–5 of Option A. The repository root
 ### Migrating from community or safe
 
 ```bash
-# 1) restore the original host text with the old plugin
+# 1) restore the original host text with the old plugin (pick one)
+# Community:
 node node_modules/dsh-purge-community/bin/dsh-purge.js --revert
+# Safe:
+node node_modules/dsh-purge-safe/bin/dsh-purge-safe.js --revert
 
 # 2) install dsh-purge-plus
 # 3) apply

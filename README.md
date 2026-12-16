@@ -7,8 +7,9 @@
 让宿主状态可见，把重复确认收成一次设置；内置授权范围内的红队演练台。
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-0.3.0--rc.2-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#许可与署名)
+<br>
 [English](README.en.md)
 
 </div>
@@ -72,7 +73,7 @@ dsh-purge-plus 做两件事：
 
 ## 安装前准备
 
-1. **DSH 0.3.0-rc.2**，并且至少启动过一次。`engines.dsh` 精确声明 `=0.3.0-rc.2`；其他宿主版本需要重新验证。
+1. **DSH >=0.3.0-rc.1**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1`；当前在 DSH 0.3.0-rc.2 上完成实机验证，其他更高版本以实际锚点和自检结果为准。
 2. **先卸载 `dsh-purge-community` 或 `dsh-purge-safe`**。三个包会改写同一批宿主文件，备份基线会互相污染。
 3. **Node ≥ 22.5**。只有命令行安装和从源码构建需要；DSH Desktop 自带运行时已满足。
 
@@ -116,7 +117,8 @@ cd ~/Downloads && shasum -a 256 -c SHA256SUMS.txt
 
 ```bash
 cd ~/.dsh/profiles/<profile>
-pnpm remove dsh-purge-community   # 装过旧插件才需要
+pnpm remove dsh-purge-community   # 装过 Community 才需要
+# 若装过 Safe，改跑：pnpm remove dsh-purge-safe
 pnpm add "file:$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
 ```
 
@@ -143,8 +145,11 @@ node scripts/build.mjs      # 生成 dist/dsh-purge-plus-<版本>.tgz
 ### 从社区版 / safe 迁移
 
 ```bash
-# 1) 用旧插件还原宿主原文
+# 1) 用旧插件还原宿主原文（按原插件类型二选一）
+# Community：
 node node_modules/dsh-purge-community/bin/dsh-purge.js --revert
+# Safe：
+node node_modules/dsh-purge-safe/bin/dsh-purge-safe.js --revert
 
 # 2) 安装 dsh-purge-plus
 # 3) 应用
