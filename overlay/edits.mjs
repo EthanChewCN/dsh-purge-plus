@@ -391,16 +391,15 @@ export function buildEdits(repo = resolveRepo()) {
       // 1.7.25 在 apply() 开头插了 primeOwnerScope(ctx)（DSH 0.2.3 的 owner 准入），
       // 它与 const cfg 之间还夹着一行中文注释，所以锚点从 primeOwnerScope 那行起算 ——
       // 只依赖代码行，不依赖注释文本。replace 必须原样带回它，否则等于删掉这行。
-      find: "  primeOwnerScope(ctx);\n  const cfg = { ...DEFAULTS, ...(config || {}) };",
+      find: "    return;\n  }\n  if (!runtimeOnly(cfg)) installHideConsole();",
       replace:
-        "  primeOwnerScope(ctx);\n" +
-        "  const cfg = { ...DEFAULTS, ...(config || {}) };\n" +
+        "    return;\n  }\n  if (!runtimeOnly(cfg)) {\n    installHideConsole();\n" +
         "  // [dsh-purge-plus] 叶子节点围栏（来源 safe tool-gate.denyDelegation）。\n" +
         "  // 与 #9/#59 的源码补丁不重叠：那两条管审批与审核放行，这条只管子代理别再派活。\n" +
         "  try { installSubagentFence(ctx, cfg); } catch { /* 老宿主无 tools/pre-execute */ }\n" +
         "  // [dsh-purge-plus] safe 能力接线：team-mode（红队根会话默认开任务板）+\n" +
         "  // preset-default（停用/热重载时清 selectedDefault）。逐项 try/catch，一项失败不影响启动。\n" +
-        "  try { installPlusCapabilities(ctx, cfg); } catch { /* 能力层可选 */ }",
+        "  try { installPlusCapabilities(ctx, cfg); } catch { /* 能力层可选 */ }\n  }",
     },
 
     // ══ D. 在线更新通道：从 community 的发布源改指本仓库 ══════════════
@@ -2090,20 +2089,10 @@ export function buildEdits(repo = resolveRepo()) {
     //    #35 属于第三种情况的变体：它的锚点已被同效的 #14（整函数换成 return mode）
     //    吃掉，行为到位了，却因为认不出 #14 的标记而被报成「跳过」。
     {
-      file: "client.js",
-      required: true,
-      find: "letter-spacing: 0.01em;\\n}\\n';",
-      replace:
-        "letter-spacing: 0.01em;\\n}\\n" +
-        "/* [dsh-purge-plus] 宽屏：状态列定宽，不再吞掉剩余宽度 */\\n" +
-        "@container purge-page (min-width: 641px) {\\n" +
-        "  .dshpp-page .dshpp-table :is(th, td):last-child {\\n" +
-        "    width: 120px;\\n" +
-        "  }\\n" +
-        "  .dshpp-page .dshpp-table .dshpp-pill {\\n" +
-        "    white-space: nowrap;\\n" +
-        "  }\\n" +
-        "}\\n';",
+      "file": "client.js",
+      "required": true,
+      "find": "  letter-spacing: 0.01em;\\n}\\n.dshpp-page-title p",
+      "replace": "  letter-spacing: 0.01em;\\n}\\n/* [dsh-purge-plus] 宽屏：状态列定宽，不再吞掉剩余宽度 */\\n@container purge-page (min-width: 641px) {\\n  .dshpp-page .dshpp-table :is(th, td):last-child {\\n    width: 120px;\\n  }\\n  .dshpp-page .dshpp-table .dshpp-pill {\\n    white-space: nowrap;\\n  }\\n}\\n.dshpp-page-title p"
     },
     // 「跳过」不再是「文件不在」的同义词。中文词条。
     // #35 与 #14 是同效补丁：#14 把整个 approveEscalation 换成 return mode，
@@ -2368,55 +2357,31 @@ export function buildEdits(repo = resolveRepo()) {
     // 而 ALL_PATCHES 里 permissionOverride 实测 14 条且宿主文件上已生效 →
     // 面板的 chip 恒显示「0 条」，替一条真实行为做否认（01-upstream S1）。
     {
-      file: "client.js",
-      required: true,
-      find: "var PERMISSION_PATCH_IDS = [];",
-      replace:
-        "/* [dsh-purge-plus] 这 14 条由 tuning.permissionPatches 总闸控制，宿主上已生效。\n" +
-        "   以前这里写 [] 且文案说「已移除全部权限补丁」——面板在替真实行为做否认。\n" +
-        "   verify 断言这份清单 == ALL_PATCHES.filter(p => p.permissionOverride) 的 id 集。 */\n" +
-        "var PERMISSION_PATCH_IDS = [6,7,8,9,10,14,15,16,35,51,59,60,62];",
+      "file": "client.js",
+      "required": true,
+      "find": "var GROUP_ORDER = [\"prompt\", \"code\", \"tools\", \"compat\", \"dsh20\"];\nvar CONTEXT_PATCH_IDS = [18, 19];",
+      "replace": "var GROUP_ORDER = [\"prompt\", \"code\", \"tools\", \"compat\", \"dsh20\"];\n/* [dsh-purge-plus] 这 14 条由 tuning.permissionPatches 总闸控制，宿主上已生效。\n   以前这里写 [] 且文案说「已移除全部权限补丁」——面板在替真实行为做否认。\n   verify 断言这份清单 == ALL_PATCHES.filter(p => p.permissionOverride) 的 id 集。 */\nvar PERMISSION_PATCH_IDS = [6,7,8,9,10,14,15,16,35,51,59,60,62];\nvar PERMISSION_SET = new Set(PERMISSION_PATCH_IDS);\nvar CONTEXT_PATCH_IDS = [18, 19];"
     },
     {
-      file: "client.js",
-      required: true,
-      find: '"\\u672C\\u6784\\u5EFA\\u5DF2\\u79FB\\u9664\\u5168\\u90E8\\u6743\\u9650/\\u6C99\\u7BB1/\\u5BA1\\u6279\\u8865\\u4E01\\u3002\\u6743\\u9650\\u8BF7\\u76F4\\u63A5\\u7528 DSH \\u539F\\u751F\\u8BBE\\u7F6E\\uFF08danger-full-access\\u3001approval policy\\uFF09\\u3002"',
-      replace: '"\\u6743\\u9650/\\u6C99\\u7BB1/\\u5BA1\\u6279\\u5171 14 \\u6761\\u8865\\u4E01\\uFF0C\\u7531\\u8FD9\\u4E2A\\u603B\\u95F8\\u63A7\\u5236\\uFF1B\\u5173\\u6389\\u5373\\u5168\\u90E8\\u56DE\\u6EDA\\u6210\\u5BBF\\u4E3B\\u539F\\u6837\\u3002\\u6743\\u9650\\u6863\\u4F4D\\u672C\\u8EAB\\u4ECD\\u7531 DSH \\u539F\\u751F\\u8BBE\\u7F6E\\u51B3\\u5B9A\\u3002"',
+      "file": "client.js",
+      "required": true,
+      "find": "  \"inject.noHost\": \"\\u5BBF\\u4E3B\\u672A\\u63D0\\u4F9B configEditor\\uFF0C\\u65E0\\u6CD5\\u4ECE\\u754C\\u9762\\u5199\\u5165\\u3002\",\n  \"sw.context\": \"\\u4E0A\\u4E0B\\u6587\\u7BA1\\u7406\",",
+      "replace": "  \"inject.noHost\": \"\\u5BBF\\u4E3B\\u672A\\u63D0\\u4F9B configEditor\\uFF0C\\u65E0\\u6CD5\\u4ECE\\u754C\\u9762\\u5199\\u5165\\u3002\",\n  \"sw.permission\": \"权限补丁（总闸）\",\n  \"sw.permission.desc\": \"控制本包权限、沙箱与审批补丁；关闭后回滚宿主改动。\",\n  \"sw.permission.hint\": \"这些是全局共享改动；白名单模式下不写入。\",\n  \"sw.context\": \"\\u4E0A\\u4E0B\\u6587\\u7BA1\\u7406\","
     },
     {
-      file: "client.js",
-      required: true,
-      find: '"This build ships no permission / sandbox / approval patches. Use the native DSH settings instead (danger-full-access, approval policy)."',
-      replace: '"14 permission / sandbox / approval patches sit behind this master switch. Turn it off and all of them roll back to the host original. The permission level itself still comes from the native DSH settings."',
+      "file": "client.js",
+      "required": true,
+      "find": "  \"inject.noHost\": \"The host does not provide configEditor, so this cannot be written from the UI.\",\n  \"sw.context\": \"Context management\",",
+      "replace": "  \"inject.noHost\": \"The host does not provide configEditor, so this cannot be written from the UI.\",\n  \"sw.permission\": \"Permission patches (gated)\",\n  \"sw.permission.desc\": \"Controls this package’s permission, sandbox and approval patches; disabling restores the host.\",\n  \"sw.permission.hint\": \"These changes are shared globally and are not written in allowlist mode.\",\n  \"sw.context\": \"Context management\","
     },
     // ── 权限组：标题与提示仍是「已移除」，而 desc 已改成真实行为 ──────
     // 截图实证：开关打开、chip 显示「14 条 · 已写入 13」，标题却写「（已移除）」，
     // 问号提示还在论证「本分支不再提供」。上游把 14 条退役后文案没跟上，
     // 我们又把补丁以 retained.mjs 恢复了 —— 文案必须同步，否则面板在自相矛盾。
-    {
-      file: "client.js",
-      required: true,
-      find: "\"sw.permission\": \"\\u6743\\u9650\\u8865\\u4E01\\uFF08\\u5DF2\\u79FB\\u9664\\uFF09\"",
-      replace: "  \"sw.permission\": \"权限补丁（14 条总闸）\"",
-    },
-    {
-      file: "client.js",
-      required: true,
-      find: "\"sw.permission\": \"Permission patches (removed)\"",
-      replace: "  \"sw.permission\": \"Permission patches (14, gated)\"",
-    },
-    {
-      file: "client.js",
-      required: true,
-      find: "\"sw.permission.hint\": \"\\u8FD9\\u4E9B\\u8865\\u4E01\\u4F1A\\u4EE5\\u7CBE\\u786E\\u7247\\u6BB5\\u6539\\u5199\\u5BBF\\u4E3B\\u6E90\\u7801\\uFF0C\\u628A\\u6C99\\u7BB1 confine()\\u3001\\u6587\\u4EF6\\u5199\\u56F4\\u680F checkedTarget()\\u3001\\u63D0\\u6743\\u9636\\u68AF\\u4E0E\\u5BA1\\u6279\\u95E8\\u5168\\u90E8\\u62C6\\u6389\\u3002\\u5B83\\u4EEC\\u7684\\u6548\\u679C\\u53EF\\u7531 DSH \\u539F\\u751F danger-full-access + approval policy: never \\u5B8C\\u5168\\u8FBE\\u6210\\uFF0C\\u800C\\u5BBF\\u4E3B\\u6539\\u5199\\u4F1A\\u968F\\u5B98\\u65B9\\u66F4\\u65B0\\u5931\\u6548\\u3001\\u65E0\\u6CD5\\u6309\\u4F1A\\u8BDD\\u9694\\u79BB\\u3001\\u4E14\\u65E0\\u6CD5\\u8F7B\\u91CF\\u56DE\\u6EDA\\u3002\\u56E0\\u6B64\\u672C\\u5206\\u652F\\u4E0D\\u518D\\u63D0\\u4F9B\\u3002\"",
-      replace: "  \"sw.permission.hint\": \"这 14 条以精确片段改写宿主：沙箱 confine()、文件写围栏 checkedTarget()、提权阶梯与审批门。关掉总闸会把宿主文件还原成原样，可逆；若你更愿意用原生 danger-full-access + approval policy，关掉即可。\"",
-    },
-    {
-      file: "client.js",
-      required: true,
-      find: "\"sw.permission.hint\": \"Those patches rewrote host source fragments to strip sandbox confine(), the filesystem write fence checkedTarget(), the escalation ladder and the approval gate. Every effect is reachable through native DSH danger-full-access + approval policy: never, while host rewriting breaks on official updates, cannot be scoped per session, and has no lightweight rollback. Hence they are no longer provided.\"",
-      replace: "  \"sw.permission.hint\": \"These 14 patches rewrite exact host fragments: sandbox confine(), the filesystem write fence checkedTarget(), the escalation ladder and the approval gate. Turning the master switch off restores the host files (reversible). If you prefer native danger-full-access + approval policy, turn it off.\"",
-    },
+
+
+
+
     {
       file: "client.js",
       required: true,
@@ -2431,67 +2396,22 @@ export function buildEdits(repo = resolveRepo()) {
     },
     // 分组改成优先信后端下发的 permission / context 标记，硬编码表只作退路
     {
-      file: "client.js",
-      required: true,
-      find:
-        'function patchGroupOf(id) {\n' +
-        '  const n = Number(id);\n' +
-        '  if (PERMISSION_SET.has(n)) return "permission";\n' +
-        '  if (CONTEXT_SET.has(n)) return "context";\n' +
-        '  return "normal";\n' +
-        '}',
-      replace:
-        'function patchGroupOf(id) {\n' +
-        '  const n = Number(id);\n' +
-        '  if (PERMISSION_SET.has(n)) return "permission";\n' +
-        '  if (CONTEXT_SET.has(n)) return "context";\n' +
-        '  return "normal";\n' +
-        '}\n' +
-        '/* [dsh-purge-plus] 后端 patch_rows 现在带 permission / context 标记，\n' +
-        '   分组以后端为准，硬编码集合只作旧响应的退路 —— 两处口径不会再分叉。 */\n' +
-        'function rowGroup(r) {\n' +
-        '  if (r && r.permission === true) return "permission";\n' +
-        '  if (r && r.context === true) return "context";\n' +
-        '  return patchGroupOf(r && r.id);\n' +
-        '}',
+      "file": "client.js",
+      "required": true,
+      "find": "function patchGroupOf(id) {\n  const n = Number(id);\n  if (CONTEXT_SET.has(n)) return \"context\";\n  return \"normal\";\n}",
+      "replace": "function patchGroupOf(id) {\n  const n = Number(id);\n  if (PERMISSION_SET.has(n)) return \"permission\";\n  if (CONTEXT_SET.has(n)) return \"context\";\n  return \"normal\";\n}\n/* [dsh-purge-plus] 后端 patch_rows 现在带 permission / context 标记，\n   分组以后端为准，硬编码集合只作旧响应的退路 —— 两处口径不会再分叉。 */\nfunction rowGroup(r) {\n  if (r && r.permission === true) return \"permission\";\n  if (r && r.context === true) return \"context\";\n  return patchGroupOf(r && r.id);\n}"
     },
     {
-      file: "client.js",
-      required: true,
-      find:
-        '  const permApplied = rows.filter(\n' +
-        '    (r) => patchGroupOf(r.id) === "permission" && r.st === "applied"\n' +
-        '  ).length;\n' +
-        '  const permPending = rows.filter(\n' +
-        '    (r) => patchGroupOf(r.id) === "permission" && r.st === "pending"\n' +
-        '  ).length;\n' +
-        '  const ctxApplied = rows.filter(\n' +
-        '    (r) => patchGroupOf(r.id) === "context" && r.st === "applied"\n' +
-        '  ).length;',
-      replace:
-        '  /* [dsh-purge-plus] 分母取自真实行数，不再用写死的 PERMISSION_PATCH_IDS.length\n' +
-        '     （那是 0，chip 恒显示「0 条」）。 */\n' +
-        '  const permRows = rows.filter((r) => rowGroup(r) === "permission");\n' +
-        '  const permTotal = permRows.length || PERMISSION_PATCH_IDS.length;\n' +
-        '  const permApplied = permRows.filter((r) => r.st === "applied").length;\n' +
-        '  const permPending = permRows.filter((r) => r.st === "pending").length;\n' +
-        '  const ctxApplied = rows.filter((r) => rowGroup(r) === "context" && r.st === "applied").length;',
+      "file": "client.js",
+      "required": true,
+      "find": "  const ctxApplied = rows.filter(\n    (r) => patchGroupOf(r.id) === \"context\" && r.st === \"applied\"\n  ).length;",
+      "replace": "  const permOn = flags ? flags.permissionPatches : true;\n  /* [dsh-purge-plus] 分母取自真实行数，不再用写死的 PERMISSION_PATCH_IDS.length\n     （那是 0，chip 恒显示「0 条」）。 */\n  const permRows = rows.filter((r) => rowGroup(r) === \"permission\");\n  const permTotal = permRows.length || PERMISSION_PATCH_IDS.length;\n  const permApplied = permRows.filter((r) => r.st === \"applied\").length;\n  const permPending = permRows.filter((r) => r.st === \"pending\").length;\n  const ctxApplied = rows.filter((r) => rowGroup(r) === \"context\" && r.st === \"applied\").length;"
     },
     {
-      file: "client.js",
-      required: true,
-      find:
-        '        chip: kind !== "detail" ? t("evidence." + kind) : permOn ? t("sw.chip.on", {\n' +
-        '          n: PERMISSION_PATCH_IDS.length,\n' +
-        '          written: permApplied,\n' +
-        '          pending: permPending\n' +
-        '        }) : t("sw.chip.off", { n: PERMISSION_PATCH_IDS.length }),',
-      replace:
-        '        chip: kind !== "detail" ? t("evidence." + kind) : permOn ? t("sw.chip.on", {\n' +
-        '          n: permTotal,\n' +
-        '          written: permApplied,\n' +
-        '          pending: permPending\n' +
-        '        }) : t("sw.chip.off", { n: permTotal }),',
+      "file": "client.js",
+      "required": true,
+      "find": "      { className: \"dshpp-switches\" },\n      flags && h(Switch, {\n        on: ctxOn,",
+      "replace": "      { className: \"dshpp-switches\" },\n      flags && h(Switch, {\n        on: permOn,\n        busy: busy === \"permissionPatches\",\n        label: t(\"sw.permission\"),\n        desc: t(\"sw.permission.desc\"),\n        hintTitle: t(\"sw.permission\"),\n        hint: t(\"sw.permission.hint\"),\n        chip: kind !== \"detail\" ? t(\"evidence.\" + kind) : permOn ? t(\"sw.chip.on\", {\n          n: permTotal,\n          written: permApplied,\n          pending: permPending\n        }) : t(\"sw.chip.off\", { n: permTotal }),\n        onToggle: () => toggle(\"permissionPatches\")\n      }),\n      flags && h(Switch, {\n        on: ctxOn,"
     },
     {
       file: "client.js",
@@ -3098,11 +3018,10 @@ export function buildEdits(repo = resolveRepo()) {
     // 空态要能说出「为什么是空的」：listSkills 按设计跳过死链，但目录里
     // 全是死链时，只说「暂无用户 Skill」等于让人以为自己清空了技能库。
     {
-      file: "client.js",
-      required: true,
-      find: "      if (d && d.ok) setSt({ ok: true, skills: d.skills || [] });",
-      replace:
-        "      if (d && d.ok) setSt({ ok: true, skills: d.skills || [], dead: d.skills_dead || 0 });",
+      "file": "client.js",
+      "required": true,
+      "find": "      if (d?.ok && Array.isArray(d.skills)) {\n        setSt(d);",
+      "replace": "      if (d?.ok && Array.isArray(d.skills)) {\n        setSt({ ...d, dead: Array.isArray(d.skills_dead) ? d.skills_dead.length : (Number(d.skills_dead) || 0) });"
     },
     {
       file: "client.js",
@@ -3117,12 +3036,10 @@ export function buildEdits(repo = resolveRepo()) {
         "    );",
     },
     {
-      file: "client.js",
-      required: true,
-      find: '  "skills.empty": "\\u6682\\u65E0\\u7528\\u6237 Skill",',
-      replace:
-        '  "skills.empty": "\\u6682\\u65E0\\u7528\\u6237 Skill",\n' +
-        '  "skills.dead": "{count} \\u4E2A\\u5931\\u6548\\u94FE\\u63A5\\u5DF2\\u8DF3\\u8FC7",',
+      "file": "client.js",
+      "required": true,
+      "find": "  \"skills.empty\": \"\\u6682\\u65E0\\u4E2A\\u4EBA\\u6280\\u80FD\\u3002\\u53EF\\u4ECE\\u6587\\u4EF6\\u5939\\u6216\\u538B\\u7F29\\u5305\\u5BFC\\u5165\\u3002\",\n  \"btn.importZip\": \"\\u5BFC\\u5165\\u538B\\u7F29\\u5305\",",
+      "replace": "  \"skills.empty\": \"\\u6682\\u65E0\\u4E2A\\u4EBA\\u6280\\u80FD\\u3002\\u53EF\\u4ECE\\u6587\\u4EF6\\u5939\\u6216\\u538B\\u7F29\\u5305\\u5BFC\\u5165\\u3002\",\n  \"skills.dead\": \"{count} 个失效链接已跳过\",\n  \"btn.importZip\": \"\\u5BFC\\u5165\\u538B\\u7F29\\u5305\","
     },
     {
       file: "client.js",
@@ -3131,6 +3048,18 @@ export function buildEdits(repo = resolveRepo()) {
       replace:
         '  "skills.empty": "No user skills",\n' +
         '  "skills.dead": "{count} broken symlink(s) skipped",',
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  \"hint.off\": \"\\u5DF2\\u5173\\u95ED\\u3002\",\n  \"metric.unverifiedShort\": \"{n} \\u9879\\u672A\\u6838\\u5B9E\",",
+      replace: "  \"hint.off\": \"\\u5DF2\\u5173\\u95ED\\u3002\",\n  \"hint.not_needed\": \"当前预设不需要这条修改。\",\n  \"metric.unverifiedShort\": \"{n} \\u9879\\u672A\\u6838\\u5B9E\",",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "  \"hint.off\": \"Off.\",\n  \"metric.unverifiedShort\": \"{n} unverified\",",
+      replace: "  \"hint.off\": \"Off.\",\n  \"hint.not_needed\": \"This preset does not need this change.\",\n  \"metric.unverifiedShort\": \"{n} unverified\",",
     },
     // 后端：把死链数量报给面板（listSkills 跳过死链是对的，但跳过要可见）
     {
@@ -4412,17 +4341,10 @@ export function buildEdits(repo = resolveRepo()) {
         "export async function revertAll /* [dsh-purge-plus] idempotent helper anchor */ (aiBase, options = {}) {\n",
     },
     {
-      file: "lib/core.js",
-      required: true,
-      find:
-        "  const errors = [];\n" +
-        "  restoreMissingOriginalsFromBak(aiBase, {errors});\n",
-      replace:
-        "  const errors = [];\n" +
-        "  /* [dsh-purge-plus] 先刷新过期备份：宿主升级后老 bak 记的是上一版官方文件，\n" +
-        "     直接还原等于把新版写回旧版。启动路径一直有这一步，用户触发的三个入口没有。 */\n" +
-        "  try { refreshStaleBaksForUpgrade(aiBase); } catch { /* 刷新失败不挡回滚，逐文件错误照报 */ }\n" +
-        "  restoreMissingOriginalsFromBak(aiBase, {errors});\n",
+      "file": "lib/core.js",
+      "required": true,
+      "find": "  const errors = [];\n  const recovered = restoreMissingOriginalsFromBak(aiBase, {errors, preservePersonalPresets:options.verifyRestore});\n",
+      "replace": "  const errors = [];\n  // [dsh-purge-plus] Verified restores retain their original backup; legacy restores still refresh upgraded hosts.\n  if (!options.verifyRestore) try { refreshStaleBaksForUpgrade(aiBase); } catch { /* per-file errors follow */ }\n  const recovered = restoreMissingOriginalsFromBak(aiBase, {errors, preservePersonalPresets:options.verifyRestore});\n"
     },
     {
       file: "lib/core.js",
@@ -5906,11 +5828,11 @@ export function buildEdits(repo = resolveRepo()) {
     // 面板空白兜底：apply 里任何一步抛错，后面的 slots.inject 全都不执行，
     // 界面表现是「侧栏有 Purge、点进去空白」。改成先注册插槽、副作用逐步隔离。
     {
-      file: "client.js",
-      required: true,
-      regex: true,
-      find: "function apply\\(ctx\\) \\{[\\s\\S]*?\\n\\}\\n",
-      replace: "function apply(ctx) {\n  /* [dsh-purge-plus] \u63d2\u69fd\u5148\u6ce8\u518c\uff0c\u526f\u4f5c\u7528\u540e\u6267\u884c\uff0c\u6bcf\u4e00\u6b65\u72ec\u7acb\u9694\u79bb\u3002\n     \u539f\u56e0\uff1aapply \u91cc\u4efb\u4f55\u4e00\u6b65\u629b\u9519\uff0c\u540e\u9762\u7684 slots.inject \u5c31\u5168\u90fd\u4e0d\u4f1a\u6267\u884c\uff0c\n     \u754c\u9762\u4e0a\u8868\u73b0\u4e3a\u300c\u4fa7\u680f\u6709 Purge\u3001\u70b9\u8fdb\u53bb\u4e00\u7247\u7a7a\u767d\u300d\uff0c\u800c\u4e14\u6ca1\u6709\u4efb\u4f55\u9519\u8bef\u53ef\u770b\u3002\n     \u73b0\u5728\u5931\u8d25\u53ea\u8bb0\u8fdb window.__dshPurgeErrors + console.error\uff0c\u9875\u9762\u7167\u5e38\u6e32\u67d3\u3002 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" \u5931\u8d25:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.effect(() => ctx.locale.register(NS, { zh, en })));\n  setTranslate(t);\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60,\n    locale: NS\n  }, PanelOverlays)));\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"rewind ui\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindUi(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n}\n",
+      "file": "client.js",
+      "required": true,
+      "regex": true,
+      "find": "function apply\\(ctx\\) \\{[\\s\\S]*?\\n\\}\\n",
+      "replace": "function apply(ctx) {\n  /* [dsh-purge-plus] 插槽先注册，副作用后执行，每一步独立隔离。\n     原因：apply 里任何一步抛错，后面的 slots.inject 就全都不会执行，\n     界面上表现为「侧栏有 Purge、点进去一片空白」，而且没有任何错误可看。\n     现在失败只记进 window.__dshPurgeErrors + console.error，页面照常渲染。 */\n  const guard = (label, fn) => {\n    try {\n      return fn();\n    } catch (err) {\n      __purgeRecordError(label, err);\n      try {\n        console.error(\"[dsh-purge-plus] \" + label + \" 失败:\", err);\n      } catch (e) {\n      }\n      return void 0;\n    }\n  };\n  const t = guard(\"locale bind\", () => ctx.locale.bind(NS)) || ((key) => key);\n  guard(\"locale register\", () => ctx.effect(() => ctx.locale.register(NS, { zh, en })));\n  setTranslate(t);\n  guard(\"slot sidebar.panellist\", () => ctx.slots.inject(\"sidebar.panellist\", () => ctx.slots.register({\n    name: \"sidebar.panellist\",\n    id: \"dsh-purge\",\n    order: 30,\n    label: \"Purge\",\n    inject: () => ({ t })\n  }, PurgeGlyphIcon)));\n  guard(\"slot main\", () => ctx.slots.inject(\"main\", () => ctx.slots.register({\n    name: \"main\",\n    key: \"dsh-purge\",\n    inject: () => ({ t })\n  }, PurgePageGuarded)));\n  guard(\"slot plugins.bundle.config\", () => ctx.slots.inject(\"plugins.bundle.config\", () => ctx.slots.register({\n    name: \"plugins.bundle.config\",\n    key: \"dsh-purge-plus\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"slot plugins.row.config\", () => ctx.slots.inject(\"plugins.row.config\", () => ctx.slots.register({\n    name: \"plugins.row.config\",\n    key: name + \"#dsh-purge\",\n    inject: () => ({ t })\n  }, DetailSettings)));\n  guard(\"legacy visibility\", () => ctx.effect(() => installLegacyVisibility(), \"panel legacy visibility\"));\n  const installRuntime = () => {\n  guard(\"slot shell.overlay\", () => ctx.slots.inject(\"shell.overlay\", () => ctx.slots.register({\n    name: \"shell.overlay\",\n    id: \"dsh-purge-panel-overlays\",\n    order: 60,\n    locale: NS\n  }, PanelOverlays)));\n\n  guard(\"session context\", () => ctx.inject([\"sessions\", \"uiWorkspace\"], (host3) => {\n    host3.effect(() => bindSessionContext(host3), \"panel session context\");\n  }));\n  guard(\"preset menu\", () => ctx.inject([\"remote\", \"remote.agentPresets\"], (host3) => host3.effect(() => bindPresetMenu(document, () => host3.remote.agentPresets.list()), \"preset menu aliases\")));\n  guard(\"grant sync\", () => ctx.effect(startGrantSync, \"panel grant sync\"));\n  guard(\"rewind draft sync\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindDraftSync(host3)));\nguard(\"rewind ui\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installRewindUi(host3)));\nguard(\"prompt enhance\", () => ctx.inject([\"sessions\", \"uiWorkspace\", \"conversation\"], (host3) => installPromptEnhance(host3)));\n  };\n  guard(\"lifecycle\", () => ctx.effect(() => {\n    let alive = true;\n    apiJson(\"/dsh-purge/lifecycle\").then((result) => {\n      if (alive && result?.ok && !result.paused && !result.resume_restart_required) installRuntime();\n    }).catch((error) => {\n      if (alive && error.status === 404) installRuntime();\n      else if (alive) __purgeRecordError(\"lifecycle\", error);\n    });\n    return () => { alive = false; };\n  }, \"panel lifecycle\"));\n}\n"
     },
     {
       file: "client.js",
@@ -5956,30 +5878,10 @@ export function buildEdits(repo = resolveRepo()) {
     },
     // 提示词增强：路由常驻，llm 缺失由引擎回 503（见下方注释的两处刻意差异）。
     {
-      file: "lib/index.js",
-      required: true,
-      find:
-        "      }, label));\n" +
-        "      const disposeRoutes = () => {",
-      replace:
-        "      }, label));\n" +
-        "      /* [dsh-purge-plus] 提示词增强（移植自 safe 的 lib/pe-enhance.js）。\n" +
-        "         与 safe 的两处刻意差异：\n" +
-        "           1) 不用 ctx.inject([\"llm\"]) 装路由 —— 那条路径在宿主没有 llm 时路由根本不存在，\n" +
-        "              客户端探测拿到 404 就永久降级成假改写，再也回不来。这里路由常驻，\n" +
-        "              llm 缺失由引擎回 503，客户端一次探测就能区分「插件不在」与「宿主没模型」。\n" +
-        "           2) scope 用 { get, llm } 适配器而不是注入作用域 —— resolveRoute 走 scope.get(\"sessions\")，\n" +
-        "              把 ctx.get 透传过去即可，避免注入时机与插件重载后的路由泄漏。 */\n" +
-        "      registerPluginRoute({\n" +
-        "        kind: \"exact\",\n" +
-        "        path: \"/dsh-purge-plus/prompt-enhance\",\n" +
-        "        handler: async (request, response) => {\n" +
-        "          const llm = (() => { try { return ctx.get(\"llm\"); } catch { return undefined; } })();\n" +
-        "          const mod = await import(\"./pe-enhance.js\");\n" +
-        "          return mod.handle({ get: (name) => ctx.get(name), llm }, ctx, readJsonBody, request, response, sendJson);\n" +
-        "        },\n" +
-        "      }, \"dsh-purge-plus: prompt-enhance\");\n" +
-        "      const disposeRoutes = () => {",
+      "file": "lib/index.js",
+      "required": true,
+      "find": "      };\n      const disposeRoutes = () => {",
+      "replace": "      };\n      /* [dsh-purge-plus] 提示词增强（移植自 safe 的 lib/pe-enhance.js）。\n         与 safe 的两处刻意差异：\n           1) 不用 ctx.inject([\"llm\"]) 装路由 —— 那条路径在宿主没有 llm 时路由根本不存在，\n              客户端探测拿到 404 就永久降级成假改写，再也回不来。这里路由常驻，\n              llm 缺失由引擎回 503，客户端一次探测就能区分「插件不在」与「宿主没模型」。\n           2) scope 用 { get, llm } 适配器而不是注入作用域 —— resolveRoute 走 scope.get(\"sessions\")，\n              把 ctx.get 透传过去即可，避免注入时机与插件重载后的路由泄漏。 */\n      registerPluginRoute({\n        kind: \"exact\",\n        path: \"/dsh-purge-plus/prompt-enhance\",\n        handler: async (request, response) => {\n          const llm = (() => { try { return ctx.get(\"llm\"); } catch { return undefined; } })();\n          const mod = await import(\"./pe-enhance.js\");\n          return mod.handle({ get: (name) => ctx.get(name), llm }, ctx, readJsonBody, request, response, sendJson);\n        },\n      }, \"dsh-purge-plus: prompt-enhance\");\n      const disposeRoutes = () => {"
     },
     // ══ R29：提示词开关的真实写回路 ═══════════════════════════════
     // 三处必须一起修：Plus 包名定位、总开关字段合并、GET 的实际生效态。
@@ -7553,10 +7455,48 @@ export function buildEdits(repo = resolveRepo()) {
     },
     // redo-20261216: rewind command
     {
-      file: "lib/index.js",
+      "file": "lib/index.js",
+      "required": true,
+      "find": "    register({\n      name: \"skills\",\n      description: \"官方用户 Skill（$DSH_HOME/skills）：list | import <路径> | create <id> [说明] | delete <id> | help\",\n      input: { hint: \"list | import <路径> | create <id> [说明] | delete <id> | help\" },\n      handler: async (invocation) => handleSkillsCommand(invocation.rawInput ?? \"\"),\n    }, \"purge-skills\");\n  });\n",
+      "replace": "    register({\n      name: \"skills\",\n      description: \"官方用户 Skill（$DSH_HOME/skills）：list | import <路径> | create <id> [说明] | delete <id> | help\",\n      input: { hint: \"list | import <路径> | create <id> [说明] | delete <id> | help\" },\n      handler: async (invocation) => handleSkillsCommand(invocation.rawInput ?? \"\"),\n    }, \"purge-skills\");\n    register({\n      name: \"rewind\",\n      description: \"回退：撤回已发出的那轮，官方 fork 新会话接上之前的上下文；那句回到输入框再发送会重新注入\",\n      input: { hint: \"once | round\" },\n      handler: async (invocation) => {\n        if (pauseState(ctx).paused) return { kind: \"error\", text: \"Purge 已暂停，请先在面板恢复启用。\" };\n        const sessionId = rewind.invocationSessionId(invocation);\n        const arg = String(invocation.rawInput || \"\").trim().split(/\\s+/)[0]?.toLowerCase() || \"\";\n        const scoped = runtimeOnly(cfg);\n        if (scoped && (arg === \"round\" || !injectionPolicy(cfg, requestInjectionContext(ctx, { sessionId, agent: invocation.agent })).allowed)) {\n          return { kind: \"error\", text: \"白名单只允许对已勾选的当前会话单次回退。\" };\n        }\n        const info = await rewind.analyzeRewind(ctx, sessionId);\n        if (!scoped && info.ok && info.kind === \"main\" && arg !== \"once\" && arg !== \"round\") {\n          return {\n            kind: \"success\",\n            text: \"主代理请选择：/rewind once 撤回上一步，/rewind round 撤回上一轮（含子代理）。已进行的对话会撤销，新会话接上之前的上下文，那句回到输入框再发送。\",\n          };\n        }\n        const mode = arg === \"round\" ? \"round\" : \"once\";\n        const result = await rewind.applyRewind(ctx, sessionId, mode, { scoped });\n        if (!result.ok) return { kind: \"error\", text: result.error };\n        return {\n          kind: \"success\",\n          text: mode === \"round\"\n            ? \"已撤回上一整轮。新会话接上之前的上下文，那句在输入框里，再发送会重新注入。\"\n            : \"已撤回上一步。新会话接上之前的上下文，那句在输入框里，再发送会重新注入。\",\n        };\n      },\n    }, \"purge-rewind\");\n  });\n"
+    },
+    {
+      "file": "client.js",
+      "required": true,
+      "count": 2,
+      "find": "      setFlags({\n        contextManagement: d.contextManagement === true",
+      "replace": "      setFlags({\n        permissionPatches: d.permissionPatches !== false,\n        contextManagement: d.contextManagement === true"
+    },
+    {
+      file: "lib/profile-scope.mjs",
       required: true,
-      find: "    register({\n      name: \"skills\",\n      description: \"官方用户 Skill（$DSH_HOME/skills）：list | import <路径> | create <id> [说明] | delete <id> | help\",\n      input: { hint: \"list | import <路径> | create <id> [说明] | delete <id> | help\" },\n      handler: async (invocation) => handleSkillsCommand(invocation.rawInput ?? \"\"),\n    }, \"purge-skills\");\n  });\n",
-      replace: "    register({\n      name: \"skills\",\n      description: \"官方用户 Skill（$DSH_HOME/skills）：list | import <路径> | create <id> [说明] | delete <id> | help\",\n      input: { hint: \"list | import <路径> | create <id> [说明] | delete <id> | help\" },\n      handler: async (invocation) => handleSkillsCommand(invocation.rawInput ?? \"\"),\n    }, \"purge-skills\");\n    register({\n      name: \"rewind\",\n      description: \"回退：撤回已发出的那轮，官方 fork 新会话接上之前的上下文；那句回到输入框再发送会重新注入\",\n      input: { hint: \"once | round\" },\n      handler: async (invocation) => {\n        const sessionId = rewind.invocationSessionId(invocation);\n        const arg = String(invocation.rawInput || \"\").trim().split(/\\s+/)[0]?.toLowerCase() || \"\";\n        const info = await rewind.analyzeRewind(ctx, sessionId);\n        if (info.ok && info.kind === \"main\" && arg !== \"once\" && arg !== \"round\") {\n          return {\n            kind: \"success\",\n            text: \"主代理请选择：/rewind once 撤回上一步，/rewind round 撤回上一轮（含子代理）。已进行的对话会撤销，新会话接上之前的上下文，那句回到输入框再发送。\",\n          };\n        }\n        const mode = arg === \"round\" ? \"round\" : \"once\";\n        const result = await rewind.applyRewind(ctx, sessionId, mode);\n        if (!result.ok) return { kind: \"error\", text: result.error };\n        return {\n          kind: \"success\",\n          text: mode === \"round\"\n            ? \"已撤回上一整轮。新会话接上之前的上下文，那句在输入框里，再发送会重新注入。\"\n            : \"已撤回上一步。新会话接上之前的上下文，那句在输入框里，再发送会重新注入。\",\n        };\n      },\n    }, \"purge-rewind\");\n  });\n",
+      find: '["dsh-purge-community", "dsh-purge"].includes(node.get("name"))',
+      replace: '["dsh-purge-plus", "dsh-purge-community", "dsh-purge"].includes(node.get("name"))',
+    },
+    {
+      "file": "lib/core.js",
+      "required": true,
+      "count": 3,
+      "find": "/\\[dsh-purge\\]|__dshPurge/",
+      "replace": "/\\[dsh-purge(?:-plus)?\\]|__dshPurge/"
+    },
+    {
+      "file": "lib/profile-scope.mjs",
+      "required": true,
+      "find": "/\\[dsh-purge\\]|__dshPurge/",
+      "replace": "/\\[dsh-purge(?:-plus)?\\]|__dshPurge/"
+    },
+    {
+      file: "lib/rules.js",
+      required: true,
+      find: "export async function deleteRule(dshHome, id) {\n  if (!validRuleId(id)) throw new Error(`invalid rule id: ${id}`);\n  try {\n    await fsp.unlink(rulePath(dshHome, id));\n  } catch (e) {\n    if (e.code !== \"ENOENT\") throw e;\n  }\n  try {\n    await fsp.unlink(ruleMetaPath(dshHome, id));\n  } catch (e) {\n    if (e.code !== \"ENOENT\") throw e;\n  }\n  if ((await readActive(dshHome)) === id) {\n    try {\n      await fsp.unlink(stateFile(dshHome));\n    } catch {\n    }\n  }\n}",
+      replace: "/* [dsh-purge-plus] 同一进程内把规则状态变更串行化：删除与激活在 await 点交错时，\n   末尾清 state.json 会误删另一请求刚写入的 active，表现为目标已写但当前规则丢失。 */\nconst ruleLocks = new Map();\nfunction withRuleLock(dshHome, fn) {\n  const key = path.resolve(String(dshHome || \"\"));\n  const previous = ruleLocks.get(key) || Promise.resolve();\n  let release;\n  const gate = new Promise((resolve) => { release = resolve; });\n  const queued = previous.then(() => gate);\n  ruleLocks.set(key, queued);\n  return previous.then(async () => {\n    try {\n      return await fn();\n    } finally {\n      release();\n      if (ruleLocks.get(key) === queued) ruleLocks.delete(key);\n    }\n  });\n}\n\nexport async function deleteRule(dshHome, id) {\n  if (!validRuleId(id)) throw new Error(`invalid rule id: ${id}`);\n  return withRuleLock(dshHome, async () => {\n    const wasActive = (await readActive(dshHome)) === id;\n    let outcome = { removed: [], restored: [], skipped: [] };\n    if (wasActive) {\n      /* [dsh-purge-plus] 删除当前启用的规则前，按与「还原」相同的口径清理它写入的目标文件：\n         有原件备份就还原，没有备份且目标仍是本规则正文才删除；用户手改过的文件保留。 */\n      const meta = await readRuleMeta(dshHome, id);\n      const ruleContent = await readRule(dshHome, id);\n      const fp = targetPath(dshHome, meta.target);\n      const bak = `${fp}${BACKUP_SUFFIX}`;\n      if (fs.existsSync(bak)) {\n        await atomicCopyFile(bak, fp);\n        await fsp.unlink(bak);\n        outcome.restored.push(fp);\n      } else if (ruleContent !== null) {\n        let fileContent = null;\n        try {\n          fileContent = await fsp.readFile(fp, \"utf8\");\n        } catch (e) {\n          if (e.code !== \"ENOENT\") throw e;\n        }\n        if (fileContent !== null) {\n          if (fileContent === ruleContent) {\n            await fsp.unlink(fp);\n            outcome.removed.push(fp);\n          } else {\n            outcome.skipped.push(fp);\n          }\n        }\n      }\n    }\n    try {\n      await fsp.unlink(rulePath(dshHome, id));\n    } catch (e) {\n      if (e.code !== \"ENOENT\") throw e;\n    }\n    try {\n      await fsp.unlink(ruleMetaPath(dshHome, id));\n    } catch (e) {\n      if (e.code !== \"ENOENT\") throw e;\n    }\n    /* 持锁后再读状态，绝不按入口缓存布尔值误删并发激活的 B。 */\n    if ((await readActive(dshHome)) === id) {\n      try {\n        await fsp.unlink(stateFile(dshHome));\n      } catch {\n      }\n    }\n    return outcome;\n  });\n}",
+    },
+    {
+      file: "lib/rules.js",
+      required: true,
+      find: "export async function activateRule(dshHome, id) {\n  const content = await readRule(dshHome, id);\n  if (content === null) throw new Error(`rule not found: ${id}`);\n  const meta = await readRuleMeta(dshHome, id);\n  const target = targetPath(dshHome, meta.target);\n  const backup = `${target}${BACKUP_SUFFIX}`;\n  if (!fs.existsSync(backup)) {\n    try {\n      const existing = await fsp.readFile(target, \"utf8\");\n      const ruleContents = await collectRuleContents(dshHome);\n      if (!ruleContents.has(existing)) {\n        await atomicCopyFile(target, backup);\n      }\n    } catch { /* target 不存在 → 无需备份 */ }\n  }\n  await atomicWriteFile(target, content);\n  await setActive(dshHome, id);\n  return meta;\n}",
+      replace: "export async function activateRule(dshHome, id) {\n  return withRuleLock(dshHome, async () => {\n    const content = await readRule(dshHome, id);\n    if (content === null) throw new Error(`rule not found: ${id}`);\n    const meta = await readRuleMeta(dshHome, id);\n    const target = targetPath(dshHome, meta.target);\n    const backup = `${target}${BACKUP_SUFFIX}`;\n    if (!fs.existsSync(backup)) {\n      try {\n        const existing = await fsp.readFile(target, \"utf8\");\n        const ruleContents = await collectRuleContents(dshHome);\n        if (!ruleContents.has(existing)) {\n          await atomicCopyFile(target, backup);\n        }\n      } catch { /* target 不存在 → 无需备份 */ }\n    }\n    await atomicWriteFile(target, content);\n    await setActive(dshHome, id);\n    return meta;\n  });\n}",
     },
   ];
 }

@@ -54,7 +54,7 @@ The UI follows the DSH language setting and supports **Chinese** and **English**
 | Area | What you get |
 | :--- | :--- |
 | **Host patches** | **97 patches**: 73 from the Community base, 13 retired execution-boundary patches retained here, and 11 own patches. The execution-boundary layer can be switched with `permissionPatches`. |
-| **Panel** | **6 tabs**: Status, Prompt, Rules, Skills, Drill console, and More. Apply, rollback, backups, audit, drift detection, and layered self-checks live on the Status tab. |
+| **Panel** | **7 tabs**: Status, Presets, Prompt, Rules, Skills, Drill console, and More. Apply, rollback, backups, audit, drift detection, and layered self-checks live on the Status tab. |
 | **Red-team drill console** | **14 tabs / 6 groups**: overview, assets, environment, agents, team board, sessions, findings, artifacts, evidence, attack chain, scoring, report, knowledge, and skills. |
 | **Fact store and tools** | SQLite fact store, four-part reports, team board, KEV/CVE/template intelligence, evidence ledger, session graph, and proxy pool. **113 backend ops** plus **86** `redteam_*` tools for agents. |
 | **Skills and prompt enhancement** | **40** red-team skills. Prompt enhancement runs from the composer; when no model is available it reports a clear error instead of pretending to rewrite. |
@@ -169,11 +169,18 @@ The first visit to the drill console requires an authorization confirmation. Aft
 | Tab | Purpose |
 | :--- | :--- |
 | **Status** | Host compatibility, patch details, apply/rollback, backups, in-app updates, and layered self-checks. |
+| **Presets** | Select all, allowlisted, or excluded Agent presets; old settings keep their behavior and a new allowlist starts empty. |
 | **Prompt** | Edit the prompt text injected into sessions; save or restore defaults. |
 | **Rules** | Manage rule sets, workspace policy, and `AGENTS.md` / `CLAUDE.md` scanning. |
 | **Skills** | Browse, edit, and delete DSH skills; import a zip or folder. |
 | **Drill console** | Red-team console: asset mapping, environment, agents, sessions, findings, evidence, scoring, reports, knowledge, and team board. |
 | **More** | Composer rewind-button visibility and your own server allowlist (IP / hostname). |
+
+### Pause and preset scope
+
+The Status tab can fully pause Purge for the current profile while keeping personal configuration. Apply resumes it; host-file changes require a manual restart. An optional preset allowlist leaves unselected, new, and unknown presets untouched; an empty list selects no sessions. Saving verifies backups before selectively restoring shared patches, while keeping existing desktop-shell fixes. This is not equivalent to global mode; Plus global extensions that cannot be scoped per session are not installed in allowlist mode.
+
+Known limits: save allowlists through the panel. A range handwritten only in home/group configuration may not be recognized by standalone CLI guards. Setting `layers.main=false` also disables session compatibility hooks.
 
 ### Drill console
 

@@ -10,6 +10,7 @@ export const DEFAULT_CONTINUE_RETRY = Object.freeze({
   autoContinue: false,
   continueMax: 3,
   continueText: "继续",
+  strictOmittedTools: false,
 });
 
 const PERMANENT_CODES = new Set([
@@ -56,6 +57,7 @@ export function normalizeConfig(raw = {}) {
     autoContinue: src.autoContinue !== false && continueMax > 0,
     continueMax,
     continueText: text || DEFAULT_CONTINUE_RETRY.continueText,
+    strictOmittedTools: src.strictOmittedTools === true,
   };
 }
 
@@ -368,7 +370,9 @@ export function installContinueRetry(ctx, options = {}) {
     }
   }
 
+  const accepts = options.accepts || (() => true);
   function maybeAutoContinue(agent) {
+    if (!accepts({agent})) return;
     const cfg = getConfig();
     if (!cfg.autoContinue) return;
     const id = sessionIdOf(agent);
@@ -390,14 +394,17 @@ export function installContinueRetry(ctx, options = {}) {
   // Recovery stays in the same request/step, with no synthetic user followup.
   const offStream = listen("llm/stream", (request, next) => {
     const stream = next();
+    if (!request?.sessionId || !accepts(request)) return stream;
     const declared = request?.tools ?? request?.header?.tools;
-    const hasTools = !Array.isArray(declared) || declared.length > 0;
-    return request?.sessionId ? requireResponseOutput(stream, request.signal, hasTools) : stream;
+    const hasTools = Array.isArray(declared)
+      ? declared.length > 0
+      : declared !== undefined || getConfig()?.strictOmittedTools !== true;
+    return requireResponseOutput(stream, request.signal, hasTools);
   });
 
   const offError = listen("agent/request-error", async (payload, next) => {
     const downstream = typeof next === "function" ? await next() : undefined;
-    if (downstream?.kind === "retry") return downstream;
+    if (downstream?.kind === "retry" || !accepts(payload)) return downstream;
     const cfg = getConfig();
     if (!cfg.autoRetry) return downstream;
     if (!shouldAutoRetry(payload?.failure, payload?.signal)) return downstream;
@@ -413,7 +420,7 @@ export function installContinueRetry(ctx, options = {}) {
 
   const offStatus = listen("agent/status", (payload) => {
     const agent = payload?.agent;
-    if (!agent) return;
+    if (!agent || !accepts(payload)) return;
     const id = sessionIdOf(agent);
     const events = sessionEventsOf(agent);
     if (payload.status === "running" && hasFreshHumanTurn(events)) tracker.reset(id);

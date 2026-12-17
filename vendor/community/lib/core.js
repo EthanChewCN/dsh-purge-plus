@@ -1,3 +1,4 @@
+import {applicationTargets, userOwned} from "./preset-files.mjs";
 import {fileRevision} from "./file-revision.mjs";
 import {windowsDesktopPaths, physicalResources} from "./windows-runtime-paths.mjs";
 import {requireRuntime} from "./windows-runtime-check.mjs";
@@ -395,7 +396,8 @@ function rewriteFiles(files, rewrite) {
     let text;
     try {
       text = fs.readFileSync(fp, "utf8");
-    } catch {
+    } catch (e) {
+      if (e.code !== "ENOENT") hit = worseRevertHit(hit, "error:" + fp + " " + e);
       continue;
     }
     const next = rewrite(text);
@@ -956,10 +958,14 @@ function worseLiangshenHit(current, next) {
   return rank(next) < rank(current) ? next : current;
 }
 
+function canonicalFile(fp) {
+  return memoDesktopRead("realpath", path.resolve(fp), () => fs.realpathSync(fp));
+}
+
 function realNorm(fp) {
   if (!fp) return "";
   try {
-    return memoDesktopRead("realpath", path.resolve(fp), () => fs.realpathSync(fp).replace(/\\/g, "/").toLowerCase());
+    return canonicalFile(fp).replace(/\\/g, "/").toLowerCase();
   } catch {
     return path.resolve(fp).replace(/\\/g, "/").toLowerCase();
   }
@@ -1914,7 +1920,7 @@ export async function applyPatchesAllHosts(patches = ALL_PATCHES, options = {}) 
     const key = path.normalize(aiBase).replace(/\\/g, "/").toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    const backups = await backupAll(aiBase);
+    const backups = await backupAll(aiBase, options);
     if (backups.errors.length) {
       const readOnlyLinux = process.platform === "linux" && backups.errors.some(([, error]) => /EACCES|EPERM|EROFS/.test(String(error)));
       const remedy = readOnlyLinux
@@ -1949,7 +1955,9 @@ export async function applyPatchesAllHosts(patches = ALL_PATCHES, options = {}) 
 export async function revertAllHosts(options = {}) {
   const reverted = [];
   const errors = [];
-  for (const aiBase of enumeratePatchAiBases({ discover: options.discover !== false })) {
+  const bases = enumeratePatchAiBases({ discover: options.discover !== false });
+  if (options.verifyRestore && !bases.length) errors.push(["DSH", missingAiBaseMessage()]);
+  for (const aiBase of bases) {
     try {
       const r = await revertAll(aiBase, options);
       reverted.push(...(r.reverted || []));
@@ -2529,8 +2537,14 @@ function firstExisting(candidates) {
 
 function allExisting(candidates) {
   const hit = [];
+  const seenReal = new Set();
   for (const fp of candidates) {
-    if (fp && fs.existsSync(fp) && allowTargetForPatch(fp) && !hit.includes(fp)) hit.push(fp);
+    if (!fp || !fs.existsSync(fp) || !allowTargetForPatch(fp) || hit.includes(fp)) continue;
+    let real = fp;
+    try { real = canonicalFile(fp); } catch { /* Keep the original path for read diagnostics. */ }
+    if (seenReal.has(real)) continue;
+    seenReal.add(real);
+    hit.push(fp);
   }
   return hit;
 }
@@ -2553,6 +2567,12 @@ export function clientBundlePackageName(fp) {
 }
 
 /** 用户配置层：官方允许在 profiles/<name>/cordis.patch.yml 手写 insert，绝不能进 bak/回滚（#43）。 */
+// Installed presets can carry our own comments even before the first
+// Apply. A stale .bak must never replace a user's later edits on pause.
+function personalPreset(fp) {
+  return /[\\/]\.agent-presets[\\/].*\.ya?ml$/i.test(fp);
+}
+
 export function isUserProfilePatchFile(fp) {
   const n = String(fp || "").replace(/\\/g, "/").toLowerCase();
   return /\/profiles\/[^/]+\/cordis\.patch\.yml$/i.test(n);
@@ -2594,7 +2614,7 @@ export function restoreMissingOriginalsFromBak(aiBase, options = {}) {
   const restored = [];
   if (!aiBase || !isDir(aiBase)) return restored;
   for (const original of backupCandidates(aiBase, targetFiles(aiBase), options.strict)) {
-    if (isUserProfilePatchFile(original)) continue;
+    if (isUserProfilePatchFile(original) || (options.preservePersonalPresets && personalPreset(original))) continue;
     const bak = original + BAK_SUFFIX;
     try {
       const stat = fs.lstatSync(bak, { throwIfNoEntry: false });
@@ -2760,11 +2780,11 @@ export function refreshStaleBaksForUpgrade(aiBase) {
 
 // A package may appear or disappear during an upgrade. Only hand a caller
 // the targets covered by a complete scan, including their file-key mappings.
-function refreshAndResolveTargets(aiBase) {
+function refreshAndResolveTargets(aiBase, options = {}) {
   let files = targetFiles(aiBase);
   const refreshed = new Set();
   for (let pass = 0; pass < 3; pass++) {
-    for (const file of refreshTargetBackups(aiBase, files)) refreshed.add(file);
+    for (const file of refreshTargetBackups(aiBase, files, options)) refreshed.add(file);
     const current = targetFiles(aiBase);
     if (isDeepStrictEqual(files, current)) {
       return { files, refreshed: [...refreshed] };
@@ -2774,7 +2794,7 @@ function refreshAndResolveTargets(aiBase) {
   throw Error("Host targets changed repeatedly during backup refresh. Retry after the update finishes.");
 }
 
-function refreshTargetBackups(aiBase, files) {
+function refreshTargetBackups(aiBase, files, options = {}) {
   const refreshed = [];
   const keysByPath = backupKeysByPath(files);
   // Only known targets can refresh a backup. Keep walking actual directory
@@ -2800,7 +2820,7 @@ function refreshTargetBackups(aiBase, files) {
       if (!ent.isFile() || !ent.name.endsWith(BAK_SUFFIX)) continue;
       const original = fp.slice(0, -BAK_SUFFIX.length);
       const keys = keysByPath.get(original);
-      if (!keys || isUserProfilePatchFile(original)) continue;
+      if (!keys || isUserProfilePatchFile(original) || (options.preservePersonalPresets && personalPreset(original))) continue;
       const originalBuf = fs.readFileSync(original);
       const bakBuf = fs.readFileSync(fp);
       if (!bakBuf.length) throw Error("Invalid backup (empty), backup retained: " + fp);
@@ -2841,7 +2861,7 @@ function checkRetiredPermissions(aiBase, files, {save, verifiedTargets} = {}) {
   return inspectRetiredPermissions({files,roots,save,isKnownRemainder,verifiedTargets});
 }
 
-export async function backupAll(aiBase) {
+export async function backupAll(aiBase, options = {}) {
   const files = targetFiles(aiBase);
   const verifiedTargets = new Map();
   await checkRetiredPermissions(aiBase, files, {verifiedTargets});
@@ -2853,7 +2873,7 @@ export async function backupAll(aiBase) {
     if (!verified && !fs.existsSync(file)) continue;
     const fp = verified ?? file;
     // 用户 patch 层永不建 bak（#43）。
-    if (isUserProfilePatchFile(file) || isUserProfilePatchFile(fp)) {
+    if (isUserProfilePatchFile(file) || isUserProfilePatchFile(fp) || (options.preservePersonalPresets && personalPreset(file))) {
       skippedUser.push(file);
       continue;
     }
@@ -2931,6 +2951,7 @@ async function planUpgradeRollback(aiBase, files, options) {
   for (const file of backupCandidates(aiBase, files, true)) {
     const fileKeys = keys.get(path.normalize(file));
     if (isUserProfilePatchFile(file)) continue;
+    if (options.forPreset && (userOwned(file, options.dshHome, aiBase) || options.shell.has(file))) continue;
     const stat = fs.lstatSync(file + BAK_SUFFIX, { throwIfNoEntry: false });
     if (!stat) {
       if (fileKeys) skipped.push(file);
@@ -2940,6 +2961,8 @@ async function planUpgradeRollback(aiBase, files, options) {
     try {
       validateBackup(file + BAK_SUFFIX, stat);
       target = upgradeTarget(aiBase, realBase, file, verifiedTargets);
+      if (options.forPreset && (userOwned(target, options.dshHome, realBase) || options.shell.has(target)))
+        throw Error("还原目标指向个人目录或桌面外壳，已停止。");
     } catch (error) {
       errors.push([file, String(error)]);
       continue;
@@ -2950,6 +2973,10 @@ async function planUpgradeRollback(aiBase, files, options) {
       continue;
     }
     if (!fileKeys && original?.size) continue;
+    if (options.forPreset && !fileKeys) {
+      errors.push([file, "存在备份但原文件已缺失，请先修复宿主安装"]);
+      continue;
+    }
     const bak = target + BAK_SUFFIX;
     const current = original ? fs.readFileSync(target) : null;
     const baseline = readBackupBytes(bak, stat);
@@ -2970,6 +2997,60 @@ async function planUpgradeRollback(aiBase, files, options) {
     writes.push({ file, target, bak, current, baseline, refresh, countsAsReverted, check, mode: stat.mode & 0o777 });
   }
   return { writes, skipped, errors };
+}
+
+// Read-only preflight for a change of preset scope. Reuse the alias,
+// backup and race checks from upgrade recovery, without refreshing,
+// consuming or deleting any backup. Never touch a personal preset.
+export async function planPresetRestore(state) {
+  const aiBase = state.ai_base;
+  const all = state.files;
+  const files = applicationTargets(all, state.dsh_home, aiBase);
+  const shell = new Set(flattenTargetPaths({shell:all["desktop-shell"]}));
+  const plan = await planUpgradeRollback(aiBase, files, {forPreset:true, dshHome:state.dsh_home, shell});
+  const keys = backupKeysByPath(files);
+  const marker = /\[dsh-purge\]|__dshPurge/;
+  // These edits have unique replacement text but no comment. Do not
+  // infer ownership from ids such as #2, #3, #24, #50 or #90: a stock
+  // host can report them as applied.
+  const distinct = new Set([1, 4, 5, 11, 22, 33, 48, 53, 94]);
+  for (const file of plan.skipped) {
+    const stat = fs.lstatSync(file, {throwIfNoEntry:false});
+    if (!stat?.isFile() || !stat.size) {
+      plan.errors.push([file, "目标缺失、为空或不是普通文件"]);
+      continue;
+    }
+    const text = fs.readFileSync(file, "utf8");
+    const fileKeys = keys.get(path.normalize(file)) || [];
+    if (marker.test(text) || ALL_PATCHES.some(p => distinct.has(p.id) &&
+        fileKeysOf(p).some(key => fileKeys.includes(key)) && patchApplied(text, p)))
+      plan.errors.push([file, "仍有 Purge 标记，缺少可用的原始备份"]);
+  }
+  for (const row of plan.writes) {
+    const original = row.baseline.toString("utf8");
+    if (row.refresh || marker.test(original)) {
+      plan.errors.push([row.file, "备份与当前宿主不匹配或含有补丁标记"]);
+      continue;
+    }
+    if (!row.current?.length) {
+      plan.errors.push([row.file, "当前文件缺失或为空，无法验证备份所属版本"]);
+      continue;
+    }
+    // An old backup alone is not permission to discard a subsequent
+    // user edit. Replay in memory only, never publish the reconstructed text.
+    const fileKeys = keys.get(path.normalize(row.file)) || [];
+    let text = original;
+    let matched = false;
+    for (const patch of ALL_PATCHES) {
+      if (!fileKeysOf(patch).some(key => fileKeys.includes(key))) continue;
+      const result = applyReplacementsToText(text, patch, row.file);
+      if (result.hitMismatch) continue;
+      text = isYamlPath(row.file) ? sanitizeYamlPersonaScalars(result.text) : result.text;
+      if (Buffer.from(text).equals(row.current)) { matched = true; break; }
+    }
+    if (!matched) plan.errors.push([row.file, "现有内容与备份和已知补丁不一致，已保留文件，请核对其他改动"]);
+  }
+  return plan;
 }
 
 async function revertForUpgrade(aiBase, options) {
@@ -3031,15 +3112,19 @@ export async function revertAll(aiBase, options = {}) {
   if (options.refreshForUpgrade) return revertForUpgrade(aiBase, options);
   await checkRetiredPermissions(aiBase,targetFiles(aiBase),{save: saveText});
   const errors = [];
-  restoreMissingOriginalsFromBak(aiBase, {errors});
+  const recovered = restoreMissingOriginalsFromBak(aiBase, {errors, preservePersonalPresets:options.verifyRestore});
   const files = targetFiles(aiBase);
-  const reverted = [];
+  const reverted = [...recovered];
   const skipped = [];
   const preservedUser = [];
   const preserveClientBundles = options.preserveClientBundles === true;
   for (const fp of flattenTargetPaths(files)) {
     const bak = fp + ".dshpurge.bak";
     if (errors.some(([file]) => file === fp)) continue;
+    if (options.verifyRestore && personalPreset(fp)) {
+      preservedUser.push(fp);
+      continue;
+    }
     // 启动自愈不能把前端 client.js 盖回去：copyFile 即使字节相同也会改 mtime（#63）。
     if (preserveClientBundles && isWatchedClientBundle(fp)) {
       skipped.push(fp);
@@ -3057,29 +3142,38 @@ export async function revertAll(aiBase, options = {}) {
       }
       continue;
     }
-    if (fs.existsSync(bak)) {
-      try {
-        if (fs.lstatSync(bak).isFile() && fs.statSync(bak).size > 0 && fs.existsSync(fp) && await sameFileBytes(fp, bak)) {
+    try {
+      const backup = fs.lstatSync(bak, {throwIfNoEntry:false});
+      if (backup) {
+        if (options.verifyRestore && backup.isFile() && /\[dsh-purge\]|__dshPurge/.test(await fsp.readFile(bak, "utf8")))
+          throw Error("备份内仍有 Purge 补丁标记，未覆盖目标文件 " + bak);
+        if (backup.isFile() && backup.size > 0 && fs.existsSync(fp) && await sameFileBytes(fp, bak)) {
           skipped.push(fp);
           continue;
         }
         await restoreBackupFile(fp, bak);
+        if (options.verifyRestore && !await sameFileBytes(fp, bak))
+          throw Error("还原后文件与备份内容不一致，已保留备份 " + bak);
         await fsp.unlink(bak);
         reverted.push(fp);
-      } catch (e) {
-        errors.push([fp, String(e)]);
+        continue;
       }
-      continue;
+      // Absence of a backup is normal for untouched targets. Never delete
+      // a source file or guess its original bytes when a patch remains.
+      if (!fs.lstatSync(fp, {throwIfNoEntry:false})) continue;
+      if (options.verifyRestore && /\[dsh-purge\]|__dshPurge/.test(await fsp.readFile(fp, "utf8")))
+        throw Error("仍有 Purge 补丁标记，缺少原始备份 " + bak);
+      skipped.push(fp);
+    } catch (e) {
+      errors.push([fp, String(e)]);
     }
-    // 没有 bak 时绝不删除目标。源码部署的构建产物缺备份时，删了无法自愈（#41）。
-    if (fs.existsSync(fp)) skipped.push(fp);
   }
   const prompt = inspectLiangshenPrompt(options.dshHome ?? findDshHome(), options.surface ?? detectSurface(), "revert");
   for (const item of prompt.files) {
     if (item.status === "reverted") reverted.push(item.file);
     if (item.error) errors.push([item.file, item.error]);
   }
-  const dropped = await dropStaleUserProfilePatchBackups();
+  const dropped = options.verifyRestore ? [] : await dropStaleUserProfilePatchBackups();
   logAudit("revert", {
     host: aiBase,
     reverted: reverted.length,
@@ -3100,10 +3194,30 @@ function packageRootFromAiBase(aiBase) {
   try {
     const base = fs.realpathSync(path.join(aiBase, "dsh-base"));
     // packages/bundle/base 对应版本根。
-    return path.resolve(base, "../../..");
+    const root = path.resolve(base, "../../..");
+    // An ordinary node_modules install can have an unrelated packages/ sibling.
+    return base === path.join(root, "packages", "bundle", "base") ? root : null;
   } catch {
     return null;
   }
+}
+
+// For moved source packages, prefer the current location and use the
+// previous layout only when absent. Never follow a fallback out of this tree.
+function sourceTarget(root, locations, entry = "index.js") {
+  if (!root) return [];
+  const packages = path.join(root, "packages");
+  for (const location of locations) {
+    const file = path.join(packages, location, "lib", entry);
+    try {
+      const rel = path.relative(packages, canonicalFile(file));
+      if (path.isAbsolute(rel) || rel === ".." || rel.startsWith(".." + path.sep)) return [];
+      return [file];
+    } catch (error) {
+      if (error.code !== "ENOENT" && error.code !== "ENOTDIR") throw error;
+    }
+  }
+  return [];
 }
 
 function filterTargetFiles(files) {
@@ -3153,7 +3267,7 @@ function sessionOwner(file, oldName, newName) {
   const scope = path.dirname(path.dirname(path.dirname(file)));
   try {
     const manifest = JSON.parse(fs.readFileSync(path.join(scope, oldName, "package.json"), "utf8"));
-    if (manifest.name === "@deepseek-ai/" + oldName && ["0.3.0-rc.1", "0.3.0-rc.2"].includes(manifest.version)) {
+    if (manifest.name === "@deepseek-ai/" + oldName && ["0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3"].includes(manifest.version)) {
       return path.join(scope, newName, "lib", "index.js");
     }
   } catch { /* Legacy layouts may lack package metadata. Exact anchors still apply. */ }
@@ -3192,6 +3306,7 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     "harness-dev-context": allExisting([
       ...nestedPkg(aiBase, "dsh-harness-dev-context", "lib", "index.js"),
       path.join(aiBase, "dsh", "node_modules", "@deepseek-ai", "dsh-harness-dev-context", "lib", "index.js"),
+      ...sourceTarget(root, ["context/harness-dev-context"]),
     ]),
     "headless": firstExisting([
       path.join(aiBase, "dsh-headless", "cordis.patch.yml"),
@@ -3247,7 +3362,7 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     // host:port 派生 cookie 名 → 每次启动新增一条，见 #91。
     "client-connection": firstExisting([
       ...nestedPkg(aiBase, "dsh-client-connection", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "connection", "client-connection", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["client/connection", "connection/client-connection"]),
     ]),
     "compaction-instant-client": allExisting([
       path.join(dshHome, "profiles", "web", "node_modules", "dsh-compaction-instant", "src", "client.js"),
@@ -3264,9 +3379,11 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     // 宿主 inspector 的 source-frame 预算与发布降级（见 lib/patches/stability.mjs）。
     "experimental-inspector": firstExisting([
       path.join(aiBase, "dsh-experimental-inspector", "lib", "index.js"),
+      ...sourceTarget(root, ["experimental/inspector"]),
     ]),
     "experimental-inspector-client": firstExisting([
       path.join(aiBase, "dsh-experimental-inspector", "lib", "client.js"),
+      ...sourceTarget(root, ["experimental/inspector"], "client.js"),
     ]),
     "compaction-tool-result-pruner": firstExisting([
       path.join(aiBase, "dsh-compaction-tool-result-pruner", "lib", "index.js"),
@@ -3310,18 +3427,18 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     ]),
     "tool-bash": allExisting([
       ...nestedPkg(aiBase, "dsh-tool-bash", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "bash", "tool-bash", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["shell/tool-bash", "bash/tool-bash"]),
     ]),
     "tool-pwsh": allExisting([
       ...nestedPkg(aiBase, "dsh-tool-pwsh", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "pwsh", "tool-pwsh", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["shell/tool-pwsh", "pwsh/tool-pwsh"]),
     ]),
     "preset-liangshen": allExisting([path.join(dshHome, ".agent-presets/liangshen/agent.cordis.yml")]),
     "preset-liangshen-pkg": allExisting(liangshenPackageFiles ?? liangshenRoots(dshHome).slice(1).map(root => path.join(root, "agent.cordis.yml"))),
     "liangshen-tool-bootstrap": listLiangshenBootstrapFiles(dshHome),
     "persona": allExisting([
       ...nestedPkg(aiBase, "dsh-persona", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "agent", "persona", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["preset/persona", "agent/persona"]),
     ]),
     "session-format-v0": allExisting([
       ...nestedPkg(aiBase, "dsh-session-format-v0-to-v1", "lib", "index.js"),
@@ -3333,7 +3450,7 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     ]),
     "tool-web": firstExisting([
       path.join(aiBase, "dsh-tool-web", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "tools", "tool-web", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["web/tool-web", "tools/tool-web"]),
     ]),
     "hooks-claude-code": firstExisting([
       path.join(aiBase, "dsh-hooks-claude-code", "lib", "index.js"),
@@ -3345,7 +3462,7 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     ]),
     "api-session-controller": firstExisting([
       path.join(aiBase, "dsh-api-session-controller", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "api", "api-session-controller", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["api/session-controller", "api/api-session-controller"]),
     ]),
     ...nestedTargetFiles(aiBase),
     "pi-ai-completions": allExisting(listPiAiApiFiles(dshHome, aiBase, "openai-completions.js")),
@@ -3355,11 +3472,11 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
       ...nestedPkg(aiBase, "dsh-session-reference", "lib", "index.js"),
       ...nestedPkg(aiBase, "dsh-session-reference", "lib", "types", "index.js"),
       ...nestedPkg(aiBase, "dsh-session-reference", "lib", "types", "spill.js"),
-      ...(root ? [path.join(root, "packages", "session", "session-reference", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["context/session-reference", "session/session-reference"]),
     ]),
     "permission-presets": allExisting([
       ...nestedPkg(aiBase, "dsh-permission-presets", "lib", "index.js"),
-      ...(root ? [path.join(root, "packages", "sandbox", "permission-presets", "lib", "index.js")] : []),
+      ...sourceTarget(root, ["interaction/permission-presets", "sandbox/permission-presets"]),
     ]),
     "permission-presets-types": allExisting([
       ...nestedPkg(aiBase, "dsh-permission-presets", "lib", "types", "index.js"),
@@ -3391,6 +3508,7 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     ]),
     "conversation-client": allExisting([
       ...nestedPkg(aiBase, "dsh-client-ui-conversation", "lib", "client.js"),
+      ...sourceTarget(root, ["client/ui-conversation"], "client.js"),
     ]),
     "tool-todo": allExisting([
       ...nestedPkg(aiBase, "dsh-tool-todo", "lib", "index.js"),
@@ -3420,6 +3538,7 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     ]),
     "deliverable-file-references": allExisting([
       ...nestedPkg(aiBase, "dsh-deliverable-file-references", "lib", "index.js"),
+      ...sourceTarget(root, ["deliverables/deliverable-file-references"]),
     ]),
     "sandbox-policy": allExisting([
       ...nestedPkg(aiBase, "dsh-sandbox-policy", "lib", "index.js"),
@@ -3620,7 +3739,15 @@ function deletionStatus(text, patch, fp) {
     const original = fs.readFileSync(backup, "utf8");
     if (!original.length) return "unreadable";
     const replay = applyReplacementsToText(original, patch, fp);
-    if (!replay.changed) return "skipped";
+    if (!replay.changed) {
+      // #476. The unmodified rc.2 npm build still contains the sentence.
+      // A matching, intact shorter prompt in BOTH files is a no-op variant.
+      // A lost backup or an unrelated file cannot prove upstream absence.
+      if (patch.id === 54 && original === text && original.includes("FILE_REFERENCE_PROMPT")
+          && original.includes("Enclose Markdown file destinations in angle brackets, especially paths containing spaces. Use present to publish complete deliverables,")
+          && !original.includes("Do not call present")) return "na";
+      return "skipped";
+    }
     return replay.text === text ? "applied" : "drifted";
   } catch (error) {
     return error.code === "ENOENT" ? "skipped" : "unreadable";
@@ -3819,9 +3946,9 @@ async function subagentDisposition(patch, files) {
   }
   const join = " Messages from other agents begin with ";
   const end = "answer the human user in your reply.";
-  // Both official release candidates ship byte-identical declarations. All
-  // installed copies must still agree on one release before any of them change.
-  const known = ["0.3.0-rc.1", "0.3.0-rc.2"];
+  // These official 0.3.0 release candidates ship byte-identical declarations.
+  // All installed copies must still agree on one release before any of them change.
+  const known = ["0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3"];
   const version = [...roots.values()].find(r => known.includes(r.meta?.version))?.meta.version;
   if (!version
       && !entries.some(r => r.text.includes(join) && r.text.includes(end))) return;
@@ -3934,9 +4061,9 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
   const initialFiles = targetFiles(aiBase);
   const retired = await checkRetiredPermissions(aiBase, initialFiles, {save: saveText});
   // A missing target disappears from the next scan. Never report success if recovery failed.
-  const recovered = restoreMissingOriginalsFromBak(aiBase, { strict: true });
+  const recovered = restoreMissingOriginalsFromBak(aiBase, { strict: true, preservePersonalPresets:options.preservePersonalPresets });
   if (options.changes) options.changes.restored += retired.length + recovered.length;
-  const { files } = refreshAndResolveTargets(aiBase);
+  const { files } = refreshAndResolveTargets(aiBase, options);
   if (!isDeepStrictEqual(initialFiles, files)) await checkRetiredPermissions(aiBase, files);
   const report = [];
   const gate = patchGateOf(options);
@@ -3985,6 +4112,7 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
     const paths = [];
     let applied = 0;
     let already = 0;
+    let inactive = 0;
     let missing = 0;
     let notFound = 0;
     let lastError = null;
@@ -3997,6 +4125,10 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
       }
       for (const fp of fps) {
         paths.push(fp);
+        if (options.preservePersonalPresets && personalPreset(fp)) {
+          inactive++;
+          continue;
+        }
         let text;
         try {
           text = await loadText(fp);
@@ -4059,7 +4191,9 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
           continue;
         }
         const outcome = p.verifyRemovedFromBackup ? deletionStatus(text, p, fp) : undefined;
-        if (outcome === "unreadable") {
+        if (outcome === "na") {
+          inactive++;
+        } else if (outcome === "unreadable") {
           lastError = "backup_read_error";
         } else if (outcome === "drifted") {
           lastError = "backup_content_mismatch";
@@ -4070,7 +4204,8 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
         }
       }
     }
-    const status = rollupPatchStatus({
+    const status = p.verifyRemovedFromBackup && lastError ? lastError
+      : inactive > 0 && inactive === paths.length ? "na" : rollupPatchStatus({
       applied, already, missing, notFound, lastError, keyCount: keys.length,
       layoutSoft: isLayoutSoftPatch(p),
       strictFiles: !!p.strictFiles || p.id === 37, requireAllTargets: !!p.requireAllTargets,
@@ -4433,7 +4568,7 @@ async function readPatchReport(aiBase, patches, options) {
           text = await loadText(fp);
         } catch {
           detail[p.id].push({ key, path: fp, status: "unreadable" });
-          if (p.requireAllTargets || p.id === 37) unreadable += 1;
+          if (p.requireAllTargets || p.id === 37 || p.verifyRemovedFromBackup) unreadable += 1;
           else pending += 1;
           continue;
         }
@@ -4457,6 +4592,8 @@ async function readPatchReport(aiBase, patches, options) {
         } else if (outcome === "drifted") {
           drifted += 1;
           detail[p.id].push({ key, path: fp, status: "drifted" });
+        } else if (outcome === "na") {
+          detail[p.id].push({ key, path: fp, status: "na" });
         } else if (p.strictFiles) {
           unmatched += 1;
           detail[p.id].push({ key, path: fp, status: "unmatched" });
@@ -4473,6 +4610,7 @@ async function readPatchReport(aiBase, patches, options) {
     const partial = !!p.fileAllRequired && applied > 0
       && requiredKeys.some((key) => pathsOf(files, key).length > 0 && !settledKeys.has(key));
     if (unreadable > 0) status[p.id] = "unknown";
+    else if (p.verifyRemovedFromBackup && applied && (pending || skipped || drifted)) status[p.id] = "partial";
     else if (p.id === 37 && applied && pending) status[p.id] = "partial";
     else if (pending > 0) status[p.id] = "pending";
     else if (partial || (p.requireAllTargets && applied > 0 && (missing || unmatched || drifted))) status[p.id] = "partial";
@@ -4768,7 +4906,8 @@ export function sanitizeDesktopCommandRuntimes() {
     let names = [];
     try {
       names = fs.readdirSync(dir);
-    } catch {
+    } catch (e) {
+      if (e.code !== "ENOENT") report.push({dir, error:String(e)});
       continue;
     }
     for (const name of names) {
@@ -4906,6 +5045,8 @@ export async function revertShim(shimDir, { scrubDesktop = true } = {}) {
         result[fname] = await restoreFromBak(fp, bak, "reverted");
       } else if (fs.existsSync(legacyBak)) {
         result[fname] = await restoreFromBak(fp, legacyBak, "reverted_legacy_in_bin");
+      } else if (shimFileStatus(fp) === "unreadable") {
+        throw Error("无法读取启动器 " + fp);
       } else if (shimIsPatched(fp)) {
         await saveText(fp, stripShimInject(await loadText(fp)));
         result[fname] = "stripped_inject";

@@ -1,3 +1,5 @@
+import { profileRuntimeOnly } from "./profile-scope.mjs";
+import { pauseState } from "./pause-state.mjs";
 import {requireRuntime} from "./windows-runtime-check.mjs";
 import fs from "node:fs";
 import path from "node:path";
@@ -289,6 +291,13 @@ export function markSettleRestart() {
  * 低版本带着自己的补丁列表，高版本带着自己的；回退到哪一版就打哪一版。
  */
 export async function reapplyInstalled(options = {}) {
+  if (pauseState(options.ctx).paused) return { ok:true, skipped:"paused" };
+  try {
+    const profile = options.ctx?.get?.("profileContext")?.dir;
+    if (profileRuntimeOnly(core.findDshHome(), {profile})) return {ok:true, skipped:"preset-allowlist"};
+  } catch (error) {
+    return {ok:false, error:error.message};
+  }
   core.applyRuntimeEnv();
   let aiBase = null;
   let handoff = null;

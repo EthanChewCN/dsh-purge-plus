@@ -10,8 +10,16 @@
               if (!ok) return
               api({ op: 'deleteEngagement', engagement: eng, confirm: true }).then((r) => {
                 if (!r || r.ok === false) { globalThis.alert(__dshppTrText('删除失败：' + ((r && r.error) || '未知错误'))); return }
+                /* 删除后不能再按旧闭包里的 eng 刷新快照：先失效在途请求并清空局部错误，
+                   只刷新名册，不替已删除的靶标重新发 snapshot。 */
+                ++rtActivationGeneration.current
                 setEng('')
-                refreshAll()
+                loadSnapshot('')
+                setBoundEng(null)
+                setFollowing(false)
+                setErr(null)
+                setRefreshKey((k) => k + 1)
+                refreshList()
               }, (e) => globalThis.alert(__dshppTrText('删除失败：' + String(e))))
             },
           }, '删除靶标') : null,

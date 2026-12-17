@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **560 条**（required 560 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **564 条**（required 564 / required:false 0）
 //       - snippet 注入点：§3c **57 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -1038,7 +1038,7 @@ pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1" };
 pkg.dsh = pkg.dsh || {};
 pkg.dsh.compatibility = pkg.dsh.compatibility || {};
 pkg.dsh.compatibility.dsh = ">=0.3.0-rc.1";
-pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible" };
+pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible", "0.3.0-rc.3": "compatible" };
 if (pkg.dsh.client?.inject) {
   pkg.dsh.client.inject = pkg.dsh.client.inject.map(name =>
     name === "@deepseek-ai/dsh-client-runtime" ? "@deepseek-ai/dsh-client-ui-react" : name);
