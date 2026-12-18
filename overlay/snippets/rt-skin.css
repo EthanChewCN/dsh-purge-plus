@@ -655,3 +655,15 @@
 :is(.rt-dock,.rt-full) .rt-btn:disabled{background:var(--rt-bg-surface);color:var(--rt-ink);border-color:var(--rt-border);opacity:.45;cursor:not-allowed}
 :is(.rt-dock,.rt-full) .rt-btn.rt-btn-primary:disabled{background:var(--rt-primary);border-color:var(--rt-primary);color:var(--rt-accent-ink,#fff)}
 :is(.rt-dock,.rt-full) .rt-btn.rt-btn-danger:disabled{background:var(--rt-danger-bg);border-color:var(--rt-danger);color:var(--rt-danger)}
+
+/* [dsh-purge-plus] 原生全屏的 ::backdrop 默认是黑色。嵌入形态的 .rt-dock.rt-embedded
+   为贴合宿主侧栏被强制透明；进入原生全屏后，顶部透明栏会直接漏出黑底。
+   全屏根自己铺当前主题的画布色，透明顶栏只透出跟随宿主的明暗底色。 */
+.rt-dock.rt-embedded:fullscreen,
+.rt-dock.rt-embedded:-webkit-full-screen,
+.rt-dock:not(.rt-embedded):fullscreen,
+.rt-dock:not(.rt-embedded):-webkit-full-screen,
+.rt-full:fullscreen,
+.rt-full:-webkit-full-screen {
+  background: var(--rt-bg-base) !important;
+}

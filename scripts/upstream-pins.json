@@ -50,6 +50,13 @@
       "tarballBytes": 2218400,
       "contentDigest": "e9e9b143de3c6c11b35b84f620007a1bbdfb7a3194c0d4c631fd6bf4ba23fd46",
       "note": "2026-12-17 实测：正式发行物SHA-256匹配GitHub API与SHA256SUMS.txt，439文件；含rc.3签名sidecar与运行时适配、附件消息保持、profile暂停恢复、可选预设白名单和会话兼容钩子。"
+    },
+    "dsh-purge-community@1.8.13": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.13/dsh-purge-community-1.8.13.tgz",
+      "tarballSha256": "d4219dd70ede53f679c76538b5b6a42eb0670bedfcfe5fb8caff55a145c9c715",
+      "tarballBytes": 2222610,
+      "contentDigest": "5628e77044477656a37704da1e070a61331a61171ba05994ff9791a9f63d5d68",
+      "note": "2026-12-18 实测：正式 Release，tarball SHA-256 与 GitHub API digest 及 SHA256SUMS.txt 一致；440 文件；含 DSH 0.3.0-rc.4 适配、后续 0.3 布局探测与停止写入边界、环境只读自检/普通依赖安装、证据账本与更新通道空白修复。"
     }
   },
   "reference": {
@@ -118,6 +125,12 @@
       "tag": "v1.8.12",
       "commit": "e54c93f42b6a293c66552a6bd6bb34e12cdb93b6",
       "note": "2026-12-17 GitHub API核实正式Release及annotated tag 011a3765dc33d5931e161af923f119f2dd0836ed，剥离commit与当次master HEAD相同。"
+    },
+    "community@v1.8.13": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.8.13",
+      "commit": "eff03d686793d6d15673ffc73c39761bd0a451b6",
+      "note": "2026-12-18 经 git ls-remote 与 GitHub release API 核对；annotated tag b0546ab7b18f8d581e5cb404c0350bde57f88960 解引用为 eff03d686793d6d15673ffc73c39761bd0a451b6；正式发布，非草稿非预发布。"
     }
   },
   "partialPorts": {

@@ -7,7 +7,7 @@
 让宿主状态可见，把重复确认收成一次设置；内置授权范围内的红队演练台。
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1%20%3C0.4.0--0-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#许可与署名)
 <br>
 [English](README.en.md)
@@ -73,7 +73,7 @@ dsh-purge-plus 做两件事：
 
 ## 安装前准备
 
-1. **DSH >=0.3.0-rc.1**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1`；当前在 DSH 0.3.0-rc.2 上完成实机验证，其他更高版本以实际锚点和自检结果为准。
+1. **DSH >=0.3.0-rc.1 <0.4.0-0**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0`；当前在 DSH 0.3.0-rc.3 上完成真实宿主复验，上游 1.8.13 声明支持 0.3.0-rc.4，0.4 及以上不在声明范围，其他版本以实际锚点和自检结果为准。
 2. **先卸载 `dsh-purge-community` 或 `dsh-purge-safe`**。三个包会改写同一批宿主文件，备份基线会互相污染。
 3. **Node ≥ 22.5**。只有命令行安装和从源码构建需要；DSH Desktop 自带运行时已满足。
 

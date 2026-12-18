@@ -1802,13 +1802,15 @@ function findAiBaseDesktop() {
       env: {},
     })
     : "";
-  const envBase = String(process.env.DSH_BASE || "").trim();
-  if (envBase) {
-    const p = path.normalize(envBase);
+  const envBase = dshBaseEnvStatus();
+  if (envBase.set) {
+    if (!envBase.valid) return null;
+    const p = envBase.path;
     const officialProc = desktop.isOfficialHarnessExecutable(process.execPath);
     const underOwned = Boolean(owned && exe && pathIsUnder(p, path.dirname(exe)));
-    if (isAiBase(p) && underOwned) return p;
-    if (isAiBase(p) && !owned && !officialProc && desktop.isInsideDesktopInstall(p)) return p;
+    if (owned === p || underOwned) return p;
+    if (!owned && !officialProc && desktop.isInsideDesktopInstall(p)) return p;
+    return null;
   }
   if (owned) return owned;
   // 当前进程就是官方 exe：只认这份安装的 resources/app。
@@ -1854,8 +1856,6 @@ export function enumeratePatchAiBases(options = {}) {
   // Never use profile node_modules or unrelated home directories as targets.
   add(findAiBaseDesktop());
   for (const root of desktop.listDesktopPackageRoots({ discover })) add(root);
-  const env = String(process.env.DSH_BASE || "").trim();
-  if (env) add(path.normalize(env));
   return out;
 }
 
@@ -1972,14 +1972,21 @@ export async function revertAllHosts(options = {}) {
 export function dshBaseEnvStatus() {
   const raw = process.env.DSH_BASE;
   if (!raw || !String(raw).trim()) return { set: false, path: "", valid: false };
-  const p = path.normalize(String(raw).trim());
-  return { set: true, path: p, valid: isAiBase(p) };
+  const selected = resolveInstance();
+  return { set: true, path: selected.host || selected.candidate, valid: selected.resolved,
+    ...(selected.probe?.reason === "unreadable" ? { error: selected.reason } : {}) };
 }
 
 export function missingAiBaseMessage() {
   const env = dshBaseEnvStatus();
+  if (env.error) return env.error;
   if (env.set && !env.valid) {
     return `DSH_BASE 已设置但不是有效的插件根（需要其下有 dsh-agent-instructions/lib）: ${env.path}`;
+  }
+  if (env.valid && desktopResourcesForHost(env.path)) {
+    return detectSurface() !== "desktop"
+      ? `已定位桌面宿主（${env.path}）。当前进程不是桌面宿主，自检只读，未写入。请在对应的桌面实例中点「应用」。`
+      : `已定位桌面宿主（${env.path}），但无法确认它属于当前桌面实例，未写入。请核对 DSH_APP 与 DSH_BASE。`;
   }
   const layout = hostLayoutEvidence("");
   if (layout.family === "tauri") return layout.note;
@@ -1990,11 +1997,11 @@ export function missingAiBaseMessage() {
       const recovery = desktop.appDirForExecutable(exe) + ".dshpurge-recover.json";
       if (hostFs.existsSync(recovery)) return `上次桌面目录换包失败，恢复记录：${recovery}。请核对失败的路径和系统错误码。`;
       if (asarArchiveIsFile(asar) && desktop.isOfficialHarnessExecutable(exe)) {
-        return `已找到 ${exe}。官方宿主在 app.asar 里，点「应用」会解开 ${desktop.appDirForExecutable(exe)} 并自动重启，不用另跑脚本。`;
+        return `已找到 ${exe}。官方宿主在 app.asar 里，请在对应客户端点「应用」，按换包状态提示手动退出和重开。`;
       }
       return `已找到桌面应用 ${exe}，但其 resources/app（或 app.asar.unpacked）下没有 @deepseek-ai`;
     }
-    return "未定位到当前桌面应用的 @deepseek-ai。官方客户端点「应用」会解开 app.asar 并重启；第三方 DSH Desktop 直接点「应用」。安装目录任意盘符。";
+    return "未定位到当前桌面应用的 @deepseek-ai。请在对应客户端点「应用」，按换包状态提示手动退出和重开。";
   }
   if (env.valid) return `DSH_BASE 宿主目录已通过校验（${env.path}），当前 ${detectSurface()} 运行环境未定位到插件根。`;
   return `当前 ${detectSurface()} 运行环境未定位到宿主的 @deepseek-ai 目录。`;
@@ -2863,6 +2870,15 @@ function checkRetiredPermissions(aiBase, files, {save, verifiedTargets} = {}) {
 
 export async function backupAll(aiBase, options = {}) {
   const files = targetFiles(aiBase);
+  // Snapshot the inspected package identity together with its Cordis config.
+  // No active patch owns this manifest. A rollback after an in-place upgrade
+  // must never copy the previous version's metadata over the current one.
+  const root = packageRootFromAiBase(aiBase);
+  const manifest = [
+    path.join(aiBase, "dsh-base", "package.json"),
+    ...(root ? [path.join(root, "packages", "bundle", "base", "package.json")] : []),
+  ].find(file => isFile(file) && allowTargetPathForAiBase(file, aiBase));
+  if (manifest) files["base-package"] = manifest;
   const verifiedTargets = new Map();
   await checkRetiredPermissions(aiBase, files, {verifiedTargets});
   const made = [];
@@ -3263,15 +3279,71 @@ function nestedTargetFiles(aiBase) {
 
 // In 0.3 the session type definitions, history cache and system admission
 // live in separate packages. Resolve each copy against its own siblings.
+const splitSessionVersions = ["0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3", "0.3.0-rc.4"];
+// A market range is not proof of the on-disk layout. Keep the old paths on
+// 0.2 and the already tested releases; probe later 0.3 builds independently.
+function probeSplitVersion(version) {
+  return typeof version === "string" && !splitSessionVersions.includes(version)
+    && /^0\.3\.(?:0|[1-9]\d*)(?:-rc\.[1-9]\d*)?$/.test(version);
+}
+
+function usesSectionUpdates(body) {
+  return body.includes('of assembly.systemUpdates(!firstAttempt)) this.session.append("system/message"') &&
+    !body.includes("renderPrompt(assembly)") && !body.includes("dshPurgeHung");
+}
+
+function hasSystemAdmission(prompt) {
+  return prompt.includes("systemUpdates: (retry) => this.systemUpdates(session, renderedSections, retry)") &&
+    prompt.includes("assembleSystemAdmission(state, sections)") && prompt.includes("rebuildSystemPrompt(previous, eligibleSections, complete)");
+}
+
+// Match exactly one original or already-applied edit. #88 refines #87 in
+// place, so compare its intermediate form as well as the finished one.
+function splitOwnerMatches(text, history) {
+  const rule = (id, marker) => ALL_PATCHES.find(p => p.id === id)?.replacements
+    .find(r => typeof r.pattern === "string" && r.pattern.includes(marker));
+  const matches = (edit, next) => {
+    if (!edit) return false;
+    const forms = [edit.pattern, edit.replace];
+    if (next) forms.push(edit.replace.replace(next.pattern, next.replace));
+    return forms.reduce((hits, form) => hits + text.split(form).length - 1, 0) === 1;
+  };
+  if (history) return text.includes('from "@deepseek-ai/dsh-session"') &&
+    text.includes("for (const seq of nodes.slice(this.derivedNodes))") &&
+    matches(rule(58, "this.deriveEventMessage(this.log[seq])"));
+  return hasSystemAdmission(text) && matches(rule(55, "assembleSystemAdmission")) &&
+    matches(rule(87, '"system-prompt/assemble"'), rule(88, "dshPurgeRepair(transformed.sections, false)"));
+}
+
 function sessionOwner(file, oldName, newName) {
   const scope = path.dirname(path.dirname(path.dirname(file)));
+  const target = path.join(scope, newName, "lib", "index.js");
+  const manifestPath = path.join(scope, oldName, "package.json");
+  let manifest;
   try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(scope, oldName, "package.json"), "utf8"));
-    if (manifest.name === "@deepseek-ai/" + oldName && ["0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3"].includes(manifest.version)) {
-      return path.join(scope, newName, "lib", "index.js");
-    }
-  } catch { /* Legacy layouts may lack package metadata. Exact anchors still apply. */ }
-  return file;
+    manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") return {file, path:manifestPath, error:"无法核实会话入口 " + error.message};
+  }
+  // Legacy source trees can lack manifests. A split consumer still needs a
+  // versioned sibling; never silently redirect it to the monolithic path.
+  const version = manifest?.version;
+  const tested = splitSessionVersions.includes(version);
+  if (version && !tested && !probeSplitVersion(version)) return {file};
+  if (version && manifest.name !== "@deepseek-ai/" + oldName)
+    return {file, path:manifestPath, error:"会话入口包名不匹配，预期 @deepseek-ai/" + oldName};
+  if (tested) return {file:target};
+  try {
+    const body = fs.readFileSync(file, "utf8");
+    const split = oldName === "dsh-session"
+      ? body.includes("function deriveEventMessage(event, projectedMessages)") && !body.includes("this.derived.push(msg)")
+      : usesSectionUpdates(body);
+    if (!version) return split ? {file, path:manifestPath, error:"拆分的会话入口缺少版本信息 " + manifestPath} : {file};
+    if (split) return {file:target, probe:version};
+    return {file, path:file, error:"无法确认会话入口布局 " + version + "，已停止写入 " + file};
+  } catch (error) {
+    return {file, path:file, error:"无法读取会话入口 " + error.message};
+  }
 }
 
 export function targetFiles(aiBase, dshHome = findDshHome(), liangshenPackageFiles) {
@@ -3403,10 +3475,6 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
     ]),
     "subagent-types": allExisting([
       ...nestedPkg(aiBase, "dsh-subagent", "lib", "types", "child-agent.js"),
-    ]),
-    "base-package": firstExisting([
-      path.join(aiBase, "dsh-base", "package.json"),
-      ...(root ? [path.join(root, "packages", "bundle", "base", "package.json")] : []),
     ]),
     "preset-unrestricted": firstExisting(userPresetYml(dshHome, "unrestricted")),
     "preset-standard": allExisting(shippedPresetYml(root, "standard", aiBase)),
@@ -3547,8 +3615,8 @@ function collectTargetFiles(aiBase, dshHome, liangshenPackageFiles) {
       ...nestedPkg(aiBase, "dsh-skill-badge", "lib", "index.js"),
     ]),
   };
-    files["derived-session"] = files.session.map(file => sessionOwner(file, "dsh-session", "dsh-session-store"));
-    files["prompt-update"] = files["agent-loop"].map(file => sessionOwner(file, "dsh-agent-loop", "dsh-system-prompt"));
+    files["derived-session"] = files.session.map(file => sessionOwner(file, "dsh-session", "dsh-session-store").file);
+    files["prompt-update"] = files["agent-loop"].map(file => sessionOwner(file, "dsh-agent-loop", "dsh-system-prompt").file);
     return filterTargetFiles(files);
   } finally {
     _patchTargetAiBase = prevTarget;
@@ -3941,35 +4009,52 @@ async function subagentDisposition(patch, files) {
         }
         roots.set(lib, {manifest, meta});
       }
-      entries.push({file, types, text});
+      entries.push({file, types, text, manifest});
     }
   }
   const join = " Messages from other agents begin with ";
   const end = "answer the human user in your reply.";
   // These official 0.3.0 release candidates ship byte-identical declarations.
   // All installed copies must still agree on one release before any of them change.
-  const known = ["0.3.0-rc.1", "0.3.0-rc.2", "0.3.0-rc.3"];
-  const version = [...roots.values()].find(r => known.includes(r.meta?.version))?.meta.version;
+  const version = [...roots.values()].map(r => r.meta?.version)
+    .find(v => splitSessionVersions.includes(v) || probeSplitVersion(v));
   if (!version
       && !entries.some(r => r.text.includes(join) && r.text.includes(end))) return;
+  const probe = probeSplitVersion(version);
   for (const [lib, {manifest, meta}] of roots) {
     if (!version || meta?.name !== "@deepseek-ai/dsh-subagent" || meta.version !== version)
-      return {path:manifest, error:"子代理包版本不一致，预期 " + (version || known.join(" / ")) + "，实际 " + (meta?.version || "未知")};
+      return {path:manifest, error:"子代理包版本不一致，预期 " + (version || splitSessionVersions.join(" / ")) + "，实际 " + (meta?.version || "未知")};
+    if (probe) {
+      const sibling = path.resolve(lib, "../../dsh-agent-loop/package.json");
+      try {
+        const loop = JSON.parse(await loadText(sibling));
+        if (loop.name !== "@deepseek-ai/dsh-agent-loop" || loop.version !== version)
+          return {path:manifest, error:"子代理与同目录的会话循环版本不一致，已停止写入 " + sibling};
+      } catch (error) {
+        return {path:manifest, error:"无法核实子代理所属的会话循环 " + sibling + " " + error.message};
+      }
+    }
     for (const relative of ["index.js", "types/child-agent.js"]) {
       const file = path.join(lib, relative);
       if (!entries.some(r => r.file === file))
         return {path:file, error:"子代理组件缺失或无法安全读取，已停止写入 " + file};
     }
   }
-  for (const {file, types, text} of entries) {
+  for (const {file, types, text, manifest} of entries) {
     const rule = patch.replacements[types ? 1 : 0];
     const declaration = "const SUBAGENT_DELEGATION_CONTEXT = " + (types ? "" : '"');
     const parts = text.split(declaration);
     const recognized = parts.length === 2 && [rule.pattern, rule.replace].some(prefix => {
       if (!parts[1].startsWith(prefix + join)) return false;
-      const suffix = parts[1].slice(prefix.length);
-      return suffix.split(";", 1)[0].endsWith(end + (types ? "'" : '"'));
+      const suffix = parts[1].slice(prefix.length).split(";", 1)[0];
+      if (!probe) return suffix.endsWith(end + (types ? "'" : '"'));
+      // Exact, unmodified attribution suffix from both rc.1–rc.4 declarations.
+      const digest = types ? "9713d9ac4574cf671170379755bc7ef617cbe70e157f9dd34515dacdb8e70cfb"
+        : "c1e0bbc28bdcb4597d3d6864a43d83fbc97df03027e738171c7981947b261e2b";
+      return createHash("sha256").update(suffix).digest("hex") === digest;
     });
+    if (!recognized && probe)
+      return {path:manifest, error:"无法核实子代理版本 " + version + " 的声明，已停止写入 " + file};
     if (!recognized) return {path:file, error:"子代理说明内容不一致，无法核实消息署名，已停止写入 " + file};
   }
 }
@@ -3983,7 +4068,8 @@ async function sessionPatchDisposition(patch, files) {
       ? ["dsh-session", "dsh-session-store"] : ["dsh-agent-loop", "dsh-system-prompt"];
     const paths = pathsOf(files, fileKeysOf(patch)[0]);
     for (const source of pathsOf(files, patch.id === 58 ? "session" : "agent-loop")) {
-      const file = sessionOwner(source, original, owner);
+      const {file, probe, error, path:problem} = sessionOwner(source, original, owner);
+      if (error) return {path:problem, error};
       if (file !== source && !paths.includes(file)) {
         return {path: file, error: "找不到可用的会话模块 " + file};
       }
@@ -3994,12 +4080,22 @@ async function sessionPatchDisposition(patch, files) {
         try {
           const target = JSON.parse(await loadText(manifest));
           const from = JSON.parse(await loadText(path.join(path.dirname(source), "..", "package.json")));
-          if (target.name !== "@deepseek-ai/" + owner || target.version !== from.version) {
+          if (probe && probe !== from.version)
+            return {path:source, error:"检查期间会话入口版本已变化，请在升级结束后重试"};
+          if (from.name !== "@deepseek-ai/" + original || target.name !== "@deepseek-ai/" + owner || target.version !== from.version) {
             return {path: manifest, error: "会话模块不匹配，预期 @deepseek-ai/" + owner + "@" + from.version
               + "，实际 " + target.name + "@" + target.version};
           }
         } catch (error) {
           return {path: manifest, error: "无法核实会话模块 " + manifest + " " + error.message};
+        }
+        if (probe) {
+          try {
+            if (!splitOwnerMatches(asLf(await loadText(file)), patch.id === 58))
+              return {path:file, error:"会话模块实现与已知布局不一致，已停止写入 " + file};
+          } catch (error) {
+            return {path:file, error:"无法核实会话模块 " + file + " " + error.message};
+          }
         }
       }
     }
@@ -4032,12 +4128,10 @@ async function sessionPatchDisposition(patch, files) {
     const owner = path.join(scope, "dsh-system-prompt", "lib", "index.js");
     if (!pathsOf(files, "prompt-update").includes(owner) || !pathsOf(files, "agent-loop").includes(loop)) return;
     const body = asLf(await loadText(loop));
-    if (!body.includes('of assembly.systemUpdates(!firstAttempt)) this.session.append("system/message"') ||
-        body.includes("renderPrompt(assembly)") || body.includes("dshPurgeHung")) return;
+    if (!usesSectionUpdates(body)) return;
     if (!text.includes('else historySystem = [historySystem, text].filter(Boolean).join("\\n\\n");')) return;
     const prompt = await loadText(owner);
-    if (prompt.includes("systemUpdates: (retry) => this.systemUpdates(session, renderedSections, retry)") &&
-        prompt.includes("assembleSystemAdmission(state, sections)") && prompt.includes("rebuildSystemPrompt(previous, eligibleSections, complete)")) {
+    if (hasSystemAdmission(prompt)) {
       return {path: owner, reason: "宿主按具名段落更新会话，旧版整段文本处理不适用，当前提示词更新见 #55"};
     }
   } catch { /* No positive evidence. Report the primary target normally. */ }

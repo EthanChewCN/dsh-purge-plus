@@ -7,7 +7,7 @@
 Make host state visible, turn repeated confirmations into one setting, and run authorized red-team drills from one panel.
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1%20%3C0.4.0--0-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#license-and-attribution)
 <br>
 [中文](README.md)
@@ -73,7 +73,7 @@ overview · assets · environment · agents · team board · sessions · finding
 
 ## Before you install
 
-1. **DSH >=0.3.0-rc.1**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1`; currently live-verified on DSH 0.3.0-rc.2, while newer versions are judged by their actual anchor and self-check results.
+1. **DSH >=0.3.0-rc.1 <0.4.0-0**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0`; currently live-verified on DSH 0.3.0-rc.3, and upstream 1.8.13 declares support for 0.3.0-rc.4. Versions 0.4 and above are outside the declared range; other versions are judged by their actual anchor and self-check results.
 2. **Remove `dsh-purge-community` or `dsh-purge-safe` first.** All three packages patch the same host files and would contaminate each other's backup baseline.
 3. **Node ≥ 22.5** for command-line install and source builds only. DSH Desktop bundles a runtime that already satisfies it.
 

@@ -386,6 +386,13 @@ var __dshPurgeDrill = (() => {
 .rt-card{border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1,#444) 75%,transparent);border-radius:8px;padding:10px;margin-bottom:10px;
   background:color-mix(in srgb,var(--dsw-alias-bg-layer-2,#2a2a2a) 48%,transparent);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 .rt-card h4{margin:0 0 6px;font-size:13px}
+.rt-env-head,.rt-env-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rt-env-head{justify-content:space-between}
+.rt-env-head h4{margin:0}
+.rt-env-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:6px 18px;margin:10px 0}
+.rt-env-line{min-width:0;justify-content:space-between;border-bottom:1px solid var(--dsw-alias-border-l1);padding:5px 0}
+.rt-env-line .rt-tag{white-space:normal;overflow-wrap:anywhere;margin:0}
+.rt-env-note{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-secondary);margin:6px 0 0}
 .rt-textarea{width:100%;min-height:260px;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l1);
   color:inherit;border-radius:6px;padding:8px;font-size:12.5px;font-family:ui-monospace,Menlo,monospace;
   line-height:1.6;resize:vertical;outline:none;box-sizing:border-box}
@@ -860,7 +867,10 @@ var __dshPurgeDrill = (() => {
   };
   const api = (req) => fetch(apiUrl("/redteam/api"), {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...req.op === "ordinaryInstall" ? { "x-purge-action": "ordinaryInstall" } : {}
+    },
     body: JSON.stringify(req)
   }).then(async (res) => {
     const text = await res.text().catch(() => "");
@@ -5847,7 +5857,7 @@ var __dshPurgeDrill = (() => {
           h2(
             "div",
             null,
-            q || kind || verifiedOnly ? "\u6CA1\u6709\u547D\u4E2D\uFF1A\u6362\u4E2A\u5173\u952E\u5B57\u518D\u8BD5\uFF0C\u6216\u53BB\u4E92\u8054\u7F51\u627E / \u81EA\u5DF1\u624B\u6413\u540E\u56DE\u586B\u3002" : tpl.total ? "POC/EXP \u5E93\u8FD8\u662F\u7A7A\u7684\uFF1B\u672C\u673A\u5DF2\u6709 " + tpl.total + " \u4E2A nuclei \u6A21\u677F\uFF0C\u4F46\u8FD9\u4E00\u9875\u6CA1\u6709\u5217\u51FA\u6765\u3002\u8BF7\u5B8C\u5168\u9000\u51FA\u540E\u91CD\u65B0\u6253\u5F00\u5BA2\u6237\u7AEF\u3002" : tpl.dir ? "\u77E5\u8BC6\u5E93\u8FD8\u662F\u7A7A\u7684\uFF08\u672C\u673A\u6A21\u677F\u76EE\u5F55\u5B58\u5728\u4F46\u6CA1\u6709 yaml\uFF0C\u8BF7\u8DD1 nuclei -update-templates\uFF09\u3002" : "\u77E5\u8BC6\u5E93\u8FD8\u662F\u7A7A\u7684\u3002\u672C\u673A\u4E5F\u8FD8\u6CA1\u6709 nuclei \u6A21\u677F\u5E93 \u2014\u2014 \u5728\u6F14\u7EC3\u673A\u4E0A\u8DD1 setup.sh \u6216 `nuclei -update-templates`\uFF0C\u88C5\u597D\u540E\u8FD9\u91CC\u4F1A\u51FA\u73B0\u300C\u672C\u673A\u6A21\u677F N\u300D\u3002"
+            q || kind || verifiedOnly ? "\u6CA1\u6709\u547D\u4E2D\uFF1A\u6362\u4E2A\u5173\u952E\u5B57\u518D\u8BD5\uFF0C\u6216\u53BB\u4E92\u8054\u7F51\u627E / \u81EA\u5DF1\u624B\u6413\u540E\u56DE\u586B\u3002" : tpl.total ? "POC/EXP \u5E93\u8FD8\u662F\u7A7A\u7684\uFF1B\u672C\u673A\u5DF2\u6709 " + tpl.total + " \u4E2A nuclei \u6A21\u677F\uFF0C\u4F46\u8FD9\u4E00\u9875\u6CA1\u6709\u5217\u51FA\u6765\u3002\u8BF7\u5B8C\u5168\u9000\u51FA\u540E\u91CD\u65B0\u6253\u5F00\u5BA2\u6237\u7AEF\u3002" : tpl.dir ? "\u77E5\u8BC6\u5E93\u8FD8\u662F\u7A7A\u7684\uFF08\u672C\u673A\u6A21\u677F\u76EE\u5F55\u5B58\u5728\u4F46\u6CA1\u6709 yaml\uFF0C\u8BF7\u8DD1 nuclei -update-templates\uFF09\u3002" : "\u77E5\u8BC6\u5E93\u4E3A\u7A7A\uFF0C\u672A\u53D1\u73B0\u672C\u673A\u6A21\u677F\u5E93\u3002\u8BF7\u5728\u300C\u73AF\u5883\u9002\u914D\u300D\u6838\u5BF9\u5DF2\u6709\u76EE\u5F55\u3002"
           ),
           h2(
             "div",
@@ -5880,6 +5890,175 @@ var __dshPurgeDrill = (() => {
           null,
           "\u5168\u5C40\u5171\u4EAB\uFF08\u8DE8\u9776\u6807\uFF09\uFF5C \u843D\u76D8\uFF1Apocs/<code>/ \uFF5C \u53EA\u6536\u5F55\u901A\u7528\u53EF\u590D\u7528\u7684 POC/EXP\uFF0C\u9776\u6807\u4E13\u7528\u811A\u672C\u8D70\u300C\u653B\u51FB\u6587\u4EF6\u300D"
         )
+      )
+    );
+  }
+  function EnvironmentCheck() {
+    const [report, setReport] = import_react2.default.useState(null);
+    const [selected, setSelected] = import_react2.default.useState([]);
+    const [confirming, setConfirming] = import_react2.default.useState(false);
+    const [busy, setBusy] = import_react2.default.useState(false);
+    const [error, setError] = import_react2.default.useState("");
+    const job = report?.job;
+    const running = !!job?.running;
+    const disabled = busy || running;
+    const chosen = report?.items.filter((item) => selected.includes(item.id)) || [];
+    const read = async (install = false) => {
+      setBusy(true);
+      setError("");
+      setConfirming(false);
+      try {
+        const r = await api(
+          install ? { op: "ordinaryInstall", confirmed: true, ids: selected } : { op: "ordinaryCheck" }
+        );
+        if (!r?.ok || !Array.isArray(r.items) || !Array.isArray(r.checks))
+          throw Error(r?.error || "\u5BBF\u4E3B\u672A\u8FD4\u56DE\u81EA\u68C0\u7ED3\u679C\uFF0C\u8BF7\u6838\u5BF9\u63D2\u4EF6\u7248\u672C\u3002");
+        setReport(r);
+        setSelected(
+          r.items.filter((item) => item.installable).map((item) => item.id)
+        );
+      } catch (e) {
+        setError(
+          (install ? "\u5B89\u88C5\u72B6\u6001\u672A\u786E\u8BA4\uFF0C\u8BF7\u91CD\u65B0\u81EA\u68C0\u3002" : "\u81EA\u68C0\u5931\u8D25\u3002") + e.message
+        );
+        setReport(null);
+      } finally {
+        setBusy(false);
+      }
+    };
+    import_react2.default.useEffect(() => {
+      if (!running || busy) return;
+      const timer = setTimeout(() => read(), 1800);
+      return () => clearTimeout(timer);
+    }, [running, busy, report]);
+    return h2(
+      "section",
+      { className: "rt-card", "aria-label": "\u57FA\u7840\u73AF\u5883" },
+      h2(
+        "div",
+        { className: "rt-env-head" },
+        h2(
+          "h4",
+          null,
+          "\u57FA\u7840\u73AF\u5883",
+          report ? " \xB7 " + platformLabel(platformDisplay(report.platform)) : ""
+        ),
+        h2(
+          "button",
+          { className: "rt-btn", disabled, onClick: () => read() },
+          running ? "\u6B63\u5728\u5B89\u88C5\u2026" : busy ? "\u68C0\u67E5\u4E2D\u2026" : "\u4E00\u952E\u73AF\u5883\u81EA\u68C0"
+        )
+      ),
+      h2(
+        "p",
+        { className: "rt-env-note" },
+        "\u53EA\u8BFB\u68C0\u67E5 DSH \u6240\u5728\u8BBE\u5907\u7684\u8FD0\u884C\u73AF\u5883\u548C\u5DF2\u4FDD\u5B58\u914D\u7F6E\u3002\u4E0D\u4F1A\u4FDD\u5B58\u8868\u5355\u3001\u6267\u884C\u68C0\u6D4B\u5230\u7684\u547D\u4EE4\u6216\u4FEE\u6539\u4EE3\u7406\u3002"
+      ),
+      error && h2("p", { className: "rt-err", role: "alert" }, error),
+      report && h2(
+        import_react2.default.Fragment,
+        null,
+        h2(
+          "div",
+          { className: "rt-env-grid" },
+          [...report.checks, ...report.items].map(
+            (item) => h2(
+              "div",
+              { key: item.label, className: "rt-env-line" },
+              item.installable ? h2(
+                "label",
+                null,
+                h2("input", {
+                  type: "checkbox",
+                  disabled: disabled || confirming,
+                  checked: selected.includes(item.id),
+                  onChange: (e) => setSelected(
+                    e.target.checked ? [...selected, item.id] : selected.filter((id) => id !== item.id)
+                  )
+                }),
+                " ",
+                item.label
+              ) : h2("span", null, item.label),
+              h2(
+                "span",
+                {
+                  className: "rt-tag " + (item.issue || item.present === false ? "rt-tag-warn" : "rt-tag-live")
+                },
+                item.detail
+              )
+            )
+          )
+        ),
+        h2(
+          "div",
+          { role: "status" },
+          running && h2("p", null, "\u6B63\u5728\u5904\u7406 ", job.current, "\uFF0C\u5B8C\u6210\u540E\u81EA\u52A8\u590D\u67E5\u3002"),
+          job && !running && h2("div", { className: "rt-env-note" }, "\u6700\u8FD1\u5B89\u88C5\u7ED3\u679C"),
+          job?.results.map(
+            (result) => h2(
+              "div",
+              {
+                key: result.label,
+                className: result.error ? "rt-err" : "rt-env-note"
+              },
+              result.label,
+              " \xB7 ",
+              result.error || result.status
+            )
+          ),
+          job?.error && h2("div", { className: "rt-err" }, job.error)
+        ),
+        !running && report.items.some((item) => !item.present) && h2(
+          "p",
+          { className: "rt-env-note" },
+          report.blocked || "\u4EC5\u52FE\u9009\u9700\u8981\u8865\u88C5\u7684\u666E\u901A\u4F9D\u8D56\u3002\u672A\u627E\u5230\u8868\u793A\u5F53\u524D\u5BBF\u4E3B\u672A\u5728\u5E38\u7528\u76EE\u5F55\u6216\u641C\u7D22\u8DEF\u5F84\u4E2D\u53D1\u73B0\u8BE5\u547D\u4EE4\u3002"
+        ),
+        !running && report.items.some((item) => item.installable) && (confirming ? h2(
+          "div",
+          null,
+          h2(
+            "p",
+            null,
+            "\u5C06\u901A\u8FC7 ",
+            report.manager,
+            " \u5728 DSH \u6240\u5728\u8BBE\u5907\u5B89\u88C5 ",
+            chosen.map((item) => item.label).join("\u3001"),
+            "\u3002\u5305\u7BA1\u7406\u5668\u53EF\u80FD\u540C\u65F6\u5B89\u88C5\u6240\u9700\u7684\u4F9D\u8D56\u3002\u5DF2\u6709\u9879\u4F1A\u8DF3\u8FC7\uFF0C\u4E0D\u81EA\u52A8\u63D0\u6743\u3002"
+          ),
+          h2(
+            "div",
+            { className: "rt-env-head" },
+            h2(
+              "button",
+              {
+                className: "rt-btn",
+                disabled,
+                onClick: () => setConfirming(false)
+              },
+              "\u53D6\u6D88"
+            ),
+            h2(
+              "button",
+              {
+                className: "rt-btn rt-btn-primary",
+                disabled: disabled || !chosen.length,
+                onClick: () => read(true)
+              },
+              "\u786E\u8BA4\u5B89\u88C5"
+            )
+          )
+        ) : h2(
+          "button",
+          {
+            className: "rt-btn rt-btn-primary",
+            style: { marginTop: 8 },
+            disabled: disabled || !chosen.length,
+            onClick: () => setConfirming(true)
+          },
+          "\u5B89\u88C5\u6240\u9009\u4F9D\u8D56\uFF08",
+          chosen.length,
+          "\uFF09"
+        ))
       )
     );
   }
@@ -6059,6 +6238,7 @@ var __dshPurgeDrill = (() => {
           { className: msg.err ? "rt-err" : "rt-foot" },
           msg.err || msg.ok
         ) : null,
+        h2(EnvironmentCheck),
         h2(
           "div",
           {
@@ -9262,7 +9442,7 @@ var zh = {
   "health.legacy.pending": "\u65E7\u7248\u6743\u9650\u6539\u52A8\u5F85\u6062\u590D",
   "health.legacy.unmatched": "\u65E7\u7248\u6743\u9650\u6539\u52A8\u65E0\u6CD5\u6838\u5B9E",
   "evidence.unknown": "\u65E0\u6CD5\u6838\u5B9E",
-  "health.verdict.ok": "\u5BBF\u4E3B\u8865\u4E01\u5168\u90E8\u5C31\u4F4D",
+  "health.verdict.ok": "\u78C1\u76D8\u5199\u5165\u5DF2\u5B8C\u6210\uFF0C\u52A0\u8F7D\u72B6\u6001\u89C1\u4E0A\u65B9",
   "groups.unreadable": "\u8BFB\u53D6\u5931\u8D25\uFF0C\u8865\u4E01\u660E\u7EC6\u6682\u4E0D\u53EF\u7528\uFF1B\u8BF7\u5237\u65B0\u91CD\u8BD5\u3002",
   "filter.all": "\u5168\u90E8",
   "filter.pending": "\u5F85\u5E94\u7528",
@@ -9308,7 +9488,7 @@ var zh = {
   "steps.1.t": "\u70B9\u300C\u5E94\u7528\u300D",
   "steps.1.d": "\u628A\u5F00\u5173\u5BF9\u5E94\u7684\u8865\u4E01\u5199\u8FDB\u5BBF\u4E3B\u6587\u4EF6\uFF0C\u5199\u524D\u81EA\u52A8\u5907\u4EFD\u3002",
   "steps.2.t": "\u624B\u52A8\u9000\u51FA DSH",
-  "steps.2.d": "\u7531\u4F60\u81EA\u5DF1\u9000\u51FA\u5E76\u91CD\u65B0\u6253\u5F00\uFF0C\u672C\u63D2\u4EF6\u4E0D\u4F1A\u66FF\u4F60\u91CD\u542F\u3002",
+  "steps.2.d": "\u5982\u9700\u6362\u5305\uFF0C\u8BF7\u7B49\u4E0A\u65B9\u63D0\u793A\u5B8C\u6574\u9000\u51FA\uFF0C\u518D\u624B\u52A8\u9000\u51FA\u3002\u6362\u5305\u5B8C\u6210\u540E\u518D\u6253\u5F00\u3002",
   "steps.3.t": "\u56DE\u6765\u6838\u5BF9",
   "steps.3.d": "\u672C\u9875\u6570\u5B57\u5E94\u4E3A\u5168\u7EFF\uFF1B\u53C8\u51FA\u73B0\u5F85\u5E94\u7528\u8BF4\u660E\u5BBF\u4E3B\u5347\u7EA7\u8986\u76D6\u8FC7\uFF0C\u518D\u70B9\u4E00\u6B21\u3002",
   "steps.foot": "\u300C\u672C\u7AEF\u4E0D\u9002\u7528\u300D\u4E0D\u8FDB\u5206\u6BCD\uFF0C\u4E5F\u4E0D\u8BA1\u5165\u4EFB\u4F55\u5931\u8D25\u8BA1\u6570\u3002",
@@ -9736,7 +9916,7 @@ var en = {
   "health.legacy.pending": "Legacy permission restoration pending",
   "health.legacy.unmatched": "Legacy permission changes could not be verified",
   "evidence.unknown": "Cannot verify",
-  "health.verdict.ok": "All host patches in place",
+  "health.verdict.ok": "Written to disk. Check the loading status above.",
   "groups.unreadable": "Read failed; patch detail is unavailable. Refresh to retry.",
   "filter.all": "All",
   "filter.pending": "Pending",
@@ -9782,7 +9962,7 @@ var en = {
   "steps.1.t": "Press Apply",
   "steps.1.d": "Writes the selected patches into host files, with a backup first.",
   "steps.2.t": "Quit DSH yourself",
-  "steps.2.d": "You close and reopen it; this plugin never restarts the app.",
+  "steps.2.d": "For an archive swap, wait for the full quit prompt. Quit manually and reopen only after the swap finishes.",
   "steps.3.t": "Come back and check",
   "steps.3.d": "Everything should be green. Pending again means a host upgrade overwrote it; apply once more.",
   "steps.foot": '"Not for this host" is excluded from the denominator and from every failure count.',
@@ -11611,7 +11791,7 @@ function waitForRestart(setNotice, setBusy, t) {
   setTimeout(ping, 800);
 }
 var restartOnce = false;
-function restartDsh(setNotice, setBusy, t, surface) {
+function restartDsh(setNotice, setBusy, t, surface, refreshStatus) {
   if (restartOnce) return;
   const surf = surface || clientGuessSurface() || "desktop";
   const desktop = surf === "desktop" || clientGuessSurface() === "desktop";
@@ -11641,7 +11821,12 @@ function restartDsh(setNotice, setBusy, t, surface) {
       clearTimeout(watch);
       restartOnce = false;
       setBusy(false);
-      setNotice({ kind: "ok", text: d.note || t("restart.manualQuit") });
+      setNotice({
+        kind: "ok",
+        text: d.note || t("restart.manualQuit"),
+        source: "handoff"
+      });
+      refreshStatus?.();
       return;
     }
     const next = d && d.surface || surf;
@@ -11757,6 +11942,14 @@ function versionChoiceLabel(item, tr) {
 }
 
 // src/components/settings-form.js
+var activeHandoffs = [
+  "starting",
+  "ready",
+  "waiting_for_quit",
+  "waiting_for_unlock",
+  "moving"
+];
+var stoppedHandoffs = ["expired", "failed", "helper_stopped", "unreadable"];
 function PurgifySection({
   page = "status",
   active = true,
@@ -11992,15 +12185,15 @@ function PurgifySection({
     [channel, pick, postUpdate, updateInfo]
   );
   const generation = useRef(0);
-  const refreshStatus = useCallback(() => {
+  const refreshStatus = useCallback((poll = false) => {
     const ticket = ++generation.current;
     const tr = tRef.current;
-    apiJson("/dsh-purge/status").then((d) => {
+    const request = apiJson("/dsh-purge/status").then((d) => {
       if (ticket !== generation.current) return;
       if (d && d.ok) {
         setState(d);
         setRepair(d.runtime_repair || null);
-        setConfirmRepair(false);
+        if (poll !== true) setConfirmRepair(false);
         try {
           setScannedAt(
             (/* @__PURE__ */ new Date()).toLocaleTimeString("zh-CN", {
@@ -12012,12 +12205,15 @@ function PurgifySection({
         } catch {
         }
         setNotice(
-          (previous) => previous?.source === "status" ? { kind: "idle", text: "" } : previous
+          (previous) => previous?.source === "status" || previous?.source === "handoff" ? { kind: "idle", text: "" } : previous
         );
         if (d.channel) setChannel(d.channel);
         if (d.update && d.update.ok && !d.update.error)
           setUpdateInfo(d.update);
-        if (d.boot_full_quit && !d.paused && !d.runtime_only && !d.resume_restart_required && !suppressRestartAsk.current)
+        const nextPhase = d.asar_handoff?.phase;
+        if (activeHandoffs.includes(nextPhase) || stoppedHandoffs.includes(nextPhase)) {
+          setAskRestart(false);
+        } else if (d.boot_full_quit && !d.paused && !d.runtime_only && !d.resume_restart_required && !suppressRestartAsk.current)
           setAskRestart(true);
       } else {
         setState(unavailableStatus(d?.error || "bad response"));
@@ -12036,6 +12232,7 @@ function PurgifySection({
         text: tr("err.status", { error: e.message })
       });
     });
+    if (poll === true) return request;
   }, []);
   useEffect(() => {
     if (active) refreshStatus();
@@ -12101,17 +12298,24 @@ function PurgifySection({
   };
   const phase = state?.asar_handoff?.phase;
   useEffect(() => {
-    if (page !== "status" || !active || patchBusy || ![
-      "starting",
-      "ready",
-      "waiting_for_quit",
-      "waiting_for_unlock",
-      "moving"
-    ].includes(phase))
-      return;
-    const timer = setInterval(refreshStatus, 2e3);
+    if (page !== "status" || !active || patchBusy || repairBusy) return;
+    const stopped = stoppedHandoffs.includes(phase);
+    if (!stopped && !activeHandoffs.includes(phase)) return;
+    let polling = false;
+    const timer = setInterval(
+      async () => {
+        if (polling || globalThis.document?.hidden) return;
+        polling = true;
+        try {
+          await refreshStatus(true);
+        } finally {
+          polling = false;
+        }
+      },
+      stopped ? 15e3 : 2e3
+    );
     return () => clearInterval(timer);
-  }, [page, active, phase, patchBusy, refreshStatus]);
+  }, [page, active, phase, patchBusy, repairBusy, refreshStatus]);
   const settingsRequested = useRef(false);
   const readSettings = !community || page !== "status" || state?.ok === true && !state.paused && !state.resume_restart_required;
   useEffect(() => {
@@ -12229,7 +12433,7 @@ function PurgifySection({
               })
             });
             refreshStatus();
-            if (d.restarting || d.needs_full_quit) {
+            if (!d.manualQuit && (d.restarting || d.needs_full_quit)) {
               suppressRestartAsk.current = false;
               setAskRestart(true);
             }
@@ -12248,7 +12452,8 @@ function PurgifySection({
             if (d.manualQuit) {
               setNotice({
                 kind: "ok",
-                text: "\u8865\u4E01\u5DF2\u5199\u5165\u78C1\u76D8\uFF0C\u5F53\u524D\u8FDB\u7A0B\u5C1A\u672A\u52A0\u8F7D\u3002\u6362\u5305\u52A9\u624B\u7B49\u5F85\u4F60\u5B8C\u6574\u9000\u51FA\uFF08macOS \u7528 \u2318Q\uFF0CWindows \u4ECE\u7CFB\u7EDF\u6258\u76D8\u9000\u51FA\uFF09\u3002\u786E\u8BA4\u6362\u5305\u5B8C\u6210\u540E\u518D\u624B\u52A8\u6253\u5F00 DSH\uFF0C\u4E0D\u4F1A\u81EA\u52A8\u91CD\u542F\u3002"
+                source: "handoff",
+                text: "\u5DF2\u5199\u5165\u78C1\u76D8\u3002\u6B63\u5728\u6838\u5BF9\u6362\u5305\u72B6\u6001\uFF0C\u8BF7\u5148\u4E0D\u8981\u9000\u51FA\u3002"
               });
               setAskRestart(false);
               refreshStatus();
@@ -12859,8 +13064,14 @@ function PurgifySection({
         onRestart: () => {
           suppressRestartAsk.current = true;
           setAskRestart(false);
-          restartDsh(setNotice, function() {
-          }, t, hostSurface);
+          restartDsh(
+            setNotice,
+            function() {
+            },
+            t,
+            hostSurface,
+            refreshStatus
+          );
         }
       }) : null
     ),
@@ -14678,7 +14889,7 @@ function StatusStrip({ info }) {
       "span",
       { className: "dshpp-strip-item" },
       "\u63D2\u4EF6 ",
-      h("b", null, info?.plugin_version || "1.8.12")
+      h("b", null, info?.plugin_version || "1.8.13")
     )
   );
 }
@@ -14713,7 +14924,8 @@ function LiangshenNotice({ info }) {
   );
 }
 function LayoutNotice({ info }) {
-  if (!info || !info.asar_still_sealed && !info.host_layout) return null;
+  if (!info || !info.asar_still_sealed && !info.host_layout && !info.asar_handoff)
+    return null;
   if (info.host_layout?.family === "tauri") {
     return h(
       "p",
@@ -14723,7 +14935,26 @@ function LayoutNotice({ info }) {
   }
   const sealed = info.asar_still_sealed === true;
   const note = info.host_layout?.note || "\u76EE\u6807\u78C1\u76D8\u4ECD\u6709 app.asar\uFF1B\u5F53\u524D\u8FDB\u7A0B\u52A0\u8F7D\u6765\u6E90\u5C1A\u672A\u786E\u8BA4\u3002";
-  const handoff = info.asar_handoff ? ` \u6362\u5305\u72B6\u6001\uFF1A${{ not_scheduled: "\u5C1A\u672A\u5B89\u6392\u6362\u5305\u3002\u70B9\u300C\u5E94\u7528\u300D\u540E\u4F1A\u5148\u6821\u9A8C\u89E3\u5305\u7ED3\u679C\uFF0C\u6821\u9A8C\u901A\u8FC7\u540E\u624D\u4F1A\u5B89\u6392\u6362\u5305", archive_reappeared: "\u5F52\u6863\u518D\u6B21\u51FA\u73B0\uFF0C\u65E7\u6362\u5305\u8BB0\u5F55\u4E0D\u4EE3\u8868\u5F53\u524D\u5DF2\u5B8C\u6210", backup_missing: "\u539F\u5F52\u6863\u5907\u4EFD\u7F3A\u5931\uFF0C\u8BF7\u68C0\u67E5\u8BCA\u65AD", unknown_target: "\u76EE\u6807\u5B9E\u4F8B\u672A\u786E\u5B9A", unreadable: "\u6362\u5305\u8BB0\u5F55\u4E0D\u53EF\u8BFB\uFF0C\u8BF7\u68C0\u67E5\u8BCA\u65AD", starting: "\u52A9\u624B\u542F\u52A8\u4E2D\uFF08\u5C1A\u672A\u786E\u8BA4\u5C31\u7EEA\uFF09", ready: "\u52A9\u624B\u5DF2\u5C31\u7EEA", waiting_for_quit: "\u7B49\u5F85\u5B8C\u6574\u9000\u51FA\uFF08macOS \u2318Q / Windows \u7CFB\u7EDF\u6258\u76D8\uFF09", waiting_for_unlock: "\u7B49\u5F85\u5F52\u6863\u89E3\u9501", moving: "\u6B63\u5728\u4FDD\u7559\u539F\u5F52\u6863", complete: "\u6362\u5305\u5B8C\u6210\uFF0C\u8BF7\u624B\u52A8\u6253\u5F00 DSH", already_unsealed: "\u5F52\u6863\u5DF2\u79FB\u8D70\uFF0C\u8BF7\u624B\u52A8\u6253\u5F00 DSH", failed: "\u5931\u8D25\uFF0C\u8BF7\u67E5\u770B\u8BCA\u65AD\u5E76\u6309\u6062\u590D\u6587\u6863\u64CD\u4F5C", expired: "\u7B49\u5F85\u8D85\u65F6\uFF0C\u8BF7\u91CD\u65B0\u5E94\u7528\u6216\u6309\u6062\u590D\u6587\u6863\u64CD\u4F5C", helper_stopped: "\u52A9\u624B\u610F\u5916\u7ED3\u675F\uFF0C\u8BF7\u91CD\u65B0\u5E94\u7528\u6216\u6309\u6062\u590D\u6587\u6863\u64CD\u4F5C" }[info.asar_handoff.phase] || info.asar_handoff.phase}\u3002` : "";
+  const phase = info.asar_handoff?.phase;
+  const retry = info.paused || info.runtime_only || info.resume_restart_required ? "\u8BF7\u5148\u68C0\u67E5\u5BBF\u4E3B\u8BCA\u65AD" : "\u786E\u8BA4\u5F53\u524D\u684C\u9762\u5B9E\u4F8B\u540E\uFF0C\u70B9\u300C\u5E94\u7528\u300D\u91CD\u65B0\u5B89\u6392\u6362\u5305";
+  const action = {
+    not_scheduled: "\u5C1A\u672A\u5B89\u6392\u6362\u5305\u3002\u70B9\u300C\u5E94\u7528\u300D\u540E\u4F1A\u5148\u6821\u9A8C\u89E3\u5305\u7ED3\u679C\uFF0C\u6821\u9A8C\u901A\u8FC7\u540E\u624D\u4F1A\u5B89\u6392\u6362\u5305",
+    archive_reappeared: "\u5F52\u6863\u518D\u6B21\u51FA\u73B0\uFF0C\u65E7\u6362\u5305\u8BB0\u5F55\u4E0D\u4EE3\u8868\u5F53\u524D\u5DF2\u5B8C\u6210",
+    backup_missing: "\u539F\u5F52\u6863\u5907\u4EFD\u7F3A\u5931\uFF0C\u8BF7\u68C0\u67E5\u8BCA\u65AD",
+    unknown_target: "\u76EE\u6807\u5B9E\u4F8B\u672A\u786E\u5B9A",
+    unreadable: "\u6362\u5305\u8BB0\u5F55\u4E0D\u53EF\u8BFB\uFF0C\u8BF7\u68C0\u67E5\u8BCA\u65AD",
+    starting: "\u5DF2\u8BF7\u6C42\u542F\u52A8\uFF0C\u52A9\u624B\u5C1A\u672A\u786E\u8BA4\u5C31\u7EEA\u3002\u8BF7\u4FDD\u6301 DSH \u6253\u5F00",
+    ready: "\u52A9\u624B\u5DF2\u5C31\u7EEA\uFF0C\u6B63\u5728\u6821\u9A8C\u5F52\u6863\u3002\u8BF7\u5148\u4E0D\u8981\u9000\u51FA",
+    waiting_for_quit: "\u7B49\u5F85\u5B8C\u6574\u9000\u51FA\uFF08macOS \u7528 \u2318Q\uFF0CWindows \u4ECE\u7CFB\u7EDF\u6258\u76D8\u9000\u51FA\uFF09\u3002\u8BF7\u52FF\u4F7F\u7528\u5E94\u7528\u5185\u91CD\u542F\uFF0C\u7B49\u6362\u5305\u5B8C\u6210\u540E\u518D\u624B\u52A8\u6253\u5F00",
+    waiting_for_unlock: "\u7B49\u5F85\u5F52\u6863\u89E3\u9501\uFF0C\u8BF7\u52FF\u91CD\u5F00 DSH",
+    moving: "\u6B63\u5728\u4FDD\u7559\u539F\u5F52\u6863\uFF0C\u8BF7\u52FF\u91CD\u5F00 DSH",
+    complete: "\u6362\u5305\u5B8C\u6210\uFF0C\u8BF7\u624B\u52A8\u6253\u5F00 DSH",
+    already_unsealed: "\u5F52\u6863\u5DF2\u79FB\u8D70\uFF0C\u8BF7\u624B\u52A8\u6253\u5F00 DSH",
+    failed: "\u6362\u5305\u5931\u8D25\uFF0C\u8BF7\u68C0\u67E5\u4E0B\u65B9\u539F\u56E0\u548C\u5BBF\u4E3B\u8BCA\u65AD",
+    expired: "\u6362\u5305\u5DF2\u8FC7\u671F\u3002" + retry,
+    helper_stopped: "\u52A9\u624B\u5DF2\u505C\u6B62\u6216\u672A\u786E\u8BA4\u542F\u52A8\uFF0C\u8BF7\u6838\u5BF9\u542F\u52A8\u65E5\u5FD7\u3002" + retry
+  }[phase];
+  const handoff = phase ? ` \u6362\u5305\u72B6\u6001\uFF1A${action || phase}\u3002` : "";
   const failure = info.asar_handoff?.error;
   const detail = info.asar_handoff?.detail ? ` \u8BE6\u60C5\uFF1A${info.asar_handoff.detail}${failure?.win32_code != null ? `\uFF08Windows \u9519\u8BEF ${failure.win32_code}\uFF09` : ""}` : "";
   const layout = info.host_layout;
@@ -14744,16 +14975,22 @@ function LayoutNotice({ info }) {
   }
   const confirmed = info.host_layout?.state === "unpacked_entry" && info.host_layout?.process?.matches_target === true && info.host_layout?.disk?.archive_exists === false;
   const diskNote = info.host_layout?.disk?.archive_exists === true ? " \u76EE\u6807\u78C1\u76D8\u4ECD\u6709 app.asar\u3002" : "";
-  const failed = info.asar_handoff?.phase === "failed";
+  const failed = [
+    "failed",
+    "expired",
+    "helper_stopped",
+    "unreadable",
+    "backup_missing"
+  ].includes(phase);
   const warning = failed && (sealed || layout?.disk?.archive_exists) ? layout?.state === "archive_entry" && layout.process?.matches_target === true ? " \u6362\u5305\u672A\u5B8C\u6210\u3002\u5F53\u524D\u670D\u52A1\u4ECE app.asar \u542F\u52A8\uFF0Capp/ \u7684\u78C1\u76D8\u5199\u5165\u8BA1\u6570\u4E0D\u80FD\u7B97\u4F5C\u672C\u6B21\u5DF2\u52A0\u8F7D\u3002" : " \u6362\u5305\u672A\u5B8C\u6210\u3002\u5F53\u524D\u65E0\u6CD5\u786E\u8BA4\u5DF2\u52A0\u8F7D app/ \u4E2D\u7684\u4FEE\u6539\uFF0C\u8BF7\u52FF\u4EE5\u78C1\u76D8\u5199\u5165\u8BA1\u6570\u5224\u65AD\u3002" : "";
-  if (sealed || !confirmed || layout?.disk?.runtime_link !== void 0 && layout.disk.runtime_link !== false) {
+  if (sealed || failed || !confirmed || layout?.disk?.runtime_link !== void 0 && layout.disk.runtime_link !== false) {
     return h(
       "p",
       { className: "dshpp-warn", role: "status" },
+      handoff,
       note,
       diskNote,
       warning,
-      handoff,
       detail
     );
   }
@@ -14773,11 +15010,11 @@ function VersionNotice({ info }) {
     );
   }
   const backend = info?.plugin_version;
-  if (!backend || backend === "1.8.12") return null;
+  if (!backend || backend === "1.8.13") return null;
   return h(
     "p",
     { className: "dshpp-warn", role: "status" },
-    `\u5B98\u65B9\u7248\u672C ${backend}\uFF1B\u754C\u9762 ${"1.8.12"}\u3002\u4E24\u8005\u4E0D\u4E00\u81F4\u65F6\u8BBE\u7F6E\u53EF\u80FD\u4E0D\u751F\u6548\uFF0C\u8BF7\u66F4\u65B0\u5230\u540C\u4E00\u7248\u672C\u540E\u91CD\u542F DSH\u3002`
+    `\u5B98\u65B9\u7248\u672C ${backend}\uFF1B\u754C\u9762 ${"1.8.13"}\u3002\u4E24\u8005\u4E0D\u4E00\u81F4\u65F6\u8BBE\u7F6E\u53EF\u80FD\u4E0D\u751F\u6548\uFF0C\u8BF7\u66F4\u65B0\u5230\u540C\u4E00\u7248\u672C\u540E\u91CD\u542F DSH\u3002`
   );
 }
 function PurgePage() {
@@ -14818,7 +15055,7 @@ function PurgePage() {
           true ? h(
             "span",
             { className: "dshpp-page-ver" },
-            "\u793E\u533A\u7248 1.8.12"
+            "\u793E\u533A\u7248 1.8.13"
           ) : null
         )
       )
@@ -16003,7 +16240,7 @@ function NoticePage() {
 }
 function DetailSettings({ view } = {}) {
   if (view === "summary")
-    return h("span", null, "Purge \xB7 1.8.12");
+    return h("span", null, "Purge \xB7 1.8.13");
   return h("div", { className: "dshpp-detail-settings" }, h(NoticePage));
 }
 function PanelOverlays() {

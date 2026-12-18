@@ -6550,15 +6550,7 @@ export function buildEdits(repo = resolveRepo()) {
       replace: "    return db.prepare('SELECT id FROM asset WHERE segment_cidr = ? AND ip = ?').get(cidr, assetIp).id",
     },
 
-    // ── C2：currentHost() 认带运行时参数的打包 Desktop（审计 C2）──────
-    // argv[1] 是 --expose-internals 这类参数时，旧实现直接 packageAbove(argv[1])
-    // 拿到参数而不是入口，currentHost() 返回 ""，面板把宿主版本报成 unknown。
-    {
-      file: "lib/instance.js",
-      required: true,
-      find: '  const running = packageAbove(argv[1], reader);',
-      replace: "  // Packaged Desktop puts runtime flags before its entry. Only accept a\n  // verified main script, never a path passed as an application's argument.\n  /* [dsh-purge-plus] 打包 Desktop 把运行时参数放在入口之前：\n     argv = [... --expose-internals --max-http-header-size=262144 .../dsh-desktop-host/lib/index.js ...]。\n     旧实现直接 packageAbove(argv[1])，拿到的是参数而不是入口，currentHost() 返回 \"\"，\n     维护面板把宿主版本报成 unknown（真实应为 0.2.2-rc.5）。 */\n  if (argv[1]?.startsWith(\"-\")) {\n    let index = 1;\n    while (/^(?:--expose-internals|--max-http-header-size=\\d+)$/.test(argv[index])) index++;\n    const entry = argv[index];\n    if (!entry || !path.isAbsolute(entry) ||\n        !/[\\\\/]dsh-desktop-host[\\\\/]lib[\\\\/]index\\.js$/.test(entry)) return \"\";\n    const pkg = packageAbove(entry, reader);\n    if (pkg?.meta.name !== \"@deepseek-ai/dsh-desktop-host\" ||\n        !desktopResourcesForHost(installationOf(pkg)) ||\n        canonical(entry, reader) !== path.join(pkg.root, \"lib\", \"index.js\")) return \"\";\n    try { if (!reader.statSync(entry).isFile()) return \"\"; }\n    catch (error) { if ([\"ENOENT\", \"ENOTDIR\"].includes(error.code)) return \"\"; throw error; }\n    return installationOf(pkg);\n  }\n  const running = packageAbove(argv[1], reader);",
-    },
+    /* 1.8.13：打包 Desktop 的 argv 参数识别已由上游吸收，旧 C2 overlay 编辑移除，避免重复死代码。 */
 
     // ── P-7：installPreset 不再吞掉 #24 应用失败（审计 audit-patch 7）──
     // 整个 try 包住 readFileSync/writeFileSync，chmod 444 / 磁盘满也照常返回 installed。
@@ -6834,15 +6826,187 @@ export function buildEdits(repo = resolveRepo()) {
       replace: "export function writeSettings(root, patch) {\n  /* [dsh-purge-plus] 解析失败 ≠ 没有设置。文件被改坏时以 {} 为基底合并，\n     一次 saveMaxAgents 就把 stallMinutes 等其它设置整份抹掉（实测：\n     {stallMinutes:7} → 改坏 → saveMaxAgents(5) → 只剩 {maxAgents:5}）。\n     存在但读不出就拒绝写，让调用方看见错误而不是静默丢数据。 */\n  const file = settingsPathOf(root)\n  if (existsSync(file)) {\n    let parsed\n    try { parsed = JSON.parse(readFileSync(file, 'utf8')) } catch (error) {\n      throw new Error('settings.json 无法解析，拒绝写入以免覆盖其它设置：' + String((error && error.message) || error))\n    }\n    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {\n      throw new Error('settings.json 不是对象，拒绝写入以免覆盖其它设置')\n    }\n  }\n  const next = Object.assign({}, readSettings(root), patch)",
     },
 
-    // ── D4：证据账本哈希与落库值对齐（审计 D4）────────────────────────
-    // record() 用 sanitizeForHash 算 ev_id（undefined→null），落库却用
-    // JSON.stringify（丢掉 undefined 键）。读侧拿落库值重算必然不等，
-    // 一条就让 list()/计数器永久抛 integrity mismatch。
+    // ── 1.8.13：无 setup.sh 时提供独立、完整且不误导的修复建议 ──
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: " * @returns 一条中文建议（不含换行；命令都在反引号里）。拿不准时回退到 `SKILL_FIXES[skill]`，再回退到通用建议。\n */\nexport function fixesForIssue(issue) {",
+      replace: " * @returns 一条中文建议（不含换行；命令都在反引号里）。拿不准时回退到 `SKILL_FIXES[skill]`，再回退到通用建议。\n */\nfunction __plusFixesWithoutSetup(issue) {\n  const it = issue && typeof issue === 'object' ? issue : {}\n  const kind = typeof it.kind === 'string' ? it.kind : ''\n  const skill = typeof it.skill === 'string' ? it.skill : ''\n  const skillName = skill === '' ? '<技能名>' : skill\n  const parts = []\n  if (kind === 'path-missing') {\n    const tools = []\n    const seen = new Set()\n    for (const p of asArray(it.paths)) {\n      const name = toolNameOfPath(p)\n      if (name === null) continue\n      const canon = canonicalTool(name)\n      if (seen.has(canon)) continue\n      seen.add(canon)\n      tools.push({ name, canon, path: p })\n    }\n    if (tools.length > 0) {\n      const items = tools.map(({ name, canon, path }) => {\n        const fix = Object.prototype.hasOwnProperty.call(TOOL_FIXES, canon) ? TOOL_FIXES[canon] : null\n        const what = fix ? fix.what + '。' : ''\n        return '`' + name + '`（' + path + '）：' + what + '请在演练台「环境适配」页自检，按缺失项手动从该工具官方发布页获取对应平台二进制，放到这个路径并 `chmod +x`。'\n      })\n      parts.push('缺 ' + tools.length + ' 个工具，逐条补齐：' + items.join('；'))\n      parts.push('本版本不随包提供 setup.sh；「环境适配」页用于自检、工具路径配置与普通依赖安装，不会自动下载这些安全工具。')\n    }\n  } else if (kind === 'env-missing') {\n    const names = asArray(it.env)\n    if (names.length > 0) {\n      const items = names.map((n) => {\n        const hint = Object.prototype.hasOwnProperty.call(ENV_HINTS, n) ? ENV_HINTS[n] : '值由你自己提供'\n        return '`' + n + '`：`export ' + n + '=<值>`（' + hint + '）'\n      })\n      parts.push('缺环境变量：' + items.join('；') + '。')\n      parts.push('持久化：写进 `$DSH_HOME/.env`（一行一个 `NAME=值`，建议 `chmod 600`），改完重启 `dsh web` 当前进程才读得到；演练台「环境适配」页保存到 `$DSH_HOME/redteam/config.json`，供插件 preflight/工具读取，命令行仍需 `.env` 或 export。')\n    }\n  } else if (kind === 'placeholder') {\n    const ph = typeof it.placeholder === 'string' && it.placeholder.trim() !== '' ? it.placeholder.trim() : '外部基础设施地址'\n    parts.push('技能正文里 `' + ph + '` 还是占位符（说明本环境还没配 VPS）。')\n    parts.push('填法：手动写 `$DSH_HOME/.env` 的 `REDTEAM_VPS_HOST`（`用户@主机`）与 `REDTEAM_VPS_KEY`（私钥路径，默认 `$DSH_HOME/redteam/toolkit/vps/id_rsa`）并重启 `dsh web`；也可在「环境适配」页填写（保存到 `$DSH_HOME/redteam/config.json`）供插件读取，或直接编辑 `$DSH_HOME/skills/' + skillName + '.md` 把占位符替换成真实地址（私钥记得 `chmod 600`）。')\n  }\n  return parts.length > 0 ? parts.join(' ') : GENERIC_FIX\n}\nexport function fixesForIssue(issue) {",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "  const parts = []\n\n  if (kind === 'path-missing') {",
+      replace: "  const parts = []\n  if (!__plusSetupAvailable() && (kind === 'path-missing' || kind === 'env-missing' || kind === 'placeholder')) {\n    return __plusFixesWithoutSetup(it)\n  }\n\n  if (kind === 'path-missing') {",
+    },
+
+    // ── 1.8.13：首次使用技能不再无条件声称脚本会代写 .env ──
+    {
+      file: "skills/redteam/redteam-setup.md",
+      required: true,
+      find: "环境变量 `FOFA_KEY`，或写进 `$DSH_HOME/.env`（脚本会代写）",
+      replace: "环境变量 `FOFA_KEY`；或在 `$DSH_HOME/.env` 手动写入（有本地 `setup.sh` 时可由用户运行脚本代写）",
+    },
+    {
+      file: "skills/redteam/redteam-setup.md",
+      required: true,
+      find: "写进 `$DSH_HOME/.env`（脚本已 `chmod 600`）即可。",
+      replace: "手动写进 `$DSH_HOME/.env` 并执行 `chmod 600` 即可（有本地 `setup.sh` 时可自行运行它处理）。",
+    },
+
+    // ── 1.8.13：随包安装文档不再把上游版本写成 Plus 版本 ──
+    {
+      file: "docs/INSTALLATION.md",
+      required: true,
+      find: "当前版本 **1.8.13**。面向用户与协助安装的 Agent。",
+      replace: "本发行包基于 Community **1.8.13**；Plus 实际版本请以 package.json 为准。面向用户与协助安装的 Agent。",
+    },
+
+    // ── 1.8.13：隧道技能不再把已移除的 setup.sh 写成唯一配置入口 ──
+    {
+      file: "skills/redteam/chisel-tunnel.md",
+      required: true,
+      find: "> 首次由 `bash $DSH_HOME/redteam/setup.sh` 写入 `$DSH_HOME/.env`。每条命令前先 source 一次：",
+      replace: "> 演练台「环境适配」页保存到 `$DSH_HOME/redteam/config.json`（供插件读取）；命令行还需在 `$DSH_HOME/.env` 写入同名变量或手动 export，再 source 一次：",
+    },
+    {
+      file: "skills/redteam/chisel-tunnel.md",
+      required: true,
+      find: "> 没配过就跑一次 `setup.sh`（技能 `redteam-setup`），它同时会验证 SSH 连通性与载荷服务。",
+      replace: "> 没配过时到「环境适配」页填写，或按技能 `redteam-setup` 手动配置；SSH 连通性与载荷服务需自行验证（已有本地 `setup.sh` 时可自行运行）。",
+    },
+    {
+      file: "skills/redteam/frp-tunnel.md",
+      required: true,
+      find: "> 首次由 `bash $DSH_HOME/redteam/setup.sh` 写入 `$DSH_HOME/.env`。每条命令前先 source 一次：",
+      replace: "> 演练台「环境适配」页保存到 `$DSH_HOME/redteam/config.json`（供插件读取）；命令行还需在 `$DSH_HOME/.env` 写入同名变量或手动 export，再 source 一次：",
+    },
+    {
+      file: "skills/redteam/frp-tunnel.md",
+      required: true,
+      find: "> 没配过就跑一次 `setup.sh`（技能 `redteam-setup`），它同时会验证 SSH 连通性与载荷服务。",
+      replace: "> 没配过时到「环境适配」页填写，或按技能 `redteam-setup` 手动配置；SSH 连通性与载荷服务需自行验证（已有本地 `setup.sh` 时可自行运行）。",
+    },
+    {
+      file: "skills/redteam/shell-handler.md",
+      required: true,
+      find: "> 首次由 `bash $DSH_HOME/redteam/setup.sh` 写入 `$DSH_HOME/.env`。每条命令前先 source 一次：",
+      replace: "> 演练台「环境适配」页保存到 `$DSH_HOME/redteam/config.json`（供插件读取）；命令行还需在 `$DSH_HOME/.env` 写入同名变量或手动 export，再 source 一次：",
+    },
+    {
+      file: "skills/redteam/shell-handler.md",
+      required: true,
+      find: "> 没配过就跑一次 `setup.sh`（技能 `redteam-setup`），它同时会验证 SSH 连通性与载荷服务。",
+      replace: "> 没配过时到「环境适配」页填写，或按技能 `redteam-setup` 手动配置；SSH 连通性与载荷服务需自行验证（已有本地 `setup.sh` 时可自行运行）。",
+    },
+
+    // ── 1.8.13：旧 setup.sh 不再随 npm 包分发，缺失时修复建议改走环境适配页 ──
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: " * （当列表项渲染不会塌）；回退到 `SKILL_FIXES` 时可能带换行 —— 技能文案允许 1–3 行。\n */\n\n/** 仓库自带的一键修复入口（工具下载、FOFA_KEY/VPS 引导都在这一个脚本里）。 */\nconst SETUP = 'bash $DSH_HOME/redteam/setup.sh --yes'",
+      replace: " * （当列表项渲染不会塌）；回退到 `SKILL_FIXES` 时可能带换行 —— 技能文案允许 1–3 行。\n */\n\nimport { existsSync as __plusSetupExistsSync } from 'node:fs'\nimport { homedir as __plusSetupHomedir } from 'node:os'\nimport { join as __plusSetupJoin, resolve as __plusSetupResolve } from 'node:path'\n\n/** 仓库自带的一键修复入口（工具下载、FOFA_KEY/VPS 引导都在这一个脚本里）。 */\nconst SETUP = 'bash $DSH_HOME/redteam/setup.sh --yes'\nconst __PLUS_NO_SETUP = '在「环境适配」页自检并手动补齐缺失项（当前版本不随包提供 setup.sh）'\nfunction __plusSetupAvailable() {\n  const homes = []\n  if (process.env.DSH_HOME) homes.push(process.env.DSH_HOME)\n  try { homes.push(__plusSetupResolve(__plusSetupHomedir(), '.dsh')) } catch {}\n  return homes.some((home) => __plusSetupExistsSync(__plusSetupJoin(home, 'redteam', 'setup.sh')))\n}",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "const GENERIC_FIX = '由用户执行 `' + SETUP + '` 补齐工具与配置（幂等，可反复跑；缺的会下载，损坏的会删掉重下），'\n  + '改了 `$DSH_HOME/.env` 后重启 `dsh web` 才生效；仍不行就重新安装 redteam 插件再体检一次。'",
+      replace: "const GENERIC_FIX = '由用户在演练台「环境适配」页自检并补齐缺失项（本版本不随包提供 setup.sh；已有本地脚本可自行运行）。'\n  + '改了 `$DSH_HOME/.env` 后重启 `dsh web` 才生效；仍不行就重新安装 redteam 插件再体检一次。'",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "  'redteam-setup': '环境脚本在 `$DSH_HOME/redteam/setup.sh`；没有这个文件说明是 npm 版，去项目 GitHub Release 下载 '\n    + '`dsh-redteam-mode-<版本>-toolkit.tar.gz`，解压后由用户自己执行其中的 README 步骤。\\n'",
+      replace: "  'redteam-setup': '环境脚本不在 npm 包内；已有本地 `$DSH_HOME/redteam/setup.sh` 时可由用户自行运行，没有时在演练台「环境适配」页自检并手动补齐，不自动下载替代品。\\n'",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "  if (parts.length === 0) parts.push(skillHint !== '' ? skillHint : GENERIC_FIX)\n  return parts.join(' ')",
+      replace: "  if (parts.length === 0) parts.push(skillHint !== '' ? skillHint : GENERIC_FIX)\n  let text = parts.join(' ')\n  if (!__plusSetupAvailable()) text = text.split(SETUP).join(__PLUS_NO_SETUP)\n  return text",
+    },
+
+    // ── 1.8.13：脚本存在性只认实际生效 home，工具建议区分二进制与脚本，技能路径指向 redteam/skills ──
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "function __plusSetupAvailable() {\n  const homes = []\n  if (process.env.DSH_HOME) homes.push(process.env.DSH_HOME)\n  try { homes.push(__plusSetupResolve(__plusSetupHomedir(), '.dsh')) } catch {}\n  return homes.some((home) => __plusSetupExistsSync(__plusSetupJoin(home, 'redteam', 'setup.sh')))\n}",
+      replace: "function __plusSetupAvailable() {\n  const home = process.env.DSH_HOME || __plusSetupResolve(__plusSetupHomedir(), '.dsh')\n  return __plusSetupExistsSync(__plusSetupJoin(home, 'redteam', 'setup.sh'))\n}",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "请在演练台「环境适配」页自检，按缺失项手动从该工具官方发布页获取对应平台二进制，放到这个路径并 `chmod +x`。",
+      replace: "请在演练台「环境适配」页自检，按该工具说明或官方发布页手动补齐到该路径并 `chmod +x`（二进制工具取对应平台发布包；包装/启动脚本按技能正文自行创建）。",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "供插件读取，或直接编辑 `$DSH_HOME/skills/' + skillName + '.md`",
+      replace: "供插件读取，或直接编辑 `$DSH_HOME/redteam/skills/' + skillName + '.md`",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "也可手动写 `$DSH_HOME/.env` 后重启 `dsh web`，或直接编辑 `$DSH_HOME/skills/' + skillName + '.md`，把占位符替换成真实地址",
+      replace: "也可手动写 `$DSH_HOME/.env` 后重启 `dsh web`，或直接编辑 `$DSH_HOME/redteam/skills/' + skillName + '.md`，把占位符替换成真实地址",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "`$DSH_HOME/skills/fscan-intranet.md`",
+      replace: "`$DSH_HOME/redteam/skills/fscan-intranet.md`",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "`$DSH_HOME/skills/gogo-intranet.md`",
+      replace: "`$DSH_HOME/redteam/skills/gogo-intranet.md`",
+    },
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "`$DSH_HOME/skills/vps-reverse-shell.md`",
+      replace: "`$DSH_HOME/redteam/skills/vps-reverse-shell.md`",
+    },
+
+    {
+      file: "lib/redteam/skill-fixes.js",
+      required: true,
+      find: "      const items = tools.map(({ name, canon, path }) => {\n        const fix = Object.prototype.hasOwnProperty.call(TOOL_FIXES, canon) ? TOOL_FIXES[canon] : null\n        const what = fix ? fix.what + '。' : ''\n        return '`' + name + '`（' + path + '）：' + what + '请在演练台「环境适配」页自检，按该工具说明或官方发布页手动补齐到该路径并 `chmod +x`（二进制工具取对应平台发布包；包装/启动脚本按技能正文自行创建）。'\n      })",
+      replace: "      const items = tools.map(({ name, canon, path }) => {\n        const fix = Object.prototype.hasOwnProperty.call(TOOL_FIXES, canon) ? TOOL_FIXES[canon] : null\n        const what = fix ? fix.what + '。' : ''\n        let advice = '请在演练台「环境适配」页自检，按该工具说明或官方发布页手动补齐到该路径（按工具类型获取对应发布包/源码/脚本，仅在需要直接执行文件时 `chmod +x`）'\n        if (canon === 'nuclei-templates') advice = '请运行 `nuclei -update-templates`，或按官方模板仓库说明手动放置模板文件（无需 `chmod +x`）'\n        else if (canon === 'oneforall') advice = '请按技能 `recon-pipeline` 手动获取 OneForAll 源码并创建 `.venv`（目录无需 `chmod +x`）'\n        else if (canon === 'dirsearch') advice = '请从官方 releases 获取源码包并放到该目录，按技能确认启动脚本可执行（目录本身无需 `chmod +x`）'\n        else if (canon === 'behinder' || canon === 'godzilla' || canon === 'antsword') advice = '请从对应官方发布页获取客户端/jar/Loader，按技能 `webshell-toolkit` 放到该目录（无需 `chmod +x`）'\n        else if (canon === 'kimi-webbridge') advice = '请按技能 `kimi-webbridge` 安装并启用本地守护进程（不是单个二进制，无需 `chmod +x`）'\n        else if (canon === 'pd-httpx' || canon === 'kimi-chrome') advice = '包装/启动脚本请按技能正文创建到该路径并 `chmod +x`（不是从发布页下载二进制）'\n        return '`' + name + '`（' + path + '）：' + what + advice + '。'\n      })",
+    },
+
+    // ── D4 残余（1.8.13）：limitations / supporting_ev_ids 也走同一清洗 ──
     {
       file: "lib/redteam/evidence-ledger.mjs",
       required: true,
-      find: '    const ev_id = semanticId({operation, parameters, result, confidence, authority, limitations, supporting_ev_ids})',
-      replace: "    /* [dsh-purge-plus] 哈希必须基于**真正落库的值**：JSON.stringify 会丢掉\n       undefined 键，而 canonicalize 把 undefined 渲染成字符串 \"undefined\" ——\n       两边算出的 ev_id 不同，读侧 parseEvidenceRow 立刻抛 integrity mismatch，\n       一条就把整本账永久锁死。JSON 往返一次即对齐。 */\n    const roundTrip = (v) => { const s = JSON.stringify(v); return s === undefined ? null : JSON.parse(s) }\n    const ev_id = semanticId({\n      operation,\n      parameters: roundTrip(parameters),\n      result: roundTrip(result),\n      confidence,\n      authority,\n      limitations: roundTrip(limitations),\n      supporting_ev_ids: roundTrip(supporting_ev_ids),\n    })",
+      find: `    const cleanParameters = sanitizeForHash(parameters)
+    const cleanResult = sanitizeForHash(result)
+    const ev_id = semanticId({operation, parameters: cleanParameters, result: cleanResult, confidence, authority, limitations, supporting_ev_ids})`,
+      replace: `    const cleanParameters = sanitizeForHash(parameters)
+    const cleanResult = sanitizeForHash(result)
+    /* [dsh-purge-plus] 上游 1.8.13 只清洗 parameters/result；可选数组里的 undefined/
+       函数/BigInt 会让落库 JSON 与哈希输入分叉，一条记录就锁死整本账。 */
+    const cleanLimitations = sanitizeForHash(limitations)
+    const cleanSupporting = sanitizeForHash(supporting_ev_ids)
+    const ev_id = semanticId({operation, parameters: cleanParameters, result: cleanResult, confidence, authority, limitations: cleanLimitations, supporting_ev_ids: cleanSupporting})`,
+    },
+    {
+      file: "lib/redteam/evidence-ledger.mjs",
+      required: true,
+      find: `          JSON.stringify(limitations),
+          JSON.stringify(supporting_ev_ids),`,
+      replace: `          JSON.stringify(cleanLimitations),
+          JSON.stringify(cleanSupporting),`,
+    },
+    {
+      file: "lib/redteam/evidence-ledger.mjs",
+      required: true,
+      find: `  return evidenceId({operation, parameters: sanitizeForHash(parameters), result: sanitizeForHash(result),
+    confidence, authority, limitations, supporting_ev_ids: [...supporting_ev_ids].sort()})`,
+      replace: `  return evidenceId({operation, parameters: sanitizeForHash(parameters), result: sanitizeForHash(result),
+    confidence, authority, limitations: sanitizeForHash(limitations), supporting_ev_ids: [...sanitizeForHash(supporting_ev_ids)].sort()})`,
     },
 
     // ── D1：缓存句柄跟随库文件（审计 D1）──────────────────────────────
@@ -6994,7 +7158,10 @@ export function buildEdits(repo = resolveRepo()) {
         "  const request = (async () => {\n" +
         "    const res = await fetch(apiUrl(\"/redteam/api\"), {\n" +
         "      method: \"POST\",\n" +
-        "      headers: { \"content-type\": \"application/json\" },\n" +
+        "      headers: {\n" +
+        "        \"content-type\": \"application/json\",\n" +
+        "        ...(req && req.op === \"ordinaryInstall\" ? { \"x-purge-action\": \"ordinaryInstall\" } : {})\n" +
+        "      },\n" +
         "      body: JSON.stringify(req),\n" +
         "      signal: controller.signal\n" +
         "    });\n" +
@@ -7030,7 +7197,7 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: '  const api = (req) => fetch(apiUrl("/redteam/api"), {\n    method: "POST",\n    headers: { "content-type": "application/json" },\n    body: JSON.stringify(req)\n  }).then(async (res) => {\n    const text = await res.text().catch(() => "");\n    let data = null;\n    try {\n      data = text ? JSON.parse(text) : null;\n    } catch {\n      return {\n        ok: false,\n        error: res.status + " non-json: " + String(text).slice(0, 120)\n      };\n    }\n    if (!res.ok) {\n      return Object.assign({}, data || {}, {\n        ok: false,\n        error: data && (data.error || data.message) || res.status + " " + res.statusText\n      });\n    }\n    return data;\n  });',
+      find: '  const api = (req) => fetch(apiUrl("/redteam/api"), {\n    method: "POST",\n    headers: {\n      "content-type": "application/json",\n      ...req.op === "ordinaryInstall" ? { "x-purge-action": "ordinaryInstall" } : {}\n    },\n    body: JSON.stringify(req)\n  }).then(async (res) => {\n    const text = await res.text().catch(() => "");\n    let data = null;\n    try {\n      data = text ? JSON.parse(text) : null;\n    } catch {\n      return {\n        ok: false,\n        error: res.status + " non-json: " + String(text).slice(0, 120)\n      };\n    }\n    if (!res.ok) {\n      return Object.assign({}, data || {}, {\n        ok: false,\n        error: data && (data.error || data.message) || res.status + " " + res.statusText\n      });\n    }\n    return data;\n  });',
       replace: "  const api = (req) => redteamApiRequest(req);",
     },
     {

@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **564 条**（required 564 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **588 条**（required 588 / required:false 0）
 //       - snippet 注入点：§3c **57 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -123,8 +123,8 @@ for (const rel of ["lib/redteam/client.js"]) {
    脚本、150+ 篇上游维护/发布文档、locale 目录、市场元数据，合计约 3 MB（过半 tgz）。
    保留规则只有一条：运行期有引用才留下（逐个 grep 产物 lib/bin/client.js 取证，
    清单与证据见 docs/refactor/02-r2-trim.md）：
-   · scripts/ 只留 redteam-setup.sh（installSetupScript 的落盘源）与
-     export-engagement-report.mjs（导出报告 CLI）—— §2d 会把本仓验收脚本
+   · scripts/ 只留 export-engagement-report.mjs（导出报告 CLI）；上游 1.8.13 已从
+     npm 发行物排除可选旧脚本 redteam-setup.sh，缺失属正常 —— §2d 会把本仓验收脚本
      重新拷进来，这里先整目录清掉，不留「两份 scripts」；
    · docs/ 只留许可硬约束两件（docs/LICENSING.md §2「绝不能删」）与
      INSTALLATION.md（lib/install-registry.js 的报错文案指到它）；
@@ -145,7 +145,7 @@ for (const rel of ["lib/redteam/client.js"]) {
     }
     log(`✓ ${rel}/ 裁剪 ${dropped} 项（保留 ${keep.length}：${keep.join("、")}）`);
   };
-  trimDir("scripts", ["redteam-setup.sh", "export-engagement-report.mjs"]);
+  trimDir("scripts", ["export-engagement-report.mjs"]);
   trimDir("docs", ["redteam-upstream-LICENSE", "redteam-upstream-DISCLOSURE", "INSTALLATION.md"]);
   /* AGENTS.md 也裁掉（R41 gates F9）：它是上游 community 的维护者指南，
      版本/目标/包名/命令全是 community 的，随包只会误导在包目录里干活的 agent。
@@ -1031,14 +1031,14 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 (0.3.0-rc.2 Web host verified; newer versions follow anchor/self-check diagnostics)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.13 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
-pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1" };
+pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0" };
 pkg.dsh = pkg.dsh || {};
 pkg.dsh.compatibility = pkg.dsh.compatibility || {};
-pkg.dsh.compatibility.dsh = ">=0.3.0-rc.1";
-pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible", "0.3.0-rc.3": "compatible" };
+pkg.dsh.compatibility.dsh = ">=0.3.0-rc.1 <0.4.0-0";
+pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible", "0.3.0-rc.3": "compatible", "0.3.0-rc.4": "compatible" };
 if (pkg.dsh.client?.inject) {
   pkg.dsh.client.inject = pkg.dsh.client.inject.map(name =>
     name === "@deepseek-ai/dsh-client-runtime" ? "@deepseek-ai/dsh-client-ui-react" : name);
@@ -1051,9 +1051,9 @@ pkg.plus = {
      固定成常量即可让发布哈希可复现。 */
   generatedAt: "2020-01-01T00:00:00.000Z",
   dshCompat: {
-    host: "0.3.0-rc.2",
+    host: "0.3.0-rc.3",
     claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.2 Web host live verification on 2026-12-16",
+    verifiedOn: "DSH 0.3.0-rc.3 live verification on 2026-12-17; upstream 1.8.13 declares 0.3.0-rc.4 support",
     evidenceInRepo: false,
   },
 };
