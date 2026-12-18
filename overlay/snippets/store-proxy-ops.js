@@ -4,20 +4,21 @@
     if (op === 'proxyPoolGet') return Object.assign({ ok: true }, store.proxyPoolSnapshot())
     if (op === 'proxyPoolSave') {
       const settings = req.settings && typeof req.settings === 'object' ? req.settings : req
-      return Object.assign({ ok: true }, store.proxyPoolSavePolicy(settings))
+      return Object.assign({ ok: true }, store.proxyPoolSavePolicy(settings), store.proxyPoolSnapshot())
     }
     if (op === 'proxyProfileSave') {
       const profile = req.profile && typeof req.profile === 'object' ? req.profile : req
-      return Object.assign({ ok: true }, store.proxyProfileSave(profile))
+      return Object.assign({ ok: true }, store.proxyProfileSave(profile), store.proxyPoolSnapshot())
     }
-    if (op === 'proxyProfileDelete') return Object.assign({ ok: true }, store.proxyProfileDelete(req.id))
-    if (op === 'proxyProfilesDelete') return Object.assign({ ok: true }, store.proxyProfilesDelete(req.ids))
+    if (op === 'proxyProfileDelete') return Object.assign({ ok: true }, store.proxyProfileDelete(req.id), store.proxyPoolSnapshot())
+    if (op === 'proxyProfilesDelete') return Object.assign({ ok: true }, store.proxyProfilesDelete(req.ids), store.proxyPoolSnapshot())
     if (op === 'proxyPoolImport') {
-      return Object.assign({ ok: true }, store.proxyPoolImport(typeof req.yaml === 'string' ? req.yaml : '', { replace: req.replace === true }))
+      const out = store.proxyPoolImport(typeof req.yaml === 'string' ? req.yaml : '', { replace: req.replace === true })
+      return Object.assign({ ok: out.importedCount > 0 || out.warnings.length === 0 }, out, store.proxyPoolSnapshot(), out.importedCount > 0 ? {} : { error: '没有可导入的代理节点' })
     }
     if (op === 'proxyConfigImport') {
       /* 只解析、不写盘：面板先给预览（candidates），用户挑完再 proxyPoolImport。 */
       const parsed = store.proxyConfigParse(typeof req.yaml === 'string' ? req.yaml : '')
       return Object.assign({ ok: parsed.ok }, parsed)
     }
-    if (op === 'proxyPoolDisconnect') return Object.assign({ ok: true }, store.proxyPoolDisconnect())
+    if (op === 'proxyPoolDisconnect') return Object.assign({ ok: true }, store.proxyPoolDisconnect(), store.proxyPoolSnapshot())

@@ -130,6 +130,7 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 | `lib/update.js` | `const REPO = ""`（`update.js:12`），升级通道整体失效；本仓库用 community 的更新子系统 |
 | 16 个 `.css` | **不是死资产**：`scripts/build-client.mjs:62-66` 把它们逐个读进 `PURGE_CSS` 常量并嵌入 safe 的 client.js。不移植的真实原因是样式体系与 DOM 结构不同（community 面板没有对应的类名与层级），搬过来是零命中的样式表 |
 | `#89/#90/#91` | 见下方专节：`#89` 在本基座上是空操作，`#90/#91` 的注入已被 `#88` 覆盖、其附加替换与本包注入格式冲突。只把它们的**契约宽容**（string/function 双认）取过来，落在本仓库的 `#209` |
+| `#100` 的第 1、3 条 intro | 第 1 条会把 `REPLACEMENT_AGENT_INSTRUCTIONS_INTRO` 的强句直接覆盖 community `#2` 的「替换稿不压过 system」护栏，并让 `#2` 从 applied 变 drifted；第 3 条会替换 community `#3` 的唯一 marker 并删掉「不覆盖 system/developer/user」语义。第 2、4 条零冲突，已拆成 `#213/#214` 移植 |
 
 ### 未移植 safe `#89/#90/#91`（provider 系统角色）—— 逐条核过
 

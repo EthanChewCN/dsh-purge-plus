@@ -17,7 +17,7 @@
  */
 
 /** 需要本地引擎才能用的协议；其余可以直连（改命令行 `--proxy` 参数即可）。 */
-const ENGINE_PROTOCOLS = new Set(['vmess', 'vless', 'hysteria', 'hysteria2', 'tuic', 'ssr'])
+const ENGINE_PROTOCOLS = new Set(['ss', 'trojan', 'vmess', 'vless', 'hysteria', 'hysteria2', 'tuic', 'ssr'])
 
 /** Clash 的 type 值 → 我们用的短协议名。 */
 const TYPE_MAP = {
@@ -156,6 +156,9 @@ function parseClashProxies(source, warnings) {
   let inProxies = false
   let current = null
   let label = ''
+  let single = null
+  let inSingle = false
+  let mixedPort = 0
 
   const flush = () => {
     if (!current) return
@@ -168,8 +171,24 @@ function parseClashProxies(source, warnings) {
     if (/^\s*#/.test(line) || line.trim() === '') continue
     const topKey = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/)
     if (topKey) {
+      if (inSingle && topKey[1] !== 'proxy') { inSingle = false }
       /* 回到顶层：离开 proxies 段。 */
       if (inProxies && topKey[1] !== 'proxies') { flush(); inProxies = false }
+      if (topKey[1] === 'mixed-port' || topKey[1] === 'mixedPort') {
+        mixedPort = parsePort(topKey[2])
+        continue
+      }
+      if (topKey[1] === 'proxy') {
+        const rest = topKey[2].trim()
+        if (rest.startsWith('{')) {
+          single = parseFlowMap(rest.replace(/^\{/, '').replace(/\}\s*$/, ''))
+          inSingle = false
+        } else {
+          single = {}
+          inSingle = true
+        }
+        continue
+      }
       if (topKey[1] === 'proxies') {
         inProxies = true
         /* 支持 `proxies: [{...}, {...}]` 的整行写法 */
@@ -186,7 +205,12 @@ function parseClashProxies(source, warnings) {
       }
       continue
     }
-    if (!inProxies) continue
+    if (!inProxies && !inSingle) continue
+
+    if (inSingle) {
+      const kv = line.match(/^\s+([A-Za-z0-9_-]+):\s*(.*)$/)
+      if (kv) { single[kv[1]] = yamlScalar(kv[2]); continue }
+    }
 
     const flow = line.match(/^\s*-\s*\{(.*)\}\s*$/)
     if (flow) {
@@ -214,6 +238,14 @@ function parseClashProxies(source, warnings) {
     if (/^\S/.test(line)) { flush(); inProxies = false }
   }
   flush()
+  if (single && Object.keys(single).length > 0) {
+    const got = candidateOf(single, warnings, 'proxy')
+    if (got) candidates.push(got)
+  } else if (candidates.length === 0 && mixedPort > 0) {
+    /* Safe 的示例把 mixed-port 当成本机代理入口；没有 proxies 段时按本机 SOCKS5 收下。 */
+    const got = candidateOf({ name: 'mixed-port ' + mixedPort, type: 'socks5', server: '127.0.0.1', port: mixedPort }, warnings, 'mixed-port')
+    if (got) candidates.push(got)
+  }
   return candidates
 }
 
@@ -332,7 +364,7 @@ export function parseProxyConfig(raw) {
   let format = ''
   let decodedFromSubscription = false
 
-  if (/^\s*proxies\s*:/m.test(body)) {
+  if (/^\s*(?:proxies|proxy|mixed-port|mixedPort)\s*:/m.test(body)) {
     format = 'clash'
   } else if (/^[a-z0-9+.-]+:\/\//im.test(body)) {
     format = 'uri-list'
@@ -344,7 +376,7 @@ export function parseProxyConfig(raw) {
     }
     body = decoded
     decodedFromSubscription = true
-    format = /^\s*proxies\s*:/m.test(body) ? 'clash' : 'uri-list'
+    format = /^\s*(?:proxies|proxy|mixed-port|mixedPort)\s*:/m.test(body) ? 'clash' : 'uri-list'
   }
 
   let candidates = format === 'clash' ? parseClashProxies(body, warnings) : []

@@ -105,7 +105,7 @@ function looksLikeTemplates(dir) {
   return countYaml(dir, 20) >= 20
 }
 
-function discoverTemplates(homes) {
+function discoverTemplates(homes, extraRoots = []) {
   const extra = [
     join(homedir(), '.local', 'nuclei-templates'),
     join(homedir(), 'nuclei-templates'),
@@ -114,8 +114,8 @@ function discoverTemplates(homes) {
     '/opt/nuclei-templates',
   ]
   const cands = []
-  for (const home of homes) {
-    const root = join(home, 'redteam')
+  const roots = [...extraRoots, ...homes.map((home) => join(home, 'redteam'))]
+  for (const root of roots) {
     cands.push(join(root, 'toolkit', 'nuclei-templates'))
     try {
       const cfg = loadPlatformConfig(root)
@@ -531,9 +531,10 @@ function writeConfig(root, templatesDir) {
 export async function ensureRedteamRuntime(options = {}) {
   const download = options.download !== false
   const timeoutMs = Number(options.timeoutMs) > 0 ? Number(options.timeoutMs) : 180000
-  const homes = collectHomes()
-  const primaryHome = homes[0]
-  const primaryRoot = join(primaryHome, 'redteam')
+  const explicitRoot = typeof options.root === 'string' && options.root.trim() ? options.root.trim() : (String(process.env.REDTEAM_HOME || '').trim() || '')
+  const homes = explicitRoot ? [] : collectHomes()
+  const roots = explicitRoot ? [explicitRoot] : homes.map((home) => join(home, 'redteam'))
+  const primaryRoot = roots[0]
   mkdirSync(primaryRoot, { recursive: true })
   logLine(primaryRoot, 'ensure start download=' + download)
 
@@ -542,7 +543,7 @@ export async function ensureRedteamRuntime(options = {}) {
     logLine(primaryRoot, 'kb fail: ' + String(error && error.message ? error.message : error))
   }
 
-  let templatesDir = discoverTemplates(homes)
+  let templatesDir = discoverTemplates(homes, explicitRoot ? [explicitRoot] : [])
   let templatesDownloaded = false
   let templatesError = ''
   const dest = templatesDir || join(primaryRoot, 'toolkit', 'nuclei-templates')
@@ -575,8 +576,7 @@ export async function ensureRedteamRuntime(options = {}) {
     }
   }
 
-  for (const home of homes) {
-    const root = join(home, 'redteam')
+  for (const root of roots) {
     mkdirSync(root, { recursive: true })
     mkdirSync(join(root, 'toolkit'), { recursive: true })
     mkdirSync(join(root, 'pocs'), { recursive: true })

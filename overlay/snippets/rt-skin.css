@@ -667,3 +667,21 @@
 .rt-full:-webkit-full-screen {
   background: var(--rt-bg-base) !important;
 }
+
+/* [dsh-purge-plus] #redteam-full 回退窗口：宿主容器的 container-type 会成为
+   fixed 定位的包含块，必须临时解除，否则 .rt-full 只铺满右栏而不是整窗。 */
+body.rt-full-body { overflow: hidden !important; }
+body.rt-full-body :is(.dshpp-page, .dshpp-native, .dshpp-native-drill) {
+  contain: none !important;
+  container: none !important;
+  overflow: visible !important;
+  height: auto !important;
+  min-height: 0 !important;
+}
+body.rt-full-body .rt-full {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  z-index: 10060 !important;
+}

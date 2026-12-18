@@ -63,9 +63,9 @@ function kevExistingPath(root) {
 }
 
 /** 规范化：CISA 原始载荷（vulnerabilities[]）与 safe 规范化后的（items[]）都认。 */
-function normalizeKevData(raw) {
+function normalizeKevData(raw, fetchedFallback = 0) {
   if (!raw || typeof raw !== 'object') return { fetched_at: 0, count: 0, items: [] }
-  if (Array.isArray(raw.items)) return raw
+  if (Array.isArray(raw.items)) return Object.assign({}, raw, { fetched_at: Number(raw.fetched_at || fetchedFallback || 0) })
   const vulns = Array.isArray(raw.vulnerabilities) ? raw.vulnerabilities : []
   const items = vulns
     .map((v) => ({
@@ -79,10 +79,17 @@ function normalizeKevData(raw) {
     }))
     .filter((x) => x.cve)
   return {
-    fetched_at: Date.parse(raw.dateReleased || '') || 0,
+    fetched_at: Number(raw.fetched_at || fetchedFallback || Date.parse(raw.dateReleased || '') || 0),
     count: items.length,
     items,
   }
+}
+
+function kevMetaFetchedAt(path) {
+  try {
+    const meta = JSON.parse(readFileSync(String(path).replace(/\.json$/i, '.meta.json'), 'utf8'))
+    return Date.parse(meta.fetched_at || '') || 0
+  } catch { return 0 }
 }
 
 /** 进程内缓存：{ root → { mtimeMs, data } }，避免每次检索都读 1.6 万条 JSON。 */
@@ -161,7 +168,7 @@ export function kevStatus(root) {
   try {
     const stat = statSync(path)
     const cached = memo.get(root)
-    const data = cached && cached.mtimeMs === stat.mtimeMs ? cached.data : normalizeKevData(JSON.parse(readFileSync(path, 'utf8')))
+    const data = cached && cached.mtimeMs === stat.mtimeMs ? cached.data : normalizeKevData(JSON.parse(readFileSync(path, 'utf8')), kevMetaFetchedAt(path))
     if (!cached || cached.mtimeMs !== stat.mtimeMs) memo.set(root, { mtimeMs: stat.mtimeMs, data })
     const ageHours = Math.max(0, (Date.now() - Number(data.fetched_at || 0)) / 3600000)
     return {

@@ -3917,8 +3917,8 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/redteam/store-core.js",
       required: true,
       find:
-        "    /* 没选靶标时：提示词回内置默认；只读查询回空结果。不要抛英文 engagement required。 */\n",
-      replace: SNIP("store-proxy-ops.js") + "\n    /* 没选靶标时：提示词回内置默认；只读查询回空结果。不要抛英文 engagement required。 */\n",
+        "    /* 没选靶标时：提示词回内置默认；只读查询回空结果。不要抛英文 engagement required。 */\n    let id = typeof req.engagement === 'string' ? req.engagement.trim() : ''\n",
+      replace: SNIP("store-proxy-ops.js") + "\n    /* 没选靶标时：提示词回内置默认；只读查询回空结果。不要抛英文 engagement required。 */ /* [dsh-purge-plus-262] */\n    let id = typeof req.engagement === 'string' ? req.engagement.trim() : ''\n",
     },
     {
       file: "lib/redteam/store-core.js",
@@ -3929,22 +3929,22 @@ export function buildEdits(repo = resolveRepo()) {
         "  /* [dsh-purge-plus] 代理池：要真连 TCP 的 4 个 op。同步 dispatch 里做不了网络等待，\n" +
         "     所以放异步路径；失败一律 ok:false + 原因，不返回「已连接」。 */\n" +
         "  if (req.op === 'proxyProfileTest') {\n" +
-        "    try { return Object.assign({ ok: true }, await store.proxyProfileTest(req.id, { timeoutMs: req.timeout_ms })) }\n" +
+        "    try { const profileId = req.id !== undefined ? req.id : (req.profile && req.profile.id); const out = await store.proxyProfileTest(profileId, { timeoutMs: req.timeout_ms }); return Object.assign({ ok: out.ok !== false }, out, store.proxyPoolSnapshot()) }\n" +
         "    catch (e) { return { ok: false, error: String((e && e.message) || e) } }\n" +
         "  }\n" +
         "  if (req.op === 'proxyPoolTest') {\n" +
-        "    try { return Object.assign({ ok: true }, await store.proxyPoolTest(req.ids, { timeoutMs: req.timeout_ms })) }\n" +
+        "    try { const out = await store.proxyPoolTest(req.ids, { timeoutMs: req.timeout_ms }); return Object.assign({ ok: out.ok !== false }, out, store.proxyPoolSnapshot()) }\n" +
         "    catch (e) { return { ok: false, error: String((e && e.message) || e) } }\n" +
         "  }\n" +
         "  if (req.op === 'proxyProfileConnect') {\n" +
-        "    try { return Object.assign({ ok: true }, await store.proxyProfileConnect(req.id, { timeoutMs: req.timeout_ms })) }\n" +
+        "    try { const out = await store.proxyProfileConnect(req.id, { timeoutMs: req.timeout_ms }); return Object.assign({ ok: true }, out, store.proxyPoolSnapshot()) }\n" +
         "    catch (e) { return { ok: false, error: String((e && e.message) || e) } }\n" +
         "  }\n" +
         "  if (req.op === 'proxyPoolConnect') {\n" +
-        "    try { return Object.assign({ ok: true }, await store.proxyPoolConnect({ ids: req.ids, timeoutMs: req.timeout_ms })) }\n" +
+        "    try { const out = await store.proxyPoolConnect({ ids: req.ids, timeoutMs: req.timeout_ms }); return Object.assign({ ok: true }, out, store.proxyPoolSnapshot()) }\n" +
         "    catch (e) { return { ok: false, error: String((e && e.message) || e) } }\n" +
         "  }\n" +
-        "  return dispatch(store, req)\n}",
+        "  return dispatch(store, req) /* [dsh-purge-plus-263] */\n}",
     },
     // ══ AF. 数据目录铺底（safe 2.0.2 bootstrap-runtime.js）═════════════════
     // 666 行的编排：知识库 DDL、pocs/toolkit、平台配置、nuclei 模板三种协议
@@ -4712,18 +4712,7 @@ export function buildEdits(repo = resolveRepo()) {
         "      return Object.assign({ ok: true }, store.searchTemplates(tq, Math.min(Number(req.limit) || 40, 200), toff))\n" +
         "    }\n",
     },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "      return Object.assign({ ok: true }, store.proxyPoolImport(typeof req.yaml === 'string' ? req.yaml : '', { replace: req.replace === true }))\n",
-      replace:
-        "      const imported = store.proxyPoolImport(typeof req.yaml === 'string' ? req.yaml : '', { replace: req.replace === true })\n" +
-        "      /* [dsh-purge-plus] ok 要反映「有没有真的导进来」：空配置或全部重复时\n" +
-        "         原先也回 ok:true，面板会显示「已加入 0 个节点」像是成功了。\n" +
-        "         warnings 里已经逐条说明原因。 */\n" +
-        "      return Object.assign({}, imported, { ok: imported.importedCount > 0 })\n",
-    },
+    /* [dsh-purge-plus] proxyPoolImport 的快照返回与 ok 口径已在 store-proxy-ops.js snippet 内实现，此处无需链式编辑。 */
     {
       file: "lib/redteam/store-core.js",
       required: true,
@@ -4924,46 +4913,11 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/redteam/store-core.js",
       required: true,
       find:
-        "    const before = Object.assign({}, state.policy)\n" +
-        "    state.policy = {\n",
-      replace:
-        "    const before = Object.assign({}, state.policy)\n" +
-        "    /* [dsh-purge-plus] 只改调用方**真的给过**的字段。\n" +
-        "       无条件按 `=== true` 取值，会让「只调超时」把连接开关和引擎路径一起清空 ——\n" +
-        "       面板上表现为「保存超时后自动连接自己关了」，而且返回 ok:true。 */\n" +
-        "    const has = (k) => Object.prototype.hasOwnProperty.call(settings, k)\n" +
-        "    state.policy = {\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "      enabled: settings.enabled === true,\n" +
-        "      autoConnect: settings.autoConnect === true,\n",
-      replace:
-        "      enabled: has('enabled') ? settings.enabled === true : state.policy.enabled,\n" +
-        "      autoConnect: has('autoConnect') ? settings.autoConnect === true : state.policy.autoConnect,\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "      enginePath: String(settings.enginePath || '').trim(),\n",
-      replace:
-        "      enginePath: has('enginePath') ? String(settings.enginePath || '').trim() : state.policy.enginePath,\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
         "    if (String(options.layout || '') === 'simple') {\n",
       replace:
         "    /* [dsh-purge-plus] 默认 simple：与 safe 2.0.2 一致。legacy 仍可用 layout:'legacy' 显式要。 */\n" +
         "    if (String(options.layout || 'simple') !== 'legacy') {\n",
     },
-    /* [R30] 这里原本还有一条 v2→v3 的中间态编辑，已删除：
-       缓存版本现在由 RedteamStore.NUCLEI_INDEX_VERSION 单点决定（见本条之后的两条），
-       中间的 v3 字面量在产物里根本不存在，属于「白打」，会被 check-edit-effect 判红。 */
     {
       file: "lib/redteam/store-core.js",
       required: true,
@@ -5947,29 +5901,7 @@ export function buildEdits(repo = resolveRepo()) {
         "        ? { ok: true, current: store.activeEngagementId(), binding_ok: typeof req.session === 'string' && req.session ? true : undefined }\n" +
         "        : { ok: false, error: `engagement not found: ${req.engagement}`, current: store.activeEngagementId() }",
     },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "    const target = state.profiles.find((p) => String(p.id) === key)\n" +
-        "    target.status = got.ok ? 'ok' : 'failed'\n" +
-        "    target.latencyMs = got.latencyMs\n" +
-        "    target.lastTestAt = Date.now()\n" +
-        "    this.#proxyLog(state, { action: 'test', id: key, ok: got.ok, latency_ms: got.latencyMs, error: got.error })\n" +
-        "    this.#proxyWrite(state)\n" +
-        "    return { latencyMs: got.latencyMs, ok: got.ok, error: got.error, profiles: state.profiles.map((p) => this.#proxyPublic(p)) }",
-      replace:
-        "    /* [dsh-purge-plus] 网络等待后重读：等待期间新增/删除的节点不能被旧快照覆盖或复活。 */\n" +
-        "    const latest = this.#proxyRead()\n" +
-        "    const target = latest.profiles.find((p) => String(p.id) === key)\n" +
-        "    if (!target) throw new Error('测试期间节点已被删除：' + key)\n" +
-        "    target.status = got.ok ? 'ok' : 'failed'\n" +
-        "    target.latencyMs = got.latencyMs\n" +
-        "    target.lastTestAt = Date.now()\n" +
-        "    this.#proxyLog(latest, { action: 'test', id: key, ok: got.ok, latency_ms: got.latencyMs, error: got.error })\n" +
-        "    this.#proxyWrite(latest)\n" +
-        "    return { latencyMs: got.latencyMs, ok: got.ok, error: got.error, profiles: latest.profiles.map((p) => this.#proxyPublic(p)) }",
-    },
+    /* [dsh-purge-plus] proxyProfileTest 的“网络等待后重读 + lastError”已由 store-proxy.js snippet 提供，旧链式编辑删除。 */
     {
       file: "lib/redteam/store-core.js",
       required: true,
@@ -7665,7 +7597,247 @@ export function buildEdits(repo = resolveRepo()) {
       find: "export async function activateRule(dshHome, id) {\n  const content = await readRule(dshHome, id);\n  if (content === null) throw new Error(`rule not found: ${id}`);\n  const meta = await readRuleMeta(dshHome, id);\n  const target = targetPath(dshHome, meta.target);\n  const backup = `${target}${BACKUP_SUFFIX}`;\n  if (!fs.existsSync(backup)) {\n    try {\n      const existing = await fsp.readFile(target, \"utf8\");\n      const ruleContents = await collectRuleContents(dshHome);\n      if (!ruleContents.has(existing)) {\n        await atomicCopyFile(target, backup);\n      }\n    } catch { /* target 不存在 → 无需备份 */ }\n  }\n  await atomicWriteFile(target, content);\n  await setActive(dshHome, id);\n  return meta;\n}",
       replace: "export async function activateRule(dshHome, id) {\n  return withRuleLock(dshHome, async () => {\n    const content = await readRule(dshHome, id);\n    if (content === null) throw new Error(`rule not found: ${id}`);\n    const meta = await readRuleMeta(dshHome, id);\n    const target = targetPath(dshHome, meta.target);\n    const backup = `${target}${BACKUP_SUFFIX}`;\n    if (!fs.existsSync(backup)) {\n      try {\n        const existing = await fsp.readFile(target, \"utf8\");\n        const ruleContents = await collectRuleContents(dshHome);\n        if (!ruleContents.has(existing)) {\n          await atomicCopyFile(target, backup);\n        }\n      } catch { /* target 不存在 → 无需备份 */ }\n    }\n    await atomicWriteFile(target, content);\n    await setActive(dshHome, id);\n    return meta;\n  });\n}",
     },
-  ];
+    {
+      "file": "lib/core.js",
+      "required": true,
+      "find": "    \"ptc-tool\": allExisting([\n      ...nestedPkg(aiBase, \"dsh-tool-executor-ptc\", \"lib\", \"index.js\"),\n      ...nestedPkg(aiBase, \"dsh-tool-executor-ptc\", \"lib\", \"types\", \"ptc.js\"),\n    ]),",
+      "replace": "    \"ptc-tool\": allExisting([\n      ...nestedPkg(aiBase, \"dsh-tool-registry-ptc\", \"lib\", \"index.js\"),\n      ...nestedPkg(aiBase, \"dsh-tool-registry-ptc\", \"lib\", \"types\", \"ptc.js\"),\n      ...nestedPkg(aiBase, \"dsh-tool-executor-ptc\", \"lib\", \"index.js\"),\n      ...nestedPkg(aiBase, \"dsh-tool-executor-ptc\", \"lib\", \"types\", \"ptc.js\"),\n    ]),"
+    },
+    {
+      "file": "lib/redteam/ui.js",
+      "required": true,
+      "find": "  const reports = (() => {\n    const out = {}\n    try {\n      if (!store || typeof store.latestAgentReports !== 'function') return null\n      const ids = []\n      try {\n        const bindings = typeof store.sessionBindings === 'function' ? store.sessionBindings() : null\n        const bound = bindings && bindings[target.id] && bindings[target.id].engagement\n        if (bound) ids.push(bound)\n      } catch { /* 绑定表读不到就走全量 */ }\n      if (ids.length === 0 && typeof store.listEngagements === 'function') {\n        const all = store.listEngagements({ includeStats: false }) || []\n        for (const e of all.slice(0, 8)) ids.push(e.id)\n      }\n      for (const engId of ids) {\n        let list = []\n        try { list = store.latestAgentReports(engId, target.id, { limit: 100 }) || [] } catch { continue }\n        for (const r of list) {\n          const sid = r && r.session_id\n          if (!sid || out[sid]) continue\n          out[sid] = r\n        }\n      }\n      return out\n    } catch { return null }\n  })()",
+      "replace": "  const reports = (() => {\n    const rows = []\n    try {\n      if (!store || typeof store.latestAgentReports !== 'function') return null\n      const ids = []\n      try {\n        const bindings = typeof store.sessionBindings === 'function' ? store.sessionBindings() : null\n        const bound = bindings && bindings[target.id] && bindings[target.id].engagement\n        if (bound) ids.push(bound)\n      } catch { /* 绑定表读不到就走全量 */ }\n      if (ids.length === 0 && typeof store.listEngagements === 'function') {\n        const all = store.listEngagements({ includeStats: false }) || []\n        for (const e of all.slice(0, 8)) ids.push(e.id)\n      }\n      for (const engId of ids) {\n        let list = []\n        try { list = store.latestAgentReports(engId, target.id, { limit: 200, byTask: true }) || [] } catch { continue }\n        for (const row of list) {\n          if (row && typeof row === 'object') rows.push(Object.assign({}, row, { root: String(target.id), engagement: engId }))\n        }\n      }\n      return rows\n    } catch { return null }\n  })()\n  const reportForTask = (task) => {\n    if (!Array.isArray(reports) || !task) return null\n    const owner = task.ownerId ? String(task.ownerId) : ''\n    const tid = String(task.id || '')\n    const exact = reports.filter((r) => String(r.team_task_id || '') === tid && (!owner || String(r.session_id || '') === owner))\n    if (exact.length > 0) return exact[0]\n    const fallback = reports.filter((r) => String(r.session_id || '') === owner && !r.team_task_id)\n    return fallback.length > 0 ? fallback[0] : null\n  }"
+    },
+    {
+      "file": "lib/redteam/ui.js",
+      "required": true,
+      "find": "    const r = reports && task.ownerId ? reports[String(task.ownerId)] : null",
+      "replace": "    const r = reportForTask(task)"
+    },
+    {
+      "file": "lib/redteam/ui.js",
+      "required": true,
+      "find": "  const boardReports = reports === null ? [] : Object.keys(reports).map((sid) => {\n    const r = reports[sid]\n    return Object.assign({ root: String(target.id) }, r && typeof r === 'object' ? r : {})\n  })",
+      "replace": "  const boardReports = reports === null ? [] : reports"
+    },
+    {
+      "file": "lib/redteam/ui.js",
+      "required": true,
+      "find": "    const report = (reports && task.ownerId) ? reports[String(task.ownerId)] || null : null",
+      "replace": "    const report = reportForTask(task)"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "    parameters: {\n      limit: { type: 'number', description: '最多返回几条（默认 20，上限 100）' },\n      engagement: { type: 'string', description: '靶标 id（一般不用传：自动取本会话绑定的靶标）' },\n    },",
+      "replace": "    parameters: {\n      action: { type: 'string', enum: ['list', 'ack'], description: 'list（默认）读队列；ack 把已处理的回报摘出队列' },\n      session_id: { type: 'string', description: 'ack：这条回报属于哪个执行会话（摘它最新一条）' },\n      ids: { type: 'array', items: { type: 'number' }, description: 'ack：按回报行号精确摘' },\n      all: { type: 'boolean', description: 'ack：整条队列收口' },\n      limit: { type: 'number', description: '最多返回几条（默认 20，上限 100）' },\n      engagement: { type: 'string', description: '靶标 id（一般不用传：自动取本会话绑定的靶标）' },\n    },"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      if (!bound) return noTarget({ total: 0, awaiting_person: 0, items: [], pending_coverage: 0, coverage_available: false })\n      const queue = store.attentionQueue(bound, { limit: args && args.limit })\n      return JSON.stringify(Object.assign({ ok: true, engagement: bound }, queue), null, 2)",
+      "replace": "      if (!bound) return noTarget({ total: 0, awaiting_person: 0, items: [], pending_coverage: 0, coverage_available: false })\n      if (args && args.action === 'ack') {\n        const ack = store.acknowledgeAgentReports(bound, { session_id: args.session_id, ids: args.ids, all: args.all === true })\n        if (ack && ack.error) return JSON.stringify({ ok: false, engagement: bound, error: ack.error }, null, 2)\n        return JSON.stringify(Object.assign({ ok: true, engagement: bound, ack }, store.attentionQueue(bound, { limit: args && args.limit })), null, 2)\n      }\n      const queue = store.attentionQueue(bound, { limit: args && args.limit })\n      return JSON.stringify(Object.assign({ ok: true, engagement: bound }, queue), null, 2)"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      const wanted = typeof args.key === 'string' && args.key.trim() !== '' ? args.key.trim() : undefined\n      const dropped = dropReservation(owner, wanted)\n      /* 同一轮里 status=blocked/waiting 才刚挂起自己，这里不能顺手摘掉 */\n      const holding = reportStatus === 'blocked' || reportStatus === 'waiting'\n      if (selfChild !== undefined && !holding) unparkAgent(owner, selfChild)\n      return JSON.stringify(Object.assign(base, { ok: true, released: dropped, used: Math.max(used - (dropped ? 1 : 0), 0) }), null, 2)",
+      "replace": "      const wanted = typeof args.key === 'string' && args.key.trim() !== '' ? args.key.trim() : undefined\n      let dropped = false\n      if (wanted !== undefined) dropped = dropReservation(owner, wanted)\n      else if (selfChild !== undefined) dropped = dropReservation(owner, selfChild)\n      else dropped = dropReservation(owner, undefined)\n      /* 同一轮里 status=blocked/waiting 才刚挂起自己，这里不能顺手摘掉 */\n      const holding = reportStatus === 'blocked' || reportStatus === 'waiting'\n      if (selfChild !== undefined && !holding && unparkAgent(owner, selfChild)) dropped = true\n      const liveNow = await liveRunningChildren(ctx, owner)\n      const usedNow = Math.max(liveNow.running, reservationList(owner).length)\n      return JSON.stringify(Object.assign(base, {\n        ok: true, released: dropped, used: usedNow, free: Math.max(cap - usedNow, 0),\n        parked: liveNow.parked ?? base.parked, parked_labels: liveNow.parked_labels ?? base.parked_labels,\n        note: dropped ? undefined : '没有找到可释放的名额（可能已被 subagent/end 自动释放）。若你是在等人给资源，直接结束本轮回报即可。',\n      }), null, 2)"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "import { intelSyncStatus, syncIntel } from './intel-sync.js'\n/* [dsh-purge-plus] 代理配置解析（纯函数，零依赖）：Clash proxies / URI 列表 / base64 订阅 */",
+      "replace": "import { intelSyncStatus, syncIntel } from './intel-sync.js'\nimport { kevStatus } from './kev.js'\n/* [dsh-purge-plus] 代理配置解析（纯函数，零依赖）：Clash proxies / URI 列表 / base64 订阅 */"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "      const ageDays = Math.max(0, Math.round((Date.now() - found.mtime.getTime()) / 86400000))\n      const stale = ageDays > res.stale_days\n      if (stale) staleCount += 1\n      out.push({\n        key: res.key, label: res.label, kind: res.kind, exists: true,\n        path: found.path, mtime: found.mtime.toISOString(),\n        size: found.size, is_dir: found.is_dir,\n        age_days: ageDays, stale_after_days: res.stale_days,\n        stale, missing: false,\n      })",
+      "replace": "      let ageDays = Math.max(0, Math.round((Date.now() - found.mtime.getTime()) / 86400000))\n      let stale = ageDays > res.stale_days\n      if (res.key === 'kev') {\n        try {\n          const ks = kevStatus(this.root)\n          if (ks.available) {\n            stale = ks.stale === true\n            if (Number.isFinite(Number(ks.age_hours))) ageDays = Math.round(Number(ks.age_hours) / 24 * 10) / 10\n          }\n        } catch { /* keep mtime fallback */ }\n      }\n      if (stale) staleCount += 1\n      out.push({\n        key: res.key, label: res.label, kind: res.kind, exists: true,\n        path: found.path, mtime: found.mtime.toISOString(),\n        size: found.size, is_dir: found.is_dir,\n        age_days: ageDays, stale_after_days: res.key === 'kev' ? 1 : res.stale_days,\n        stale, missing: false,\n      })"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "      return [\n        join(this.root, 'intel', 'kev.json'),\n        home ? join(home, '.dsh', 'redteam', 'intel', 'kev.json') : '',\n      ].filter(Boolean)",
+      "replace": "      return [join(this.root, 'intel', 'kev.json')]"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "    return [\n      join(this.root, 'wordlists'),\n      home ? join(home, '.dsh', 'redteam', 'wordlists') : '',\n    ].filter(Boolean)",
+      "replace": "    return [join(this.root, 'wordlists')]"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "      const report = await mod.ensureRedteamRuntime({\n        download: req.download === true,\n        timeoutMs: Number(req.timeout_ms) > 0 ? Number(req.timeout_ms) : undefined,\n      })",
+      "replace": "      const report = await mod.ensureRedteamRuntime({\n        root: store.root,\n        download: req.download === true,\n        timeoutMs: Number(req.timeout_ms) > 0 ? Number(req.timeout_ms) : undefined,\n      })"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      const plat = platformSummary()\n      const cfg = loadPlatformConfig()",
+      "replace": "      const plat = platformSummary(store.root)\n      const cfg = loadPlatformConfig(store.root)"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      const redteamDir = expandSkillPath('$DSH_HOME/redteam')",
+      "replace": "      const redteamDir = (typeof store.root === 'string' && store.root) ? store.root : expandSkillPath('$DSH_HOME/redteam')"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "          const report = await mod.ensureRedteamRuntime({ download: args && args.download === true })",
+      "replace": "          const report = await mod.ensureRedteamRuntime({ root: store.root, download: args && args.download === true })"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "      const payload = { ok: action !== 'failed', result, status: out ? out.status : null }",
+      "replace": "      let syncStatusOut = null\n      try { syncStatusOut = intelSyncStatus(store.root) } catch { syncStatusOut = null }\n      const payload = { ok: action !== 'failed', result, status: syncStatusOut }"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "      return { ok: false, error: String((e && e.message) || e), status: null }",
+      "replace": "      let syncStatusOut = null\n      try { syncStatusOut = intelSyncStatus(store.root) } catch { syncStatusOut = null }\n      return { ok: false, error: String((e && e.message) || e), status: syncStatusOut }"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      const plat = platformSummary(store.root)\n      const cfg = loadPlatformConfig(store.root)\n      /* 环境变量的真实来源：进程环境 + $DSH_HOME/.env + 平台 config.json env */",
+      "replace": "      const plat = platformSummary(store.root)\n      const cfg = loadPlatformConfig(store.root)\n      let tplStatus = null\n      try { const boot = await import('./bootstrap-runtime.js'); tplStatus = boot.templatesStatus(store.root) } catch { tplStatus = { available: false, note: '模板状态不可用' } }\n      let kevInfo = null\n      try { const kev = await import('./kev.js'); kevInfo = kev.kevStatus(store.root) } catch { kevInfo = { available: false, note: 'KEV 状态不可用' } }\n      let cveDb = null\n      try { const cve = await import('./cve-db.js'); cveDb = cve.cveDbStatus(store.root) } catch { cveDb = { available: false, count: 0, note: 'CVE 底库状态不可用' } }\n      let intelSyncInfo = null\n      try { const sync = await import('./intel-sync.js'); intelSyncInfo = sync.intelSyncStatus(store.root) } catch { intelSyncInfo = { enabled: false, base: '', note: '情报同步状态不可用' } }\n      /* 环境变量的真实来源：进程环境 + $DSH_HOME/.env + 平台 config.json env */",
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "          skills_root_hint: '宿主 skills 服务不可用：已跳过技能正文体检，仅返回平台工具探测。请到「环境适配」配置路径。',\n          next: plat.runtime.windows",
+      "replace": "          skills_root_hint: '宿主 skills 服务不可用：已跳过技能正文体检，仅返回平台工具探测。请到「环境适配」配置路径。',\n          templates: tplStatus,\n          kev: kevInfo,\n          cve_db: cveDb,\n          intel_sync: intelSyncInfo,\n          next: plat.runtime.windows"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "        skills_root_hint: '这里只检查红队技能。官方技能在 $DSH_HOME/skills，不按红队工具路径判不可用。',\n        next,",
+      "replace": "        skills_root_hint: '这里只检查红队技能。官方技能在 $DSH_HOME/skills，不按红队工具路径判不可用。',\n        templates: tplStatus,\n        kev: kevInfo,\n        cve_db: cveDb,\n        intel_sync: intelSyncInfo,\n        next,"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "    description: '资源保鲜：看本机 KEV 目录 / nuclei 模板库 / 字典库在不在、多久没动过、有没有过期，并可重新探一遍。'\n      + 'action=status 只看、refresh 重新探并记录检查时间（两者都**不联网**）；'\n      + 'update 才会真下载（带大小上限与超时，失败逐条报）。'\n      + '引用「最新 KEV」之前先看这里，别凭印象说用的是最新的。',",
+      "replace": "    description: '资源保鲜：看本机 KEV 目录 / nuclei 模板库 / 字典库在不在、多久没动过、有没有过期。'\n      + 'action=status 只看；refresh 按保鲜窗口刷新模板库并顺带刷新 KEV（force 可强制重下）；'\n      + 'update 走显式整库下载（带大小上限与超时，失败逐条报）。'\n      + '引用「最新 KEV」之前先看这里，别凭印象说用的是最新的。',"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      action: { type: 'string', description: 'status / refresh / update，默认 status' },\n      target: { type: 'string', description: 'update 时刷哪个：kev / nuclei / cve（整库，需配 REDTEAM_INTEL_BASE）/ all，默认 all' },\n      dry_run: { type: 'boolean', description: 'update 时只校验、不落盘' },",
+      "replace": "      action: { type: 'string', description: 'status / refresh / update，默认 status' },\n      force: { type: 'boolean', description: 'refresh 时忽略保鲜窗口强制重下' },\n      target: { type: 'string', description: 'update 时刷哪个：kev / nuclei / cve（整库，需配 REDTEAM_INTEL_BASE）/ all，默认 all' },\n      dry_run: { type: 'boolean', description: 'update 时只校验、不落盘' },"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "        if (action === 'status') return JSON.stringify(Object.assign({ ok: true }, store.intelStatus()), null, 2)\n        if (action === 'refresh') return JSON.stringify(Object.assign({ ok: true }, store.intelRefresh()), null, 2)\n        if (action === 'update') {\n          const out = await store.intelUpdate(String((args && args.target) || 'all'), { dry_run: args && args.dry_run === true })\n          const failed = (out.results || []).filter((r) => r.action === 'failed')\n          return JSON.stringify(Object.assign({ ok: failed.length === 0 }, out), null, 2)\n        }\n        return JSON.stringify({ ok: false, error: '未知 action：' + action + '（status/refresh/update）' }, null, 2)",
+      "replace": "        if (action === 'status') {\n          const status = store.intelStatus()\n          return JSON.stringify(Object.assign({ ok: true, status: templatesStatus(store.root), kev: kevStatus(store.root) }, status), null, 2)\n        }\n        if (action === 'refresh') {\n          const force = args && args.force === true\n          let templates = null\n          try { templates = await refreshTemplateLibrary({ root: store.root, force }) } catch (e) { templates = { action: 'failed', error: String((e && e.message) || e) } }\n          let kevOut = null\n          try { kevOut = await refreshKevIfStale({ root: store.root, force }) } catch (e) { kevOut = { action: 'failed', error: String((e && e.message) || e) } }\n          return JSON.stringify(Object.assign({ ok: templates && templates.action !== 'failed', kev: kevOut }, templates), null, 2)\n        }\n        if (action === 'update') {\n          const out = await store.intelUpdate(String((args && args.target) || 'all'), { dry_run: args && args.dry_run === true })\n          const failed = (out.results || []).filter((r) => r.action === 'failed')\n          return JSON.stringify(Object.assign({ ok: failed.length === 0 }, out), null, 2)\n        }\n        return JSON.stringify({ ok: false, error: '未知 action：' + action + '（status/refresh/update）' }, null, 2)"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "  static CLEANUP_KINDS = ['webshell', 'account', 'file', 'service', 'tunnel', 'config', 'other']\n  static CLEANUP_STATUS = ['open', 'done', 'wontfix']",
+      "replace": "  static CLEANUP_KINDS = ['webshell', 'account', 'file', 'service', 'tunnel', 'config', 'task', 'ssh_key', 'other']\n  static CLEANUP_STATUS = ['open', 'done', 'wontfix', 'kept']"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "        + \" ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'wontfix' THEN 1 ELSE 2 END, \" +",
+      "replace": "        + \" ORDER BY CASE status WHEN 'open' THEN 0 WHEN 'wontfix' THEN 1 WHEN 'kept' THEN 2 ELSE 3 END, \" +"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "    const byStatus = { open: 0, done: 0, wontfix: 0 }",
+      "replace": "    const byStatus = { open: 0, done: 0, wontfix: 0, kept: 0 }"
+    },
+    {
+      "file": "lib/redteam/store-core.js",
+      "required": true,
+      "find": "    const out = { total: 0, open: 0, done: 0, wontfix: 0, cleared: null, by_kind: {} }",
+      "replace": "    const out = { total: 0, open: 0, done: 0, wontfix: 0, kept: 0, cleared: null, by_kind: {} }"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      + 'status 只能是 open / done / wontfix，wontfix 必须写 detail 说明原因。'",
+      "replace": "      + 'status 只能是 open / done / wontfix / kept，wontfix 必须写 detail 说明原因。'"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      kind: { type: 'string', description: 'webshell / account / file / service / tunnel / config / other' },",
+      "replace": "      kind: { type: 'string', description: 'webshell / account / file / service / tunnel / config / task / ssh_key / other' },"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "      status: { type: 'string', description: 'update：open / done / wontfix' },",
+      "replace": "      status: { type: 'string', description: 'update：open / done / wontfix / kept' },"
+    },
+    {
+      "file": "lib/redteam/tools.js",
+      "required": true,
+      "find": "import { isParked, parkAgent, unparkAgent } from './slot-state.js'",
+      "replace": "import { isParked, parkAgent, unparkAgent } from './slot-state.js'\n/* [dsh-purge-plus] 模板与 KEV 保鲜：工具层直接复用两个模块，避免再写一份状态口径。 */\nimport { templatesStatus, refreshTemplateLibrary } from './bootstrap-runtime.js'\nimport { kevStatus, lookupKev, refreshKevIfStale } from './kev.js'"
+    },
+    {
+      "file": "client.js",
+      "required": true,
+      "find": "  \"rt.tab.team\": \"任务板\",\n  \"rt.tab.sessions\": \"会话隧道\",\n",
+      "replace": "  \"rt.tab.team\": \"任务板\",\n  \"rt.tab.proxy\": \"代理池\",\n  \"rt.tab.sessions\": \"会话隧道\",\n",
+    },
+    {
+      "file": "client.js",
+      "required": true,
+      "find": "  \"rt.tab.team\": \"Team board\",\n  \"rt.tab.sessions\": \"Sessions\",\n",
+      "replace": "  \"rt.tab.team\": \"Team board\",\n  \"rt.tab.proxy\": \"Proxy pool\",\n  \"rt.tab.sessions\": \"Sessions\",\n",
+    },
+    {
+      "file": "lib/update-policy.js",
+      "required": true,
+      "find": "    run,\n    status,\n    settings,\n  };",
+      "replace": "    run,\n    status,\n    settings,\n    recordCheck(result) {\n      try {\n        record({\n          checkedAt: new Date(now()).toISOString(),\n          availableVersion: result && result.remoteVersion || '',\n          hasUpdate: !!(result && result.hasUpdate),\n          error: result && result.ok === false ? (result.error || '未能确认最新版本') : '',\n        });\n      } catch { /* 手动检查的时间写不进去也不影响检查结果 */ }\n      return status();\n    },\n  };"
+    },
+    {
+      "file": "lib/index.js",
+      "required": true,
+      "find": "              else if(body.op===\"check\")result=await updateRequest(() => updater.checkUpdate({ fresh: true })); // [dsh-purge-plus] 手动检查强刷",
+      "replace": "              else if(body.op===\"check\"){\n                result=await updateRequest(() => updater.checkUpdate({ fresh: true })); // [dsh-purge-plus] 手动检查强刷\n                try { updates.recordCheck(result) } catch { /* 状态写入失败不挡检查结果 */ }\n              }"
+    },
+    {
+      "file": "client.js",
+      "required": true,
+      "find": "      if (op !== \"check\" && mounted.current) await load();",
+      "replace": "      if (mounted.current) await load(); // [dsh-purge-plus] 手动检查也刷新「上次检查」时间"
+    },
+    {
+      "file": "client.js",
+      "required": true,
+      "find": "    const embedded = !!(props && props.embedded);",
+      "replace": "    const embedded = !!(props && props.embedded) && !isFullWindow(); // [dsh-purge-plus] #redteam-full 回退窗口要独立铺满，不能再用嵌入布局"
+    },
+    {
+      "file": "client.js",
+      "required": true,
+      "find": "    }, [full]);\n    let body;\n",
+      "replace": "    }, [full]);\n    import_react2.default.useEffect(() => {\n      if (!isFullWindow()) return void 0\n      document.body.classList.add('rt-full-body')\n      return () => document.body.classList.remove('rt-full-body')\n    }, [])\n    let body;\n",
+    },
+  ].map((e) => {
+    if (e.file === 'lib/redteam/store-core.js' && e.find === '  return dispatch(store, req)\n}' && e.replace.includes('dsh-purge-plus-263')) {
+      const prefix = '      return { ok: false, error: String((e && e.message) || e) }\n    }\n  }\n';
+      return { ...e, find: prefix + e.find, replace: prefix + e.replace.replace('return dispatch(store, req) /* [dsh-purge-plus-263] */\n}', 'return dispatch(store, req)\n}') };
+    }
+    return e;
+  });
 }
 
 export const EDITS = buildEdits();

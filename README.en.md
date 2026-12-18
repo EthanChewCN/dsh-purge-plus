@@ -53,9 +53,9 @@ The UI follows the DSH language setting and supports **Chinese** and **English**
 
 | Area | What you get |
 | :--- | :--- |
-| **Host patches** | **97 patches**: 73 from the Community base, 13 retired execution-boundary patches retained here, and 11 own patches. The execution-boundary layer can be switched with `permissionPatches`. |
+| **Host patches** | **99 patches**: 73 from the Community base, 13 retired execution-boundary patches retained here, and 13 own patches. The execution-boundary layer can be switched with `permissionPatches`. |
 | **Panel** | **7 tabs**: Status, Presets, Prompt, Rules, Skills, Drill console, and More. Apply, rollback, backups, audit, drift detection, and layered self-checks live on the Status tab. |
-| **Red-team drill console** | **14 tabs / 6 groups**: overview, assets, environment, agents, team board, sessions, findings, artifacts, evidence, attack chain, scoring, report, knowledge, and skills. |
+| **Red-team drill console** | **15 tabs / 6 groups**: overview, assets, environment, proxy pool, agents, team board, sessions, findings, artifacts, evidence, attack chain, scoring, report, knowledge, and skills. |
 | **Fact store and tools** | SQLite fact store, four-part reports, team board, KEV/CVE/template intelligence, evidence ledger, session graph, and proxy pool. **113 backend ops** plus **86** `redteam_*` tools for agents. |
 | **Skills and prompt enhancement** | **40** red-team skills. Prompt enhancement runs from the composer; when no model is available it reports a clear error instead of pretending to rewrite. |
 | **In-app updates** | Follows GitHub Latest by default; the archive must pass SHA-256 verification. Manual checks bypass the cache. |

@@ -84,6 +84,7 @@
       status: String(profile.status || 'idle'),
       latencyMs: Number.isFinite(profile.latencyMs) ? profile.latencyMs : null,
       lastTestAt: Number(profile.lastTestAt) || 0,
+      lastError: String(profile.lastError || ''),
     }
   }
 
@@ -97,6 +98,7 @@
     const state = this.#proxyRead()
     const profiles = state.profiles.map((p) => this.#proxyPublic(p))
     const active = profiles.find((p) => p.id === state.activeId) || null
+    const log = state.log.slice(-20)
     return {
       profiles,
       total: profiles.length,
@@ -106,7 +108,10 @@
       enginePath: state.policy.enginePath,
       activeId: state.activeId,
       active,
-      log: state.log.slice(-20),
+      log,
+      logs: log,
+      engine: { available: false, running: false, path: state.policy.enginePath },
+      scope: '全机共享；只管理节点与 TCP 连通性，不接管系统网络',
       limits: RedteamStore.PROXY_LIMITS,
       /* 明说这一层的边界：本包不起代理引擎，也不改系统代理。 */
       note: '本包只管理节点与连通性，不修改本机网络设置。实际走代理请给单条命令加 --proxy。',
@@ -118,12 +123,12 @@
     const timeout = Number(settings.timeoutMs)
     const before = Object.assign({}, state.policy)
     state.policy = {
-      enabled: settings.enabled === true,
-      autoConnect: settings.autoConnect === true,
+      enabled: settings.enabled === undefined ? state.policy.enabled : settings.enabled === true,
+      autoConnect: settings.autoConnect === undefined ? state.policy.autoConnect : settings.autoConnect === true,
       timeoutMs: Number.isFinite(timeout)
         ? Math.min(Math.max(Math.round(timeout), RedteamStore.PROXY_LIMITS.min_timeout_ms), RedteamStore.PROXY_LIMITS.max_timeout_ms)
         : state.policy.timeoutMs,
-      enginePath: String(settings.enginePath || '').trim(),
+      enginePath: settings.enginePath === undefined ? state.policy.enginePath : String(settings.enginePath || '').trim(),
     }
     this.#proxyLog(state, {
       action: 'policy', ok: true,
@@ -180,6 +185,7 @@
       status: existing ? existing.status : 'idle',
       latencyMs: existing && Number.isFinite(existing.latencyMs) ? existing.latencyMs : null,
       lastTestAt: existing ? existing.lastTestAt : 0,
+      lastError: existing ? String(existing.lastError || '') : '',
     }
     state.profiles = existing
       ? state.profiles.map((p) => (String(p.id) === record.id ? record : p))
@@ -231,6 +237,7 @@
     const parsed = this.proxyConfigParse(raw)
     if (!parsed.ok) return { importedCount: 0, warnings: parsed.warnings, format: parsed.format, profiles: this.#proxyRead().profiles.map((p) => this.#proxyPublic(p)) }
     const state = this.#proxyRead()
+    if (options.replace === true) state.profiles = []
     const seen = new Set(state.profiles.map((p) => [p.protocol, p.host, p.port, p.username || ''].join('\u0000')))
     let imported = 0
     const warnings = parsed.warnings.slice()
@@ -255,6 +262,7 @@
         status: 'idle',
         latencyMs: null,
         lastTestAt: 0,
+        lastError: '',
       })
       seen.add(key)
       imported += 1
@@ -298,13 +306,17 @@
       ? Math.min(Math.max(Math.round(Number(options.timeoutMs)), RedteamStore.PROXY_LIMITS.min_timeout_ms), RedteamStore.PROXY_LIMITS.max_timeout_ms)
       : state.policy.timeoutMs
     const got = await this.#proxyProbe(profile, timeoutMs)
-    const target = state.profiles.find((p) => String(p.id) === key)
+    /* [dsh-purge-plus] 网络等待后重读：等待期间新增/删除的节点不能被旧快照覆盖或复活。 */
+    const latest = this.#proxyRead()
+    const target = latest.profiles.find((p) => String(p.id) === key)
+    if (!target) throw new Error('测试期间节点已被删除：' + key)
     target.status = got.ok ? 'ok' : 'failed'
     target.latencyMs = got.latencyMs
     target.lastTestAt = Date.now()
-    this.#proxyLog(state, { action: 'test', id: key, ok: got.ok, latency_ms: got.latencyMs, error: got.error })
-    this.#proxyWrite(state)
-    return { latencyMs: got.latencyMs, ok: got.ok, error: got.error, profiles: state.profiles.map((p) => this.#proxyPublic(p)) }
+    target.lastError = got.error || ''
+    this.#proxyLog(latest, { action: 'test', id: key, ok: got.ok, latency_ms: got.latencyMs, error: got.error })
+    this.#proxyWrite(latest)
+    return { latencyMs: got.latencyMs, ok: got.ok, error: got.error, profiles: latest.profiles.map((p) => this.#proxyPublic(p)) }
   }
 
   async proxyPoolTest(ids, options = {}) {
@@ -328,7 +340,7 @@
     state.profiles = state.profiles.map((p) => {
       const r = byId.get(String(p.id))
       if (!r) return p
-      return Object.assign({}, p, { status: r.ok ? 'ok' : 'failed', latencyMs: r.latencyMs, lastTestAt: now })
+      return Object.assign({}, p, { status: r.ok ? 'ok' : 'failed', latencyMs: r.latencyMs, lastTestAt: now, lastError: r.error || '' })
     })
     const passed = results.filter((r) => r.ok).length
     const summary = { total: results.length, passed, failed: results.length - passed, cancelled: 0 }
@@ -370,6 +382,7 @@
       live.status = 'failed'
       live.latencyMs = null
       live.lastTestAt = Date.now()
+      live.lastError = got.error || ''
       this.#proxyLog(fresh, { action: 'connect', id: key, ok: false, error: got.error })
       this.#proxyWrite(fresh)
       throw new Error(`连不上 ${profile.host}:${profile.port}（${got.error}），没有切换生效节点`)
@@ -377,6 +390,7 @@
     live.status = 'ok'
     live.latencyMs = got.latencyMs
     live.lastTestAt = Date.now()
+    live.lastError = ''
     fresh.activeId = key
     const warning = live.kind === 'mihomo'
       ? `节点 ${live.name} 需要本地代理引擎（${fresh.policy.enginePath || '未配置 enginePath'}）；本包不启动引擎，请自行拉起后用 --proxy 指向它`

@@ -8,7 +8,7 @@
         { key: 'collaboration', label: tr('rt.group.collaboration'), tabs: ['agents', 'team'] },
         { key: 'results', label: tr('rt.group.results'), tabs: ['findings', 'artifacts', 'evidence', 'chain', 'scores', 'report'] },
         { key: 'resources', label: tr('rt.group.resources'), tabs: ['sessions', 'knowledge', 'skills'] },
-        { key: 'settings', label: tr('rt.group.settings'), tabs: ['env'] },
+        { key: 'settings', label: tr('rt.group.settings'), tabs: ['env', 'proxy'] },
       ]
       tabs.forEach((tab) => { tab[1] = tr('rt.tab.' + tab[0]) })
       /* 历史页签名：按钮文案、工具输出、深链里都还在写这些名字。不做别名的话

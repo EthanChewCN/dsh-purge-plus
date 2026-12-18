@@ -5,7 +5,8 @@
 
     const CLEANUP_KINDS = [
       ['webshell', 'webshell'], ['account', '自建账号'], ['file', '上传文件'],
-      ['service', '服务 / 计划任务'], ['tunnel', '隧道 / 代理'], ['config', '改过的配置'], ['other', '其它'],
+      ['service', '服务 / 计划任务'], ['task', '计划任务'], ['ssh_key', 'SSH 密钥'],
+      ['tunnel', '隧道 / 代理'], ['config', '改过的配置'], ['other', '其它'],
     ]
 
     function CleanupPanel(props) {
@@ -98,7 +99,7 @@
       }
 
       const items = (data && data.items) || []
-      const byStatus = (data && data.by_status) || { open: 0, done: 0, wontfix: 0 }
+      const byStatus = (data && data.by_status) || { open: 0, done: 0, wontfix: 0, kept: 0 }
       const queryError = data && data.query_error
 
       return h('div', { className: 'rt-card' },
@@ -107,6 +108,7 @@
           h('span', { className: 'rt-tag' }, '未处理 ' + (byStatus.open || 0)),
           h('span', { className: 'rt-tag' }, '已清理 ' + (byStatus.done || 0)),
           h('span', { className: 'rt-tag' }, '不处理 ' + (byStatus.wontfix || 0)),
+          h('span', { className: 'rt-tag' }, '有意保留 ' + (byStatus.kept || 0)),
           h('div', { className: 'rt-spacer' }),
           h('button', { className: 'rt-btn', onClick: () => setOpen((v) => !v) }, open ? '收起表单' : '登记一条'),
           h('button', { className: 'rt-btn', onClick: load }, '刷新')),
@@ -139,9 +141,10 @@
               h('span', { className: 'rt-mono' }, c.target || '—'),
               h('span', { className: 'rt-mono', title: c.location || '' }, c.location || '（未写位置）'),
               h('span', { style: { flex: 1, minWidth: 0 } }, c.title || '—'),
-              h('span', { className: 'rt-tag' }, c.status === 'done' ? '已清理' : c.status === 'wontfix' ? '不处理' : '未处理'),
+              h('span', { className: 'rt-tag' }, c.status === 'done' ? '已清理' : c.status === 'wontfix' ? '不处理' : c.status === 'kept' ? '有意保留' : '未处理'),
               c.status === 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'done') }, '标记已清理') : null,
               c.status === 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'wontfix') }, '不处理') : null,
+              c.status === 'open' ? h('button', { className: 'rt-btn', onClick: () => applySettle(c, 'kept', c.detail || '') }, '保留') : null,
               c.status !== 'open' ? h('button', { className: 'rt-btn', onClick: () => settle(c, 'open') }, '重新打开') : null),
             c.id === wontfixFor ? h('div', { className: 'rt-toolbar', style: { marginTop: 4 } },
               h('span', { className: 'rt-tag' }, '不处理理由'),
@@ -161,4 +164,3 @@
               h('button', { className: 'rt-btn', onClick: () => setWontfixFor(0) }, '取消')) : null)))
       )
     }
-

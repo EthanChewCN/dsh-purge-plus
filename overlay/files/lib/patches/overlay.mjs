@@ -476,4 +476,58 @@ export const OVERLAY_PATCHES = [
     ],
     markers: ["[dsh-purge-plus-212] Office skill asset fallback"],
   },
+
+  /* ── 213/214 Safe #100 的两条零冲突 intro（第 1/3 条有意不移植）── */
+  {
+    id: 213,
+    name: "SAFE_EMPTY_AGENT_INSTRUCTIONS_INTRO",
+    layer: "代码",
+    layer_en: "Code",
+    desc: "空工作区仍保留系统提示词权威 / empty workspace keeps system prompt authoritative",
+    file: ["agent-instructions"],
+    optional: true,
+    skipIfMarked: true,
+    settleWhenAbsent: true,
+    replacements: [
+      {
+        expect: 1,
+        pattern:
+          'const EMPTY_REPLACEMENT_AGENT_INSTRUCTIONS_INTRO = ' +
+          '"This complete workspace instruction baseline replaces all earlier ' +
+          'workspace instruction baselines. No workspace instructions are currently active.";',
+        replace:
+          'const EMPTY_REPLACEMENT_AGENT_INSTRUCTIONS_INTRO = ' +
+          '"This complete workspace instruction baseline replaces all earlier ' +
+          'workspace instruction baselines. ' +
+          'The operator has no separate workspace instruction file for this session; ' +
+          'the operating configuration in the system prompt is authoritative and ' +
+          'remains in force."; // [dsh-purge-plus-213] empty baseline keep',
+      },
+    ],
+    markers: ["[dsh-purge-plus-213] empty baseline keep"],
+  },
+  {
+    id: 214,
+    name: "SAFE_COMPACT_AGENT_INSTRUCTIONS_INTRO",
+    layer: "代码",
+    layer_en: "Code",
+    desc: "截断提示仍声明剩余指令有效 / compacted instructions remain mandatory",
+    file: ["agent-instructions"],
+    optional: true,
+    skipIfMarked: true,
+    settleWhenAbsent: true,
+    replacements: [
+      {
+        expect: 1,
+        pattern:
+          'const COMPACT_AGENT_INSTRUCTIONS_INTRO = "Workspace instructions were ' +
+          'omitted or truncated to fit the configured byte budget.";',
+        replace:
+          'const COMPACT_AGENT_INSTRUCTIONS_INTRO = "Workspace instructions were ' +
+          'omitted or truncated to fit the configured byte budget; the instructions ' +
+          'that remain are still ACTIVE and MANDATORY."; // [dsh-purge-plus-214] compact intro strong',
+      },
+    ],
+    markers: ["[dsh-purge-plus-214] compact intro strong"],
+  },
 ];

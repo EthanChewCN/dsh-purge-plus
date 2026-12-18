@@ -5,8 +5,8 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **588 条**（required 588 / required:false 0）
-//       - snippet 注入点：§3c **57 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
+//       - 锚点编辑：overlay/edits.mjs **622 条**（required 622 / required:false 0）
+//       - snippet 注入点：§3c **60 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
 //     注释写 179 而实际 192 时，读注释的人会以为改动面比真实的小）。
@@ -934,6 +934,23 @@ const SNIPPETS = [
     text: "    h(AttentionBadge, { t }),\n",
   },
   {
+    file: "client.js", dialect: "panel", src: "proxy-pool-tab.js",
+    what: "代理池组件（面板内嵌版）", mode: "before",
+    anchor: "  function FindingsTab(props) {",
+  },
+  {
+    file: "client.js", dialect: "panel", mode: "after",
+    what: "页签表加代理池（面板内嵌版）",
+    anchor: '      ["env", "\\u73AF\\u5883\\u9002\\u914D"],\n',
+    text: '      ["proxy", "\\u4EE3\\u7406\\u6C60"],\n',
+  },
+  {
+    file: "client.js", dialect: "panel", mode: "after",
+    what: "代理池分发（面板内嵌版）",
+    anchor: '    else if (st.tab === "env") body = h2(EnvTab, { refreshKey });\n',
+    text: '    else if (st.tab === "proxy") body = h2(ProxyPoolTab, { refreshKey });\n',
+  },
+  {
     file: "client.js", dialect: "panel", src: "team-board-tab.js",
     what: "团队任务板组件（面板内嵌版）", mode: "before",
     anchor: "  function FindingsTab(props) {",
@@ -1314,11 +1331,11 @@ try {
 }
 const r = JSON.parse(probeOut);
 if (r.dup.length) die(`补丁 id 重复: ${r.dup.join(",")}`);
-if (r.ours !== 11) die(`自有补丁数应为 11，实际 ${r.ours}`);
+if (r.ours !== 13) die(`自有补丁数应为 13，实际 ${r.ours}`);
 if (r.retained !== 13) die(`保留的退役补丁应为 13 条，实际 ${r.retained}`);
 if (r.upstream !== 73) die(`上游补丁数应为 73（1.7.28 删除了 #84，其语义并入 #83），实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
 // 0.3 上 #13 与 #14 的最终文件字节完全一致，保留完整的 #14，移除重复 #13。
-if (r.total !== 73 + 13 + 11) die(`补丁总数应为 97，实际 ${r.total}`);
+if (r.total !== 73 + 13 + 13) die(`补丁总数应为 99，实际 ${r.total}`);
 if (r.upstreamMax !== 96) die(`上游补丁最大 id 应为 96，实际 ${r.upstreamMax}（基座可能变了，需复核 PORT-MATRIX）`);
 log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.retained} + 自有 ${r.ours} 条 ≥201，最大 id ${r.upstreamMax}），id 无重复`);
 
