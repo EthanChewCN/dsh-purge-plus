@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **622 条**（required 622 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **719 条**（required 719 / required:false 0）
 //       - snippet 注入点：§3c **60 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -1048,7 +1048,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.13 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.16 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0" };
@@ -1070,7 +1070,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.3.0-rc.3",
     claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.3 live verification on 2026-12-17; upstream 1.8.13 declares 0.3.0-rc.4 support",
+    verifiedOn: "DSH 0.3.0-rc.3 live verification on 2026-12-17; upstream 1.8.16 declares 0.3.0-rc.4 support",
     evidenceInRepo: false,
   },
 };

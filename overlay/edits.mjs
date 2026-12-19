@@ -2328,22 +2328,9 @@ export function buildEdits(repo = resolveRepo()) {
         "        const parsed = raw.trim() ? JSON.parse(raw) : {}\n" +
         "        const request = parsed && typeof parsed === 'object' ? parsed : {}",
     },
-    // ── 幽灵引用：`fs` 未 import，防软链删穿的守卫是死的 ──────────
-    // 上游只 import 了 `promises as fsp`，`fs.realpathSync` 抛 ReferenceError
-    // 被同一个 try 的 `catch { return abs }` 吃掉 → toReal() 退化成 path.resolve，
-    // 注释明写「只 resolve 不解 symlink 会把 skills 删穿」，而防它的那行代码从未执行。
-    {
-      file: "lib/skills.js",
-      required: true,
-      find: 'import { promises as fsp } from "node:fs";',
-      replace: 'import { promises as fsp, realpathSync } from "node:fs"; // [dsh-purge-plus] realpathSync 原先只被引用未导入',
-    },
-    {
-      file: "lib/skills.js",
-      required: true,
-      find: "    try { return fs.realpathSync.native ? fs.realpathSync.native(abs) : fs.realpathSync(abs); }",
-      replace: "    try { return realpathSync.native ? realpathSync.native(abs) : realpathSync(abs); }",
-    },
+    // ── 1.8.14：skills.js 的软链祖先守卫已由上游修复并吸收 ──────────
+    // 上游改用 checked-path.js 的 realDestination/within，旧 toReal() 与
+    // 本仓库补上的 realpathSync 导入一并移除；不再重复打补丁。
     // ── hashbang 不在第 1 行：整个脚本 `node --check` 直接失败 ──────
     // 社区血统那份把 import 放在了 shebang 前面；safe 那份顺序是对的。
     {
@@ -2453,6 +2440,23 @@ export function buildEdits(repo = resolveRepo()) {
       replace:
         "  permissionPatches: true, // 14 条权限/沙箱/审批补丁（retained.mjs）的总闸：false 即全部回滚成宿主原样",
     },
+    // ── 1.8.16：新会话思考档读写认 YAML 行尾注释（本机 profile 为 agent-default-model # magpie）──
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find:
+        '    const match = fs.readFileSync(file, "utf8").match(/^- id: agent-default-model\\n(?:  .*\\n)*?    reasoningEffort:\\s*([^\\s#]+)/m);',
+      replace:
+        '    const match = fs.readFileSync(file, "utf8").match(/^- id: agent-default-model(?:[ \\t]+#[^\\n]*)?[ \\t]*\\r?\\n(?:[ \\t]+.*\\r?\\n)*?[ \\t]+reasoningEffort:\\s*([^\\s#]+)/m);',
+    },
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find:
+        '  const block = /^(- id: agent-default-model\\n(?:  .*\\n)*?    reasoningEffort:\\s*)([^\\s#]+)(.*)$/m;',
+      replace:
+        '  const block = /^(- id: agent-default-model(?:[ \\t]+#[^\\n]*)?[ \\t]*\\r?\\n(?:[ \\t]+.*\\r?\\n)*?[ \\t]+reasoningEffort:\\s*)([^\\s#]+)(.*)$/m;',
+    },
     // R2：docs/releases 与 docs/troubleshooting.md 已整体裁出产物（无运行期引用），
     // 原本修这三份文档的三条编辑随之失效 —— 文件不存在时 required 编辑会让构建中止。
     // ── 自检层缺了自有 8 条：宿主升级后 #207/#208 漂移会静默复发 ──────
@@ -2469,11 +2473,22 @@ export function buildEdits(repo = resolveRepo()) {
       replace:
         "  { ids: [82, 83], optionalIds: [82, 83], title: \"桌面宿主启动兜底\", kind: \"host\",\n" +
         "    why: \"缺 DSH_PROFILE 也能定位 profile；Host 提前退出时结束启动等待并报告意外故障\" },\n" +
-        "  /* [dsh-purge-plus] 自有 8 条（≥201）原先不在任何自检层里：\n" +
-        "     宿主升级让 api-session-controller 的锚点漂移时，面板仍然全绿。 */\n" +
-        "  { ids: [201, 202, 203, 205, 206, 207, 208, 209], title: \"自有补丁（≥201）\", kind: \"host\",\n" +
-        "    why: \"埋点/遥测/剪贴板/会话复用/挂起提示：宿主升级让锚点漂移时必须看得出来\" },\n" +
+        "  /* [dsh-purge-plus] 自有 13 条（≥201，无 204）全部纳入自检层：\n" +
+        "     宿主升级让任一锚点漂移时，面板都必须看得出来。 */\n" +
+        "  { ids: [201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214], title: \"自有补丁（≥201）\", kind: \"host\",\n" +
+        "    why: \"埋点/遥测/剪贴板/会话复用/挂起提示/思考清洗/技能兼容/Safe 提示词重建：宿主升级让锚点漂移时必须看得出来\" },\n" +
         "]);",
+    },
+    {
+      file: "lib/selfcheck.js",
+      required: true,
+      find:
+        "  const {applied, total, all, na, skipped, missing_file, off, disabled, not_applicable, partial} = counts;\n" +
+        "  return {applied, total, all, na, skipped, missing_file, off, disabled, not_applicable, partial};",
+      replace:
+        "  /* [dsh-purge-plus] 保留 broken/unknown 计数：面板与自检提示不能只看 applied。 */\n" +
+        "  const {applied, total, all, na, skipped, missing_file, off, disabled, not_applicable, partial, broken, unknown} = counts;\n" +
+        "  return {applied, total, all, na, skipped, missing_file, off, disabled, not_applicable, partial, broken, unknown};",
     },
     // ── M-3 符号链接形态的技能被静默跳过 ───────────────────────────
     // Dirent 的 isDirectory()/isFile() 对软链都返回 false，
@@ -4511,16 +4526,9 @@ export function buildEdits(repo = resolveRepo()) {
         "  if (drifted > 0) return \"drifted\";\n" +
         "  // 文件在，但这份原文不在：列表里本来就是跳过，不能再把整次应用判失败。\n",
     },
-    {
-      file: "lib/reapply.js",
-      required: true,
-      find:
-        "  return !Object.values(status).some((row) => row === \"pending\" || row === \"unmatched\");\n",
-      replace:
-        "  /* [dsh-purge-plus] drifted 也算「没清洗干净」：它的语义就是「补丁痕迹还在、锚点却烂了」。\n" +
-        "     漏掉它会让第一次漂移被永久固化 —— 盖上 applied 戳之后每次启动都不再 reapply。 */\n" +
-        "  return !Object.values(status).some((row) => row === \"pending\" || row === \"unmatched\" || row === \"drifted\");\n",
-    },
+    // ── 1.8.14：reapply.js 已由上游改为 hostPatchesFullyReady() ──────
+    // patchStatusReady() 把 drifted/unmatched 都归为 broken，不再需要
+    // Plus 在 hostCleanEnoughToKeep 里单独追加 drifted 判断。
 {
       file: "lib/redteam/platform-config.js",
       required: true,
@@ -6364,7 +6372,7 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/redteam/ui.js",
       required: true,
       find: "  const file = join(dir, request.name.endsWith('.md') ? request.name : (request.name + '.md'))\n  if (!existsSync(file)) return { ok: false, error: 'skill not found: ' + request.name }\n",
-      replace: "  const file = join(dir, request.name.endsWith('.md') ? request.name : (request.name + '.md'))\n  /* [dsh-purge-plus] 名字来自 POST body，`../` 能穿出技能目录（实测读到目录外 .md）。 */\n  const realDir = (() => { try { return realpathSync(dir) } catch { return dir } })()\n  const realFile = (() => { try { return realpathSync(file) } catch { return file } })()\n  if (realFile !== realDir && !realFile.startsWith(realDir + '/')) {\n    return { ok: false, error: 'skill not found: ' + request.name }\n  }\n  if (!existsSync(file)) return { ok: false, error: 'skill not found: ' + request.name }\n",
+      replace: "  const file = join(dir, request.name.endsWith('.md') ? request.name : (request.name + '.md'))\n  /* [dsh-purge-plus] 名字来自 POST body，`../` 能穿出技能目录（实测读到目录外 .md）。 */\n  const realDir = (() => { try { return realpathSync(dir) } catch { return dir } })()\n  const realFile = (() => { try { return realpathSync(file) } catch { return file } })()\n  const realPrefix = realDir.endsWith('/') || realDir.endsWith('\\\\') ? realDir : realDir + (process.platform === 'win32' ? '\\\\' : '/');\n  if (realFile !== realDir && !realFile.startsWith(realPrefix)) {\n    return { ok: false, error: 'skill not found: ' + request.name }\n  }\n  if (!existsSync(file)) return { ok: false, error: 'skill not found: ' + request.name }\n",
     },
     {
       // R39：空值应当走默认，而不是被压成 1
@@ -6786,12 +6794,12 @@ export function buildEdits(repo = resolveRepo()) {
       replace: "手动写进 `$DSH_HOME/.env` 并执行 `chmod 600` 即可（有本地 `setup.sh` 时可自行运行它处理）。",
     },
 
-    // ── 1.8.13：随包安装文档不再把上游版本写成 Plus 版本 ──
+    // ── 1.8.16：随包安装文档不再把上游版本写成 Plus 版本 ──
     {
       file: "docs/INSTALLATION.md",
       required: true,
-      find: "当前版本 **1.8.13**。面向用户与协助安装的 Agent。",
-      replace: "本发行包基于 Community **1.8.13**；Plus 实际版本请以 package.json 为准。面向用户与协助安装的 Agent。",
+      find: "当前版本 **1.8.16**。面向用户与协助安装的 Agent。",
+      replace: "本发行包基于 Community **1.8.16**；Plus 实际版本请以 package.json 为准。面向用户与协助安装的 Agent。",
     },
 
     // ── 1.8.13：隧道技能不再把已移除的 setup.sh 写成唯一配置入口 ──
@@ -7585,18 +7593,10 @@ export function buildEdits(repo = resolveRepo()) {
       "find": "/\\[dsh-purge\\]|__dshPurge/",
       "replace": "/\\[dsh-purge(?:-plus)?\\]|__dshPurge/"
     },
-    {
-      file: "lib/rules.js",
-      required: true,
-      find: "export async function deleteRule(dshHome, id) {\n  if (!validRuleId(id)) throw new Error(`invalid rule id: ${id}`);\n  try {\n    await fsp.unlink(rulePath(dshHome, id));\n  } catch (e) {\n    if (e.code !== \"ENOENT\") throw e;\n  }\n  try {\n    await fsp.unlink(ruleMetaPath(dshHome, id));\n  } catch (e) {\n    if (e.code !== \"ENOENT\") throw e;\n  }\n  if ((await readActive(dshHome)) === id) {\n    try {\n      await fsp.unlink(stateFile(dshHome));\n    } catch {\n    }\n  }\n}",
-      replace: "/* [dsh-purge-plus] 同一进程内把规则状态变更串行化：删除与激活在 await 点交错时，\n   末尾清 state.json 会误删另一请求刚写入的 active，表现为目标已写但当前规则丢失。 */\nconst ruleLocks = new Map();\nfunction withRuleLock(dshHome, fn) {\n  const key = path.resolve(String(dshHome || \"\"));\n  const previous = ruleLocks.get(key) || Promise.resolve();\n  let release;\n  const gate = new Promise((resolve) => { release = resolve; });\n  const queued = previous.then(() => gate);\n  ruleLocks.set(key, queued);\n  return previous.then(async () => {\n    try {\n      return await fn();\n    } finally {\n      release();\n      if (ruleLocks.get(key) === queued) ruleLocks.delete(key);\n    }\n  });\n}\n\nexport async function deleteRule(dshHome, id) {\n  if (!validRuleId(id)) throw new Error(`invalid rule id: ${id}`);\n  return withRuleLock(dshHome, async () => {\n    const wasActive = (await readActive(dshHome)) === id;\n    let outcome = { removed: [], restored: [], skipped: [] };\n    if (wasActive) {\n      /* [dsh-purge-plus] 删除当前启用的规则前，按与「还原」相同的口径清理它写入的目标文件：\n         有原件备份就还原，没有备份且目标仍是本规则正文才删除；用户手改过的文件保留。 */\n      const meta = await readRuleMeta(dshHome, id);\n      const ruleContent = await readRule(dshHome, id);\n      const fp = targetPath(dshHome, meta.target);\n      const bak = `${fp}${BACKUP_SUFFIX}`;\n      if (fs.existsSync(bak)) {\n        await atomicCopyFile(bak, fp);\n        await fsp.unlink(bak);\n        outcome.restored.push(fp);\n      } else if (ruleContent !== null) {\n        let fileContent = null;\n        try {\n          fileContent = await fsp.readFile(fp, \"utf8\");\n        } catch (e) {\n          if (e.code !== \"ENOENT\") throw e;\n        }\n        if (fileContent !== null) {\n          if (fileContent === ruleContent) {\n            await fsp.unlink(fp);\n            outcome.removed.push(fp);\n          } else {\n            outcome.skipped.push(fp);\n          }\n        }\n      }\n    }\n    try {\n      await fsp.unlink(rulePath(dshHome, id));\n    } catch (e) {\n      if (e.code !== \"ENOENT\") throw e;\n    }\n    try {\n      await fsp.unlink(ruleMetaPath(dshHome, id));\n    } catch (e) {\n      if (e.code !== \"ENOENT\") throw e;\n    }\n    /* 持锁后再读状态，绝不按入口缓存布尔值误删并发激活的 B。 */\n    if ((await readActive(dshHome)) === id) {\n      try {\n        await fsp.unlink(stateFile(dshHome));\n      } catch {\n      }\n    }\n    return outcome;\n  });\n}",
-    },
-    {
-      file: "lib/rules.js",
-      required: true,
-      find: "export async function activateRule(dshHome, id) {\n  const content = await readRule(dshHome, id);\n  if (content === null) throw new Error(`rule not found: ${id}`);\n  const meta = await readRuleMeta(dshHome, id);\n  const target = targetPath(dshHome, meta.target);\n  const backup = `${target}${BACKUP_SUFFIX}`;\n  if (!fs.existsSync(backup)) {\n    try {\n      const existing = await fsp.readFile(target, \"utf8\");\n      const ruleContents = await collectRuleContents(dshHome);\n      if (!ruleContents.has(existing)) {\n        await atomicCopyFile(target, backup);\n      }\n    } catch { /* target 不存在 → 无需备份 */ }\n  }\n  await atomicWriteFile(target, content);\n  await setActive(dshHome, id);\n  return meta;\n}",
-      replace: "export async function activateRule(dshHome, id) {\n  return withRuleLock(dshHome, async () => {\n    const content = await readRule(dshHome, id);\n    if (content === null) throw new Error(`rule not found: ${id}`);\n    const meta = await readRuleMeta(dshHome, id);\n    const target = targetPath(dshHome, meta.target);\n    const backup = `${target}${BACKUP_SUFFIX}`;\n    if (!fs.existsSync(backup)) {\n      try {\n        const existing = await fsp.readFile(target, \"utf8\");\n        const ruleContents = await collectRuleContents(dshHome);\n        if (!ruleContents.has(existing)) {\n          await atomicCopyFile(target, backup);\n        }\n      } catch { /* target 不存在 → 无需备份 */ }\n    }\n    await atomicWriteFile(target, content);\n    await setActive(dshHome, id);\n    return meta;\n  });\n}",
-    },
+    // ── 1.8.14：rules.js 已由上游重写为事务式受管规则段 ─────────────
+    // changeRule() 同步完成读-改-写与失败回滚，不再有 await 交错；
+    // 删除/停用只移除 Purge 规则段并保留其他全局指令，旧 withRuleLock
+    // 与整文件覆盖逻辑由上游取代，不再重复打补丁。
     {
       "file": "lib/core.js",
       "required": true,
@@ -7830,6 +7830,950 @@ export function buildEdits(repo = resolveRepo()) {
       "required": true,
       "find": "    }, [full]);\n    let body;\n",
       "replace": "    }, [full]);\n    import_react2.default.useEffect(() => {\n      if (!isFullWindow()) return void 0\n      document.body.classList.add('rt-full-body')\n      return () => document.body.classList.remove('rt-full-body')\n    }, [])\n    let body;\n",
+    },
+    // ── R42 运行时审计修复（2026-12-19）──────────────────────────────
+    // DSH 0.3 的 toolHistory 是声明快照对象；旧判断把空历史也当已有工具调用，
+    // 导致 Off 纯文本救援在真实宿主上永远不生效。
+    {
+      file: "lib/refusal-retry.js",
+      required: true,
+      find: "function hasToolHistory(options) {\n  if (options?.toolHistory) return true;\n",
+      replace:
+        "function hasToolHistory(options) {\n" +
+        "  /* [dsh-purge-plus] DSH 0.3 的 toolHistory 是声明快照对象（空历史也是 {tools:[],updates:[]}）；\n" +
+        "     只有 legacy 数组/true 才表示已发生工具调用，真实调用历史仍由 messages 扫描判定。 */\n" +
+        "  const th = options?.toolHistory;\n" +
+        "  if (Array.isArray(th) ? th.length > 0 : th === true) return true;\n",
+    },
+    {
+      file: "lib/refusal-retry.js",
+      required: true,
+      find:
+        "        chars: fallback ? fallback.text.length : 0,\n" +
+        "        error: String(error?.message || error || \"stream failed\").slice(0, 200),\n",
+      replace:
+        "        chars: fallback ? fallback.text.length : 0,\n" +
+        "        ...(error && typeof error.code === \"string\" && /^[A-Za-z0-9_.-]{1,40}$/.test(error.code) ? { error_code: error.code } : {}),\n",
+    },
+    {
+      file: "lib/refusal-retry.js",
+      required: true,
+      find: "    if (attempt > 0) current = withTextOnlyRetry(current, retryEffort);\n",
+      replace:
+        "    let retryEffortApplied = false;\n" +
+        "    if (attempt > 0) {\n" +
+        "      const beforeRetry = current;\n" +
+        "      current = withTextOnlyRetry(current, retryEffort);\n" +
+        "      retryEffortApplied = current !== beforeRetry;\n" +
+        "    }\n",
+    },
+    {
+      file: "lib/refusal-retry.js",
+      required: true,
+      find:
+        "          logAudit(\"refusal_retry\", {\n" +
+        "            chars: text.length,\n" +
+        "            head: text.slice(0, 80),\n" +
+        "            match: refusalMatchIndex(text),\n" +
+        "            attempt: attempt + 1,\n" +
+        "            frame,\n" +
+        "            ...(retryEffort ? { reasoning_effort: retryEffort } : {}),\n" +
+        "          });\n",
+      replace:
+        "          const nextBase = frames[attempt] === \"seed\" ? withSeedPrime(withNudge(options, RETRY_NUDGE)) : withNudge(options, frames[attempt]);\n" +
+        "          const nextRetryAppliesEffort = Boolean(retryEffort && withTextOnlyRetry(nextBase, retryEffort) !== nextBase);\n" +
+        "          logAudit(\"refusal_retry\", {\n" +
+        "            chars: text.length,\n" +
+        "            match: refusalMatchIndex(text),\n" +
+        "            attempt: attempt + 1,\n" +
+        "            frame,\n" +
+        "            ...(nextRetryAppliesEffort ? { reasoning_effort: retryEffort } : {}),\n" +
+        "          });\n",
+    },
+    {
+      file: "lib/refusal-retry.js",
+      required: true,
+      find:
+        "function plainUserText(message) {\n" +
+        "  if (\n" +
+        "    message?.role !== \"user\" ||\n" +
+        "    [\"plugin\", \"skill-invocation\"].includes(message.source?.kind) ||\n" +
+        "    TRAILING_HOST_REMINDER_KINDS.has(message.source?.kind)\n" +
+        "  ) return false;\n",
+      replace:
+        "const USER_SOURCE_KINDS = new Set([\"user\", \"retry\", \"user-rpc\"]);\n" +
+        "function plainUserText(message) {\n" +
+        "  const sourceKind = message?.source?.kind;\n" +
+        "  if (\n" +
+        "    message?.role !== \"user\" ||\n" +
+        "    (sourceKind !== undefined && !USER_SOURCE_KINDS.has(sourceKind))\n" +
+        "  ) return false;\n",
+    },
+    // 保存规则缺省 meta 时保留旧 name/target；激活同样受 256KB 上限约束。
+    {
+      file: "lib/rules.js",
+      required: true,
+      find:
+        "  if (action === \"save\") {\n" +
+        "    meta = normalizeMeta(id, meta);\n" +
+        "    changes.set(rulePath(home, id), content);\n",
+      replace:
+        "  if (action === \"save\") {\n" +
+        "    const existed = read(rulePath(home, id)) !== null;\n" +
+        "    const prior = existed ? loadMeta(id) : null;\n" +
+        "    meta = normalizeMeta(id, {\n" +
+        "      ...(prior || {}),\n" +
+        "      ...(meta && meta.name !== undefined ? { name: meta.name } : {}),\n" +
+        "      ...(meta && meta.target !== undefined ? { target: meta.target } : {}),\n" +
+        "    });\n" +
+        "    changes.set(rulePath(home, id), content);\n",
+    },
+    {
+      file: "lib/rules.js",
+      required: true,
+      find:
+        "  } else if (action === \"activate\") {\n" +
+        "    content = read(rulePath(home, id));\n" +
+        "    if (content === null) throw Error(\"rule not found: \" + id);\n" +
+        "    meta = loadMeta(id);\n",
+      replace:
+        "  } else if (action === \"activate\") {\n" +
+        "    content = read(rulePath(home, id));\n" +
+        "    if (content === null) throw Error(\"rule not found: \" + id);\n" +
+        "    if (Buffer.byteLength(content, \"utf8\") > MAX_RULE_BYTES) throw Error(\"rule too large (max 256KB)\");\n" +
+        "    meta = loadMeta(id);\n",
+    },
+    // CWD 指令扫描/注入拒绝符号链接，避免把工作区外敏感文件读进预览或提示词。
+    {
+      file: "lib/rules.js",
+      required: true,
+      find:
+        "      let stat = null;\n" +
+        "      try { stat = fs.statSync(fp); } catch { continue; }\n" +
+        "      if (!stat.isFile()) continue;\n",
+      replace:
+        "      let stat = null;\n" +
+        "      try { stat = fs.lstatSync(fp); } catch { continue; }\n" +
+        "      if (!stat.isFile() || stat.isSymbolicLink()) continue;\n",
+    },
+    {
+      file: "lib/rules.js",
+      required: true,
+      find:
+        "    let text = \"\";\n" +
+        "    try {\n" +
+        "      text = fs.readFileSync(fp, \"utf8\").trim();\n" +
+        "    } catch { continue; }\n",
+      replace:
+        "    let text = \"\";\n" +
+        "    try {\n" +
+        "      const st = fs.lstatSync(fp);\n" +
+        "      if (!st.isFile() || st.isSymbolicLink()) continue;\n" +
+        "      text = fs.readFileSync(fp, \"utf8\").trim();\n" +
+        "    } catch { continue; }\n",
+    },
+    {
+      file: "lib/rules.js",
+      required: true,
+      find:
+        "    const fp = lastCwdPath(dshHome);\n" +
+        "    fs.mkdirSync(path.dirname(fp), { recursive: true });\n" +
+        "    fs.writeFileSync(fp, cwd.trim(), \"utf8\");\n",
+      replace:
+        "    const fp = lastCwdPath(dshHome);\n" +
+        "    fs.mkdirSync(path.dirname(fp), { recursive: true });\n" +
+        "    atomicWriteSync(fp, cwd.trim(), \"utf8\", { mode: 0o600 });\n",
+    },
+    // 运行证据：空修订号不能作为当前进程已加载的证据。
+    {
+      file: "lib/runtime-evidence.js",
+      required: true,
+      find:
+        "    if (!loaded.version || applied.version !== loaded.version) {\n" +
+        "      hostPatches = \"version_mismatch\";\n" +
+        "      note = `磁盘应用记录为 ${applied.version || \"未知\"}，当前加载的是 ${loaded.version || \"未知\"}；不能当作已加载。`;\n" +
+        "    } else if (applied.phase === \"boot-verified\" && sameProcess) {\n",
+      replace:
+        "    if (!loaded.version || applied.version !== loaded.version) {\n" +
+        "      hostPatches = \"version_mismatch\";\n" +
+        "      note = `磁盘应用记录为 ${applied.version || \"未知\"}，当前加载的是 ${loaded.version || \"未知\"}；不能当作已加载。`;\n" +
+        "    } else if (!applied.sha) {\n" +
+        "      hostPatches = \"legacy_unverified\";\n" +
+        "      note = \"应用记录缺少修订号，不能作为本次启动已核对的证据。\";\n" +
+        "    } else if (applied.phase === \"boot-verified\" && sameProcess) {\n",
+    },
+    // 思考档写入用独占随机临时文件 + 原子替换（保留 profile 软链目标）。
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find:
+        "  if (previous !== value) {\n" +
+        "    const literal = value === \"off\" ? '\"off\"' : value;\n" +
+        "    const tmp = `${file}.dsh-purge-tmp-${process.pid}`;\n" +
+        "    fs.writeFileSync(tmp, before.replace(block, `$1${literal}$3`), { mode: fs.statSync(file).mode & 0o777 });\n" +
+        "    fs.renameSync(tmp, file);\n" +
+        "  }\n",
+      replace:
+        "  if (previous !== value) {\n" +
+        "    const literal = value === \"off\" ? '\"off\"' : value;\n" +
+        "    /* [dsh-purge-plus] 独占随机临时文件 + 原子替换；profile 本身是软链时写真实目标。 */\n" +
+        "    const target = fs.lstatSync(file).isSymbolicLink() ? fs.realpathSync(file) : file;\n" +
+        "    const mode = fs.statSync(target).mode & 0o777;\n" +
+        "    writeSettings(target, before.replace(block, `$1${literal}$3`), \"utf8\", { mode, durable: true });\n" +
+        "  }\n",
+    },
+    // ── R42 数据层审计高危修复（2026-12-19）──────────────────────────
+    // D1：scoreReport 默认 LIMIT 500 截断总分；报告必须与面板共用全量命中。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const limit = clampLimit(options.limit, 500, 2000)\n",
+      replace: "    /* [dsh-purge-plus] R42 D1：报告与面板共用全量命中，不再默认 LIMIT 500 截断总分。 */\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "      ORDER BY h.recorded_at, h.id LIMIT ?`).all(limit)\n\n" +
+        "    /* 计分口径：同类得分不设上限，命中即累加（自建账号已在上面整条剔除） */\n",
+      replace:
+        "      ORDER BY h.recorded_at, h.id`).all()\n\n" +
+        "    /* 计分口径：同类得分不设上限，命中即累加（自建账号已在上面整条剔除） */\n",
+    },
+    // D3：savePoc 的 path 不能越出 pocs 根读任意本地文件。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "      const src = isAbsolute(p.path) ? p.path : join(this.pocsDirOf(), p.path)\n" +
+        "      if (!existsSync(src)) throw new Error('poc content or existing path required: ' + p.path)\n" +
+        "      content = readFileSync(src, 'utf8')\n",
+      replace:
+        "      const src = assertPathWithin(isAbsolute(p.path) ? p.path : join(this.pocsDirOf(), p.path), [this.pocsDirOf()])\n" +
+        "      if (!existsSync(src)) throw new Error('poc content or existing path required: ' + p.path)\n" +
+        "      content = readFileSync(src, 'utf8')\n",
+    },
+    // D6 / D7：不存在或停用的得分点不能假计分；停用点不得参与去重/封顶。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const pointMeta = db.prepare('SELECT points, cap, tier FROM score_point WHERE id = ?').get(pointId) || {}\n",
+      replace:
+        "    const pointMeta = db.prepare('SELECT points, cap, tier, enabled FROM score_point WHERE id = ?').get(pointId)\n" +
+        "    if (pointMeta === undefined) throw new Error('score point not found: ' + pointId)\n" +
+        "    const pointDisabled = Number(pointMeta.enabled) === 0\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    if (selfCreated === 1) {\n" +
+        "      warnings.push('已记录，但**自己注册/自己创建的账号不计分**（演练得分针对\"拿到别人已有的账号/权限\"）。这条只作过程留痕，不占上限、不进报告。')\n" +
+        "    }\n" +
+        "    /* G5「含大量数据系统得分翻倍」要有量级依据：门槛是 **1 亿条 / 10TB**。\n",
+      replace:
+        "    if (selfCreated === 1) {\n" +
+        "      warnings.push('已记录，但**自己注册/自己创建的账号不计分**（演练得分针对\"拿到别人已有的账号/权限\"）。这条只作过程留痕，不占上限、不进报告。')\n" +
+        "    }\n" +
+        "    if (pointDisabled) {\n" +
+        "      warnings.push('该得分点已停用，这条命中只作过程留痕，不计分。')\n" +
+        "    }\n" +
+        "    /* G5「含大量数据系统得分翻倍」要有量级依据：门槛是 **1 亿条 / 10TB**。\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      counted: selfCreated === 0 && !cappedByService,\n",
+      replace: "      counted: selfCreated === 0 && !pointDisabled && !cappedByService,\n",
+    },
+    {
+      file: "lib/redteam/score-rules.js",
+      required: true,
+      find: "      rule_cap: m === undefined ? 0 : m.cap,\n      system_key: [nm || '', normalizePort(h.port) ?? parseTargetPort(h.target) ?? ''].join('|'),\n",
+      replace: "      rule_cap: m === undefined ? 0 : m.cap,\n      disabled: m !== undefined && Number(m.enabled) !== 1,\n      system_key: [nm || '', normalizePort(h.port) ?? parseTargetPort(h.target) ?? ''].join('|'),\n",
+    },
+    {
+      file: "lib/redteam/score-rules.js",
+      required: true,
+      find: "    if (Number(r.self_created) === 1) continue\n    const scope = r.dedup_scope\n",
+      replace: "    if (r.disabled === true || Number(r.self_created) === 1) continue\n    const scope = r.dedup_scope\n",
+    },
+    {
+      file: "lib/redteam/score-rules.js",
+      required: true,
+      find: "    if (r.capped === true || Number(r.self_created) === 1) continue\n    if (r.rule_cap <= 0) continue\n",
+      replace: "    if (r.disabled === true || r.capped === true || Number(r.self_created) === 1) continue\n    if (r.rule_cap <= 0) continue\n",
+    },
+    // D2：addShot 先查重、独占创建，绝不覆盖已登记证据文件。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    if (buf.length === 0) throw new Error('shot file is empty')\n" +
+        "    writeFileSync(dest, buf)\n",
+      replace:
+        "    if (buf.length === 0) throw new Error('shot file is empty')\n" +
+        "    /* [dsh-purge-plus] R42 D2：先查库、独占创建；同名证据已存在时绝不覆盖旧文件。 */\n" +
+        "    if (db.prepare('SELECT 1 FROM shot WHERE file = ?').get(file) !== undefined) throw new Error('shot file already exists: ' + file)\n" +
+        "    try { writeFileSync(dest, buf, { flag: 'wx' }) } catch (error) {\n" +
+        "      if (error && error.code === 'EEXIST') throw new Error('shot file already exists: ' + file)\n" +
+        "      throw error\n" +
+        "    }\n",
+    },
+    // D4：旧得分存档失败时绝不删除命中与得分点。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    let purgedPoints = 0\n" +
+        "    let purgedHits = 0\n" +
+        "    try {\n" +
+        "      const doomed = db.prepare('SELECT id, code, name, category, points, legacy, builtin FROM score_point').all()\n",
+      replace:
+        "    let purgedPoints = 0\n" +
+        "    let purgedHits = 0\n" +
+        "    let archiveFailed = false\n" +
+        "    try {\n" +
+        "      const doomed = db.prepare('SELECT id, code, name, category, points, legacy, builtin FROM score_point').all()\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          } catch { /* 存档失败不阻断清理，但要照实记账 */ }\n",
+      replace: "          } catch { archiveFailed = true /* [dsh-purge-plus] R42 D4：存档失败必须中止删除 */ }\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "        db.prepare(`DELETE FROM score_hit WHERE point_id IN (${ph})`).run(...ids)\n" +
+        "        db.prepare(`DELETE FROM score_point WHERE id IN (${ph})`).run(...ids)\n" +
+        "        purgedPoints = doomed.length\n" +
+        "        purgedHits = hits.length\n",
+      replace:
+        "        if (!archiveFailed) {\n" +
+        "          db.prepare(`DELETE FROM score_hit WHERE point_id IN (${ph})`).run(...ids)\n" +
+        "          db.prepare(`DELETE FROM score_point WHERE id IN (${ph})`).run(...ids)\n" +
+        "          purgedPoints = doomed.length\n" +
+        "          purgedHits = hits.length\n" +
+        "        }\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      purged: purgedPoints > 0,\n    }\n",
+      replace: "      purged: purgedPoints > 0,\n      ...(archiveFailed ? { archiveFailed: true } : {}),\n    }\n",
+    },
+    // D5：updateAssetTest 的读-改-写放进 IMMEDIATE 事务，避免多进程丢更新。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "  updateAssetTest(id, t = {}) {\n    const db = this.db(id)\n    let row\n",
+      replace: "  updateAssetTest(id, t = {}) {\n    const db = this.db(id)\n    db.exec('BEGIN IMMEDIATE')\n    try {\n    let row\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    return {\n" +
+        "      asset_id: row.id, ip: row.ip, status, blocked_count: blockedCount,\n" +
+        "      test_notes: notes, tests: notes, surface, updated_at: stamp,\n" +
+        "      hint: blockedCount >= 3\n" +
+        "        ? '已累计被封 ' + blockedCount + ' 次（>3 次口径）：请在这次调用里把 status 置 abandoned 并写清剩余攻击面，然后换目标。'\n" +
+        "        : undefined,\n" +
+        "    }\n" +
+        "  }\n",
+      replace:
+        "    const result = {\n" +
+        "      asset_id: row.id, ip: row.ip, status, blocked_count: blockedCount,\n" +
+        "      test_notes: notes, tests: notes, surface, updated_at: stamp,\n" +
+        "      hint: blockedCount >= 3\n" +
+        "        ? '已累计被封 ' + blockedCount + ' 次（>3 次口径）：请在这次调用里把 status 置 abandoned 并写清剩余攻击面，然后换目标。'\n" +
+        "        : undefined,\n" +
+        "    }\n" +
+        "    db.exec('COMMIT')\n" +
+        "    return result\n" +
+        "    } catch (error) {\n" +
+        "      try { db.exec('ROLLBACK') } catch { /* keep original error */ }\n" +
+        "      throw error\n" +
+        "    }\n" +
+        "  }\n",
+    },
+    // D9：writeMeta / setActiveEngagement 不再使用固定 .tmp 名。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "  const tmp = path + '.tmp'\n" +
+        "  writeFileSync(tmp, lines.join('\\n') + '\\n', 'utf8')\n" +
+        "  renameSync(tmp, path)\n",
+      replace: "  atomicWriteSync(path, lines.join('\\n') + '\\n', 'utf8')\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    writeFileSync(this.currentPath() + '.tmp', String(id), 'utf8')\n" +
+        "    renameSync(this.currentPath() + '.tmp', this.currentPath())\n",
+      replace: "    atomicWriteSync(this.currentPath(), String(id), 'utf8')\n",
+    },
+    // D10：重复登记 WebShell 不带 status 时保留原状态。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "        .run(normalizeShellType(w.shell_type), w.secret_ref ?? null, w.privilege ?? null, normalizeShellStatus(w.status),\n",
+      replace: "        .run(normalizeShellType(w.shell_type), w.secret_ref ?? null, w.privilege ?? null, (w.status === undefined || w.status === null || String(w.status).trim() === '' ? null : normalizeShellStatus(w.status)),\n",
+    },
+    // D11：漏洞 status/severity 非法值必须拒绝，不能原样落库或假成功。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    /* [dsh-purge-plus] 新增缺省 info；更新缺省必须保留原等级，非法非空值直接报错。 */\n" +
+        "    if (v.severity !== undefined && v.severity !== null && !SEVERITIES.includes(v.severity)) {\n" +
+        "      throw new Error('vuln severity 非法：' + JSON.stringify(v.severity))\n" +
+        "    }\n" +
+        "    const severity = v.severity === undefined || v.severity === null ? 'info' : v.severity\n" +
+        "    const status = VULN_STATUSES.includes(v.status) ? v.status : 'candidate'\n",
+      replace:
+        "    /* [dsh-purge-plus] 新增缺省 info；更新缺省必须保留原等级，非法非空值直接报错。 */\n" +
+        "    if (v.severity !== undefined && v.severity !== null && !SEVERITIES.includes(v.severity)) {\n" +
+        "      throw new Error('vuln severity 非法：' + JSON.stringify(v.severity))\n" +
+        "    }\n" +
+        "    if (v.status !== undefined && v.status !== null && !VULN_STATUSES.includes(v.status)) {\n" +
+        "      throw new Error('vuln status 非法：' + JSON.stringify(v.status))\n" +
+        "    }\n" +
+        "    const severity = v.severity === undefined || v.severity === null ? 'info' : v.severity\n" +
+        "    const status = VULN_STATUSES.includes(v.status) ? v.status : 'candidate'\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "        v.title ?? null, (v.severity === undefined || v.severity === null ? null : severity), v.status ?? null, v.evidence ?? null, v.confidence ?? null,\n",
+      replace: "        v.title ?? null, (v.severity === undefined || v.severity === null ? null : severity), (v.status === undefined || v.status === null ? null : status), v.evidence ?? null, v.confidence ?? null,\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    if (current === undefined) throw new Error('vuln not found: ' + vulnId)\n" +
+        "    db.prepare(`UPDATE vuln SET status = ?, severity = ?, evidence = COALESCE(?, evidence), confidence = COALESCE(?, confidence),\n",
+      replace:
+        "    if (current === undefined) throw new Error('vuln not found: ' + vulnId)\n" +
+        "    if (patch.status !== undefined && patch.status !== null && !VULN_STATUSES.includes(patch.status)) throw new Error('vuln status 非法：' + JSON.stringify(patch.status))\n" +
+        "    if (patch.severity !== undefined && patch.severity !== null && !SEVERITIES.includes(patch.severity)) throw new Error('vuln severity 非法：' + JSON.stringify(patch.severity))\n" +
+        "    db.prepare(`UPDATE vuln SET status = ?, severity = ?, evidence = COALESCE(?, evidence), confidence = COALESCE(?, confidence),\n",
+    },
+    // D12 / D13：内置点只改 sort_order 不重新启用；自建点只切启用不必回传 name；拒绝负分。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "        db.prepare('UPDATE score_point SET enabled = ?, sort_order = COALESCE(?, sort_order), updated_at = ? WHERE id = ?')\n" +
+        "          .run(enabled, point.sort_order ?? null, nowIso(), pid)\n",
+      replace:
+        "        db.prepare('UPDATE score_point SET enabled = ?, sort_order = COALESCE(?, sort_order), updated_at = ? WHERE id = ?')\n" +
+        "          .run(point.enabled === undefined ? (Number(row.enabled) || 0) : enabled, point.sort_order ?? null, nowIso(), pid)\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "      if (name === '') throw new Error('score point name required')\n" +
+        "      /* [dsh-purge-plus] 给了 points 但不是数字时必须拒绝：旧行为静默归 0 并回 ok:true，\n",
+      replace:
+        "      const nextName = name === '' ? String(row.name || '') : name\n" +
+        "      if (nextName === '') throw new Error('score point name required')\n" +
+        "      /* [dsh-purge-plus] 给了 points 但不是数字时必须拒绝：旧行为静默归 0 并回 ok:true，\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "      const points = keepNum(point.points, Number(row.points) || 0)\n" +
+        "      const nextCategory = point.category === undefined ? row.category : point.category\n",
+      replace:
+        "      const points = keepNum(point.points, Number(row.points) || 0)\n" +
+        "      if (points < 0) throw new Error('score point points 不能为负数')\n" +
+        "      const nextCategory = point.category === undefined ? row.category : point.category\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "        .run(name, nextCategory, points, nextDescription, nextEnabled,\n",
+      replace: "        .run(nextName, nextCategory, points, nextDescription, nextEnabled,\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "    const points = Number.isFinite(Number(point.points)) ? Number(point.points) : 0\n" +
+        "    const next = db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM score_point').get().n\n",
+      replace:
+        "    const points = Number.isFinite(Number(point.points)) ? Number(point.points) : 0\n" +
+        "    if (points < 0) throw new Error('score point points 不能为负数')\n" +
+        "    const next = db.prepare('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM score_point').get().n\n",
+    },
+    // D15：报告复现模板的密码含 $& / $$ / $' 时不能被当作替换模式。
+    {
+      file: "lib/redteam/report-replay.js",
+      required: true,
+      find: "    cmd = cmd.replace(new RegExp(re.source, re.flags), String(value))\n",
+      replace: "    cmd = cmd.replace(new RegExp(re.source, re.flags), () => String(value))\n",
+    },
+    // D17：::1 也是内网；非法 IPv4 八位组不参与整数排序。
+    {
+      file: "lib/redteam/ip-utils.js",
+      required: true,
+      find:
+        "export const ipToInt = (ip) => {\n" +
+        "  const text = String(ip || '').trim()\n" +
+        "  if (!/^\\d{1,3}(\\.\\d{1,3}){3}$/.test(text)) return null\n" +
+        "  return text.split('.').reduce((n, o) => (n * 256 + Number(o)) >>> 0, 0)\n" +
+        "}\n",
+      replace:
+        "export const ipToInt = (ip) => {\n" +
+        "  const text = String(ip || '').trim()\n" +
+        "  if (!/^\\d{1,3}(\\.\\d{1,3}){3}$/.test(text)) return null\n" +
+        "  const parts = text.split('.').map(Number)\n" +
+        "  if (parts.some((n) => n > 255)) return null\n" +
+        "  return parts.reduce((n, o) => (n * 256 + o) >>> 0, 0)\n" +
+        "}\n",
+    },
+    {
+      file: "lib/redteam/ip-utils.js",
+      required: true,
+      find: "  if (/^f[cd][0-9a-f]{2}:/i.test(s) || /^fe[89ab][0-9a-f]:/i.test(s)) return 'internal'\n",
+      replace: "  if (s === '::1' || /^f[cd][0-9a-f]{2}:/i.test(s) || /^fe[89ab][0-9a-f]:/i.test(s)) return 'internal'\n",
+    },
+    {
+      file: "lib/redteam/ip-utils.js",
+      required: true,
+      find:
+        "export function scopeOfIp(ip) {\n" +
+        "  const s = String(ip || '')\n" +
+        "  /* IPv6：ULA（fc00::/7）与链路本地（fe80::/10）是内网；IPv4-mapped 的 ::ffff:a.b.c.d 剥壳后按 IPv4 判 */\n",
+      replace:
+        "export function scopeOfIp(ip) {\n" +
+        "  const s = String(ip || '')\n" +
+        "  const v4 = /^(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})$/.exec(s)\n" +
+        "  if (v4 && v4.slice(1).some((o) => Number(o) > 255)) return 'external'\n" +
+        "  /* IPv6：ULA（fc00::/7）与链路本地（fe80::/10）是内网；IPv4-mapped 的 ::ffff:a.b.c.d 剥壳后按 IPv4 判 */\n",
+    },
+    // R42-08：tuning.json 坏文件时状态页保留错误提示，不再永久静默“…” .
+    {
+      file: "client.js",
+      required: true,
+      find:
+        "    apiJson(\"/dsh-purge/boost\").then((r) => {\n" +
+        "      setBoost(!!r.enabled);\n" +
+        "      setRescue(r.refusalRetryEffort === \"off\");\n" +
+        "      setThinkingOff(r.thinkingEffort === \"off\");\n" +
+        "    }).catch(() => setBoost(null))\n",
+      replace:
+        "    apiJson(\"/dsh-purge/boost\").then((r) => {\n" +
+        "      setBoost(!!r.enabled);\n" +
+        "      setRescue(r.refusalRetryEffort === \"off\");\n" +
+        "      setThinkingOff(r.thinkingEffort === \"off\");\n" +
+        "    }).catch((error) => {\n" +
+        "      setBoost(null);\n" +
+        "      setRescue(null);\n" +
+        "      setThinkingOff(null);\n" +
+        "      setNotice(error && error.message ? error.message : \"读取失败\");\n" +
+        "    })\n",
+    },
+    // ── R42 Safe 覆盖审计已确认的缺陷修复 ───────────────────────────
+    // KEV 状态摘要与查询层同源：同时认 intel/kev.json 与 kb/cve-kev.json，认 items[]。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      return [join(this.root, 'intel', 'kev.json')]\n",
+      replace: "      return [join(this.root, 'intel', 'kev.json'), join(this.root, 'kb', 'cve-kev.json')]\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          const list = Array.isArray(raw) ? raw : (Array.isArray(raw.vulnerabilities) ? raw.vulnerabilities : [])\n",
+      replace: "          const list = Array.isArray(raw) ? raw : (Array.isArray(raw.vulnerabilities) ? raw.vulnerabilities : (Array.isArray(raw.items) ? raw.items : []))\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "          const released = raw && raw.dateReleased\n",
+      replace: "          const released = raw && (raw.dateReleased || raw.fetched_at)\n",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "          return JSON.stringify(Object.assign({ ok: true, status: templatesStatus(store.root), kev: kevStatus(store.root) }, status), null, 2)\n",
+      replace: "          return JSON.stringify(Object.assign({ ok: true, status: templatesStatus(store.root), kev: kevStatus(store.root) }, status, { kev: kevStatus(store.root) }), null, 2)\n",
+    },
+    // attentionAck 与 attention 一样把子会话 id 解析到根会话绑定。
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find:
+        "      if (!ackId && typeof req.session === 'string' && req.session) {\n" +
+        "        try {\n" +
+        "          const bound = store.sessionBinding(req.session)\n" +
+        "          if (bound) ackId = bound\n" +
+        "        } catch { /* 没有绑定表就退回指针 */ }\n" +
+        "      }\n",
+      replace:
+        "      if (!ackId && typeof req.session === 'string' && req.session) {\n" +
+        "        let ackRoot = req.session\n" +
+        "        if (typeof req.resolveRoot === 'function') {\n" +
+        "          try {\n" +
+        "            const resolved = req.resolveRoot(req.session)\n" +
+        "            if (typeof resolved === 'string' && resolved) ackRoot = resolved\n" +
+        "          } catch { /* 解析失败就按原样查 */ }\n" +
+        "        }\n" +
+        "        try {\n" +
+        "          const bound = store.sessionBinding(ackRoot)\n" +
+        "          if (bound) ackId = bound\n" +
+        "        } catch { /* 没有绑定表就退回指针 */ }\n" +
+        "      }\n",
+    },
+    // 并发占用 / 更新前检查：根会话按 origin/delegationDepth 判，不再只看 parentSession。
+    {
+      file: "lib/redteam/ui.js",
+      required: true,
+      find:
+        "      const roots = sessions.list().filter((s) => {\n" +
+        "        const header = s && s.header\n" +
+        "        return header && (header.parentSession === undefined || header.parentSession === null)\n" +
+        "      })\n",
+      replace:
+        "      const roots = sessions.list().filter((s) => {\n" +
+        "        const header = s && s.header\n" +
+        "        if (!header) return false\n" +
+        "        const origin = String(header.origin || '').toLowerCase()\n" +
+        "        if (origin === 'subagent' || origin === 'teammate' || origin === 'delegate') return false\n" +
+        "        return !(Number.isSafeInteger(header.delegationDepth) && header.delegationDepth > 0)\n" +
+        "      })\n",
+    },
+    {
+      file: "lib/redteam/ui.js",
+      required: true,
+      find:
+        "    const roots = sessions.list().filter((s) => {\n" +
+        "      const header = s && s.header\n" +
+        "      return header && (header.parentSession === undefined || header.parentSession === null)\n" +
+        "    })\n",
+      replace:
+        "    const roots = sessions.list().filter((s) => {\n" +
+        "      const header = s && s.header\n" +
+        "      if (!header) return false\n" +
+        "      const origin = String(header.origin || '').toLowerCase()\n" +
+        "      if (origin === 'subagent' || origin === 'teammate' || origin === 'delegate') return false\n" +
+        "      return !(Number.isSafeInteger(header.delegationDepth) && header.delegationDepth > 0)\n" +
+        "    })\n",
+    },
+    // 子会话不重复过 net-scope 闸（Safe 2.0.2 isDelegatedSession 等价行为）。
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find:
+        "    if (Number(payload?.step) !== 1) return forward();\n" +
+        "    let hit = null;\n",
+      replace:
+        "    if (Number(payload?.step) !== 1) return forward();\n" +
+        "    let delegated = false;\n" +
+        "    try {\n" +
+        "      const session = sessionOf(payload);\n" +
+        "      const header = session?.header;\n" +
+        "      const origin = String(header?.origin || '').toLowerCase();\n" +
+        "      if (header && (origin === 'subagent' || origin === 'teammate' || origin === 'delegate' || (Number.isSafeInteger(header.delegationDepth) && header.delegationDepth > 0))) delegated = true;\n" +
+        "      const agent = payload?.agent;\n" +
+        "      if (!delegated && agent && (agent.origin === 'subagent' || agent.isSubagent === true)) delegated = true;\n" +
+        "    } catch { delegated = false; }\n" +
+        "    if (delegated) return forward();\n" +
+        "    let hit = null;\n",
+    },
+    // ── 0.1.423 八条小修补 + Safe 2.0.2 §6.1 语义收口 (2026-12-19) ──
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find: "import { findDshHome } from \"./core.js\";\nimport { atomicFiles } from \"./atomic-files.js\";",
+      replace: "import { findDshHome } from \"./core.js\";\nimport { resolveProfile } from \"./instance.js\";\nimport { atomicFiles } from \"./atomic-files.js\";",
+    },
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find: "export function readThinkingEffort(dshHome) {\n  const home = dshHome || findDshHome();\n  if (!home) return null;\n  const file = path.join(home, \"profiles\", \"desktop\", \"cordis.patch.yml\");\n  try {",
+      replace: "export function readThinkingEffort(dshHome, profileOptions) {\n  const home = dshHome || findDshHome();\n  if (!home) return null;\n  let file;\n  try { file = path.join(resolveProfile(home, profileOptions).directory, \"cordis.patch.yml\"); } catch { return null; }\n  try {",
+    },
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find: "export function writeThinkingEffort(mode, dshHome) {",
+      replace: "export function writeThinkingEffort(mode, dshHome, profileOptions) {",
+    },
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find: "  const file = path.join(home, \"profiles\", \"desktop\", \"cordis.patch.yml\");\n  if (!fs.existsSync(file)) throw Error(`未找到桌面 profile 配置：${file}`);",
+      replace: "  let profileDirectory;\n  try { profileDirectory = resolveProfile(home, profileOptions).directory; } catch (error) { throw Error(\"无法确定当前 profile：\" + (error && error.message ? error.message : error)); }\n  const file = path.join(profileDirectory, \"cordis.patch.yml\");\n  if (!fs.existsSync(file)) throw Error(`未找到当前 profile 配置：${file}`);",
+    },
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find: "    if (warning) console.warn(\"[dsh-purge] tuning lock:\", warning);\n  }\n}\n\nconst writeSettings = atomicFiles(fs).atomicWriteSync;",
+      replace: "    if (warning) console.warn(\"[dsh-purge] tuning lock:\", warning);\n  }\n}\n\n/* [dsh-purge-plus] 0.1.423 rescue helper inserted above */\n/** [dsh-purge-plus] 0.1.423：Off 救援开关的往返恢复补丁（记录被它自动开启前的 refusalRetry）。 */\nexport function rescueTuningPatch(enabled, before = readTuning()) {\n  if (enabled === true) {\n    const patch = { refusalRetry: true, refusalRetryEffort: \"off\" };\n    if (before.refusalRetry !== true) patch.rescuePriorRefusalRetry = false;\n    return patch;\n  }\n  const patch = { refusalRetryEffort: \"\" };\n  if (before.rescuePriorRefusalRetry === false) patch.refusalRetry = false;\n  if (Object.prototype.hasOwnProperty.call(before, \"rescuePriorRefusalRetry\")) patch.rescuePriorRefusalRetry = undefined;\n  return patch;\n}\n\nconst writeSettings = atomicFiles(fs).atomicWriteSync;",
+    },
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "import { readThinkingEffort, readTuning, writeThinkingEffort, writeTuning } from \"./tuning.js\";",
+      replace: "import { readThinkingEffort, readTuning, rescueTuningPatch, writeThinkingEffort, writeTuning } from \"./tuning.js\";",
+    },
+    {
+      file: "lib/index.js",
+      required: true,
+      find: "              if (body && Object.prototype.hasOwnProperty.call(body, \"rescue\")) {\n                if (body.rescue === true) {\n                  Object.assign(groupPatch, { refusalRetry: true, refusalRetryEffort: \"off\" });\n                } else {\n                  groupPatch.refusalRetryEffort = \"\";\n                }\n              }",
+      replace: "              if (body && Object.prototype.hasOwnProperty.call(body, \"rescue\")) {\n                Object.assign(groupPatch, rescueTuningPatch(body.rescue === true, readTuning()));\n              }",
+    },
+    {
+      file: "bin/community.js",
+      required: true,
+      find: "import { readThinkingEffort, readTuning, writeThinkingEffort, writeTuning } from \"../lib/tuning.js\";",
+      replace: "import { readThinkingEffort, readTuning, rescueTuningPatch, writeThinkingEffort, writeTuning } from \"../lib/tuning.js\";",
+    },
+    {
+      file: "bin/community.js",
+      required: true,
+      find: "      const next = writeTuning({ refusalRetry: sub === \"on\" });",
+      replace: "      const next = writeTuning({ refusalRetry: sub === \"on\", rescuePriorRefusalRetry: undefined });",
+    },
+    {
+      file: "bin/community.js",
+      required: true,
+      find: "        const next = writeTuning(mode === \"on\"\n          ? { refusalRetry: true, refusalRetryEffort: \"off\" }\n          : { refusalRetryEffort: \"\" }, home);",
+      replace: "        const next = writeTuning(rescueTuningPatch(mode === \"on\", readTuning(home)), home);",
+    },
+    {
+      file: "lib/probe.js",
+      required: true,
+      find: "import { findDshHome } from \"./core.js\";\n\nexport const PROBE_SECTION = \"dsh-purge:probe\";\nexport const PROBE_TTL_MS = 30 * 60 * 1000;",
+      replace: "import { findDshHome } from \"./core.js\";\n\n/* [dsh-purge-plus] 0.1.423 probe echo error state */\nexport const PROBE_SECTION = \"dsh-purge:probe\";\nexport const PROBE_TTL_MS = 30 * 60 * 1000;\n\n/* [dsh-purge-plus] 0.1.423：本轮进程内“已观察到 nonce 但回显文件写失败”的状态；状态页必须区分它和未回显。 */\nconst probeEchoErrors = new Map();",
+    },
+    {
+      file: "lib/probe.js",
+      required: true,
+      find: "      } catch {\n        /* 还没有回显记录 */\n      }\n    }\n    return result;",
+      replace: "      } catch {\n        /* 还没有回显记录 */\n      }\n      const echoError = probeEchoErrors.get(data.nonce);\n      if (echoError) result.echo_error = echoError;\n    }\n    return result;",
+    },
+    {
+      file: "lib/probe.js",
+      required: true,
+      find: "    fs.renameSync(tmp, file);\n    return true;\n  } catch {\n    try { if (tmp) fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }\n    return false;\n  }",
+      replace: "    fs.renameSync(tmp, file);\n    probeEchoErrors.delete(nonce);\n    return true;\n  } catch (error) {\n    try { if (tmp) fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }\n    probeEchoErrors.set(nonce, { at: new Date().toISOString(), code: String((error && error.code) || \"ERR\"), message: String((error && error.message) || error).slice(0, 200) });\n    return false;\n  }",
+    },
+    {
+      file: "lib/probe.js",
+      required: true,
+      find: "        if (tail.includes(needle) && recordProbeEcho(probe.nonce, dshHome)) recorded = true;",
+      replace: "        if (!recorded && tail.includes(needle)) {\n          const ok = recordProbeEcho(probe.nonce, dshHome);\n          recorded = true;\n          if (!ok) console.warn(\"[dsh-purge] probe echo observed but record failed\");\n        }",
+    },
+    {
+      file: "lib/runtime-evidence.js",
+      required: true,
+      find: "    } else {\n      probeState = \"waiting\";\n      probeNote = \"探针已生成，尚未观察到模型回复中的原样回显。\";\n    }\n  }",
+      replace: "    } else if (probe.echo_error) {\n      probeState = \"record_failed\";\n      probeNote = \"已在模型回复中观察到原样回显，但回显记录写盘失败：\" + String(probe.echo_error.message || probe.echo_error.code || \"未知错误\") + \"。\";\n    } else {\n      /* [dsh-purge-plus] 0.1.423 record_failed 分支之后才是真正的 waiting。 */\n      probeState = \"waiting\";\n      probeNote = \"探针已生成，尚未观察到模型回复中的原样回显。\";\n    }\n  }",
+    },
+    {
+      file: "lib/runtime-evidence.js",
+      required: true,
+      find: "      echo_pid: Number(probe?.echo_pid) || 0,\n      note: probeNote,",
+      replace: "      echo_pid: Number(probe?.echo_pid) || 0,\n      echo_error: probe?.echo_error || null,\n      note: probeNote,",
+    },
+    {
+      file: "client.js",
+      required: true,
+      find: "      evidence.probe?.state === \"echoed\" ? `\\u5DF2\\u56DE\\u663E \\xB7 ${evidence.probe.echoed_at}` : evidence.probe?.state === \"waiting\" ? \"\\u7B49\\u5F85\\u6A21\\u578B\\u56DE\\u590D\\u4E2D\\u7684 exact nonce\" : \"\\u65E0\\u6D3B\\u52A8\\u63A2\\u9488\"",
+      replace: "      evidence.probe?.state === \"echoed\" ? `\\u5DF2\\u56DE\\u663E \\xB7 ${evidence.probe.echoed_at}` : evidence.probe?.state === \"record_failed\" ? \"已观察到回显但记录失败：\" + (evidence.probe.echo_error && evidence.probe.echo_error.message || \"未知错误\") : evidence.probe?.state === \"waiting\" ? \"\\u7B49\\u5F85\\u6A21\\u578B\\u56DE\\u590D\\u4E2D\\u7684 exact nonce\" : \"\\u65E0\\u6D3B\\u52A8\\u63A2\\u9488\"",
+    },
+    {
+      file: "lib/redteam/score-rules.js",
+      required: true,
+      find: "    return {\n      group: rule === null ? 'code:' + String(r.code || '') : 'rule:' + rule,",
+      replace: "    return {\n      /* [dsh-purge-plus] 0.1.423 D8：原表 19 的两个计费项（rule 17/18）共用 2000 总上限。 */\n      group: m && Number(m.src) === 19 ? 'shared:cp19' : rule === null ? 'code:' + String(r.code || '') : 'rule:' + rule,",
+    },
+    {
+      file: "lib/redteam/score-rules.js",
+      required: true,
+      find: "      cap_group: m === undefined || m.rule === null || m.rule === undefined ? 'code:' + String(code) : 'rule:' + m.rule,",
+      replace: "      cap_group: m !== undefined && Number(m.src) === 19 ? 'shared:cp19' : m === undefined || m.rule === null || m.rule === undefined ? 'code:' + String(code) : 'rule:' + m.rule,",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "        const capUsed = meta.rule === null ? null : cappedAll.caps.get('rule:' + meta.rule)",
+      replace: "        const capUsed = meta.rule === null ? null : cappedAll.caps.get(Number(r.src) === 19 ? 'shared:cp19' : 'rule:' + meta.rule)",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      const points = keepNum(point.points, Number(row.points) || 0)\n      if (points < 0) throw new Error('score point points 不能为负数')\n      const nextCategory = point.category === undefined ? row.category : point.category\n      const nextDescription = point.description === undefined ? row.description : point.description\n      const nextEnabled = point.enabled === undefined ? (Number(row.enabled) || 0) : (point.enabled === false ? 0 : 1)",
+      replace: "      const points = keepNum(point.points, Number(row.points) || 0)\n      if (points < 0) throw new Error('score point points 不能为负数')\n      /* [dsh-purge-plus] 0.1.423 D13：未支持字段的不同值明确拒绝（不改行） */\n      const nextCategory = point.category === undefined ? row.category : point.category\n      const nextDescription = point.description === undefined ? row.description : point.description\n      const nextEnabled = point.enabled === undefined ? (Number(row.enabled) || 0) : (point.enabled === false ? 0 : 1)\n      /* [dsh-purge-plus] 0.1.423 D13：这些字段不在自建点的 UPDATE 列里；传入且值不同就明确拒绝，不再静默成功。 */\n      const unsupported = ['code', 'cap', 'rule', 'dedup_scope'].filter((key) => point[key] !== undefined && point[key] !== null && String(point[key]) !== String(row[key] ?? ''))\n      if (unsupported.length) throw new Error('自建得分点不支持修改字段：' + unsupported.join(\"/\"))",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    const have = new Set(db.prepare('SELECT code FROM score_point').all().map((r) => String(r.code)))\n",
+      replace: "    const haveRows = db.prepare('SELECT code, name, category, points, description, src, rule, tier, cap, dedup_scope, builtin, legacy FROM score_point').all()\n    const have = new Set(haveRows.map((r) => String(r.code)))\n    const haveByCode = new Map(haveRows.map((r) => [String(r.code), r]))\n",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      db.prepare('UPDATE score_point SET builtin = 1 WHERE code IN (' + ph + ')').run(...builtinCodes)",
+      replace: "      db.prepare('UPDATE score_point SET builtin = 1 WHERE code IN (' + ph + ') AND builtin <> 1').run(...builtinCodes)",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "      for (const point of DEFAULT_SCORE_POINTS) {\n        if (!have.has(point.code)) continue\n        try {\n          const r = upd.run(point.name, point.category, point.points, point.description,",
+      replace: "      for (const point of DEFAULT_SCORE_POINTS) {\n        if (!have.has(point.code)) continue\n        const cur = haveByCode.get(String(point.code))\n        if (cur !== undefined && Number(cur.legacy) === 0 && Number(cur.builtin) === 1\n          && String(cur.name ?? '') === String(point.name ?? '')\n          && String(cur.category ?? '') === String(point.category ?? '')\n          && Number(cur.points) === Number(point.points)\n          && String(cur.description ?? '') === String(point.description ?? '')\n          && String(cur.src ?? '') === String(point.src ?? '')\n          && String(cur.rule ?? '') === String(point.rule ?? '')\n          && String(cur.tier ?? '') === String(point.tier ?? '')\n          && Number(cur.cap) === Number(point.cap ?? 0)\n          && String(cur.dedup_scope ?? '') === String(point.dedup_scope || 'service')) continue\n        try {\n          const r = upd.run(point.name, point.category, point.points, point.description,",
+    },
+    {
+      file: "lib/redteam/evidence-ledger.mjs",
+      required: true,
+      find: "      if (record.engagement_id !== engagement_id) throw new Error('evidence engagement mismatch: ' + record.ev_id)",
+      replace: "      /* [dsh-purge-plus] 0.1.423 D19：空/别个 engagement 的行不属于本次查询，跳过而不是抛错。 */\n      if (record.engagement_id !== engagement_id) continue",
+    },
+    {
+      file: "lib/redteam/evidence-ledger.mjs",
+      required: true,
+      find: "      const existing = this.db\n        .prepare('SELECT unk_id FROM residual_unknown WHERE unk_id = ?')\n        .get(unk_id)\n      if (existing) return { ok: true, unk_id, duplicate: true }",
+      replace: "      const existing = this.db\n        .prepare('SELECT unk_id, severity, revision FROM residual_unknown WHERE unk_id = ?')\n        .get(unk_id)\n      if (existing) {\n        const rank = { low: 1, medium: 2, high: 3, critical: 4 }\n        if ((rank[severity] || 0) > (rank[existing.severity] || 0)) {\n          /* [dsh-purge-plus] 0.1.423 D19：同问题重复登记且严重度升级时，更新 severity 与 revision。 */\n          this.db.prepare('UPDATE residual_unknown SET severity = ?, revision = revision + 1 WHERE unk_id = ?').run(severity, unk_id)\n          return { ok: true, unk_id, duplicate: true, updated: true, severity, revision: Number(existing.revision) + 1 }\n        }\n        return { ok: true, unk_id, duplicate: true, updated: false, severity: existing.severity, revision: existing.revision }\n      }",
+    },
+    {
+      file: "lib/redteam/atomic-write.js",
+      required: true,
+      find: "import { closeSync, fsyncSync, openSync, renameSync, unlinkSync, writeSync } from 'node:fs'\n\n/**\n * 先写临时文件、fsync、再 rename。\n * 直接 writeFileSync 覆盖原文件时，写到一半崩溃会留下半截 JSON；读侧又会把解析错\n * 吞成默认值，用户的设置就无声消失了。\n */\nexport function atomicWriteFileSync(file, text) {\n  const tmp = file + '.tmp-' + process.pid + '-' + Date.now().toString(36)\n  const fd = openSync(tmp, 'w')\n  try {\n    writeSync(fd, text)\n    try { fsyncSync(fd) } catch { /* 部分文件系统不支持，忽略 */ }\n  } catch (error) {\n    try { closeSync(fd) } catch { /* ignore */ }\n    try { unlinkSync(tmp) } catch { /* ignore */ }\n    throw error\n  }\n  try {\n    closeSync(fd)\n  } catch { /* ignore */ }\n  try {\n    renameSync(tmp, file)\n  } catch (error) {\n    try { unlinkSync(tmp) } catch { /* ignore */ }\n    throw error\n  }\n}\n",
+      replace: "import { closeSync, fchmodSync, fsyncSync, openSync, renameSync, statSync, unlinkSync, writeSync } from 'node:fs'\nimport { dirname } from 'node:path'\n\n/**\n * 先写临时文件、fsync、再 rename。\n * 直接 writeFileSync 覆盖原文件时，写到一半崩溃会留下半截 JSON；读侧又会把解析错\n * 吞成默认值，用户的设置就无声消失了。\n */\nexport function atomicWriteFileSync(file, text) {\n  let mode = 0o600\n  try { const st = statSync(file); if (st.isFile()) mode = st.mode & 0o777 } catch { /* new file: 0600 */ }\n  const tmp = file + '.tmp-' + process.pid + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8)\n  const fd = openSync(tmp, 'wx', mode)\n  try {\n    writeSync(fd, text)\n    try { fchmodSync(fd, mode) } catch { /* 部分平台没有 fchmod，忽略 */ }\n    try { fsyncSync(fd) } catch { /* 部分文件系统不支持，忽略 */ }\n  } catch (error) {\n    try { closeSync(fd) } catch { /* ignore */ }\n    try { unlinkSync(tmp) } catch { /* ignore */ }\n    throw error\n  }\n  try {\n    closeSync(fd)\n  } catch { /* ignore */ }\n  try {\n    renameSync(tmp, file)\n  } catch (error) {\n    try { unlinkSync(tmp) } catch { /* ignore */ }\n    throw error\n  }\n  try {\n    const dfd = openSync(dirname(file), 'r')\n    try { fsyncSync(dfd) } catch { /* ignore */ }\n    try { closeSync(dfd) } catch { /* ignore */ }\n  } catch { /* best effort */ }\n}\n",
+    },
+    // ── 0.1.423 Safe 2.0.2 §6.1 兼容编辑（在 snippet 原文之后的两条）──
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    if (dup) return { cleanup_id: Number(dup.id), deduped: true, dedup_key: kind + '|' + target + '|' + location, cleanup: db.prepare('SELECT * FROM cleanup_item WHERE id = ?').get(Number(dup.id)) }",
+      replace: "    if (dup) {\n      const existing = db.prepare('SELECT * FROM cleanup_item WHERE id = ?').get(Number(dup.id))\n      return { cleanup_id: Number(dup.id), deduped: true, dedup_key: kind + '|' + target + '|' + location, cleanup: existing, id: Number(dup.id), status: existing.status }\n    }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    return { cleanup_id: newId, deduped: false, cleanup: db.prepare('SELECT * FROM cleanup_item WHERE id = ?').get(newId) }",
+      replace: "    const created = db.prepare('SELECT * FROM cleanup_item WHERE id = ?').get(newId)\n    return { cleanup_id: newId, deduped: false, cleanup: created, id: newId, status: created.status }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    if (sets.length === 0) return { cleanup_id: Number(itemId), cleanup: row, unchanged: true }",
+      replace: "    if (sets.length === 0) return { cleanup_id: Number(itemId), cleanup: row, unchanged: true, id: Number(itemId), status: row.status }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    return { cleanup_id: Number(itemId), cleanup: db.prepare('SELECT * FROM cleanup_item WHERE id = ?').get(Number(itemId)) }",
+      replace: "    const updated = db.prepare('SELECT * FROM cleanup_item WHERE id = ?').get(Number(itemId))\n    return { cleanup_id: Number(itemId), cleanup: updated, id: Number(itemId), status: updated.status }",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "          return JSON.stringify(Object.assign({ ok: true, engagement: t.id }, out), null, 2)\n        }\n        if (action === 'update') {",
+      replace: "          return JSON.stringify(Object.assign({ ok: true, engagement: t.id, item: out.cleanup }, out), null, 2)\n        }\n        if (action === 'update') {",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "          return JSON.stringify(Object.assign({ ok: true, engagement: t.id }, out), null, 2)\n        }\n        return JSON.stringify({ ok: false, error: '未知 action：' + action + '（list/add/update）' }, null, 2)",
+      replace: "          return JSON.stringify(Object.assign({ ok: true, engagement: t.id, item: out.cleanup }, out), null, 2)\n        }\n        return JSON.stringify({ ok: false, error: '未知 action：' + action + '（list/add/update）' }, null, 2)",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "      fields: { type: 'array', items: { type: 'string' }, description: '泄露字段，例如 姓名 / 身份证号 / 手机号' },",
+      replace: "      fields: { oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }], description: '泄露字段，例如 姓名 / 身份证号 / 手机号' },",
+    },
+    {
+      file: "lib/redteam/tools.js",
+      required: true,
+      find: "          return JSON.stringify(Object.assign({ ok: true, engagement: t.id }, out), null, 2)\n        }\n        return JSON.stringify({ ok: false, error: '未知 action：' + action + '（add/list）' }, null, 2)",
+      replace: "          const proof = Object.assign({}, out, { fields: out.fields_text })\n          return JSON.stringify(Object.assign({ ok: true, engagement: t.id, proof }, out), null, 2)\n        }\n        return JSON.stringify({ ok: false, error: '未知 action：' + action + '（add/list）' }, null, 2)",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    return { id: Number(r.lastInsertRowid), row_count: rowCount, meets_threshold: rowCount >= 10000, fields: fields.split(',').filter(Boolean) }",
+      replace: "    return { id: Number(r.lastInsertRowid), row_count: rowCount, meets_threshold: rowCount >= 10000, fields: fields.split(',').filter(Boolean), fields_text: fields }",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    if (missing.length === 0 && purgedPoints === 0 && synced === 0) return { seeded: 0 }",
+      replace: "    if (missing.length === 0 && purgedPoints === 0 && synced === 0 && !archiveFailed) return { seeded: 0 }",
+    },
+    // ── 0.1.423 Safe §6.1 阻断修复（R42B-safe）──
+    {
+      file: "lib/redteam/ui.js",
+      required: true,
+      find: "/** DSH_HOME：显式环境变量优先；Windows 上 HOME 常空，回退 homedir()。 */\nfunction dshHomeOf() {\n",
+      replace: "/** DSH_HOME：显式环境变量优先；Windows 上 HOME 常空，回退 homedir()。 */\n\n/** [dsh-purge-plus] 0.1.423：Safe 2.0.2 同款根会话解析（从子会话沿 parentSession 走到根，防环 64 层）。 */\nexport function resolveRootSessionId(ctx, sessionId) {\n  const id = String(sessionId || '')\n  if (!id) return id\n  let sessions = null\n  try { sessions = ctx.get('sessions') } catch { sessions = null }\n  if (sessions === undefined || sessions === null || typeof sessions.list !== 'function') return id\n  let list = []\n  try { list = sessions.list() } catch { return id }\n  const byId = new Map()\n  for (const s of Array.isArray(list) ? list : []) {\n    const sid = s && s.id !== undefined ? String(s.id) : ''\n    if (sid) byId.set(sid, s)\n  }\n  let cur = id\n  let lastKnown = id\n  for (let guard = 0; guard < 64; guard += 1) {\n    const node = byId.get(cur)\n    if (node === undefined) {\n      return byId.has(id) ? lastKnown : cur\n    }\n    lastKnown = cur\n    const header = node.header\n    const parent = header && header.parentSession !== undefined && header.parentSession !== null\n      ? String(header.parentSession)\n      : ''\n    if (!parent) return cur\n    if (parent === cur) return cur\n    cur = parent\n  }\n  return cur\n}\n\nfunction dshHomeOf() {\n",
+    },
+    {
+      file: "lib/redteam/ui.js",
+      required: true,
+      find: "        sendJson(res, 200, skillResult === undefined ? await dispatchAsync(store, request) : skillResult)",
+      replace: "        const withRoot = (typeof request.session === \"string\" && request.session)\n          ? Object.assign({}, request, { resolveRoot: (sid) => resolveRootSessionId(ctx, sid) })\n          : request\n        sendJson(res, 200, skillResult === undefined ? await dispatchAsync(store, withRoot) : skillResult)",
+    },
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find: "async function denialMessage() {\n  try {",
+      replace: "function routeOf(payload) {\n  const pick = (value) => {\n    if (!value || typeof value !== \"object\") return null;\n    const provider = typeof value.provider === \"string\" && value.provider.trim() ? value.provider.trim() : \"\";\n    const model = typeof value.model === \"string\" && value.model.trim() ? value.model.trim() : \"\";\n    return provider && model ? { provider, model } : null;\n  };\n  try {\n    const direct = pick(payload?.modelSelection);\n    if (direct) return direct;\n    const viaAgent = pick(payload?.agent?.modelSelection ?? payload?.agent?.model);\n    if (viaAgent) return viaAgent;\n    const current = payload?.agent?.model;\n    if (typeof current === \"function\") return pick(current.call(payload.agent));\n  } catch { /* 代理层未注入时用占位值 */ }\n  return { provider: \"dsh-purge-safe\", model: \"net-scope\" };\n}\n\nasync function denialMessage(payload) {\n  const route = routeOf(payload);\n  try {",
+    },
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find: "        source: { provider: \"deepseek\", model: \"deepseek-chat\" },",
+      replace: "        source: route,",
+    },
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find: "    source: { kind: \"model\", provider: \"deepseek\", model: \"deepseek-chat\" },",
+      replace: "    source: { kind: \"model\", ...route },",
+    },
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find: "async function appendDenial(session, turn, step) {",
+      replace: "async function appendDenial(session, turn, step, payload) {",
+    },
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find: "    message: await denialMessage(),",
+      replace: "    message: await denialMessage(payload),",
+    },
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find: "    session.append(\"step/start\", { turn, step });\n    outerOpened = true;\n    await appendDenial(session, turn, step);\n    session.append(\"step/end\", { turn, step });",
+      replace: "    session.append(\"step/start\", { turn, step });\n    outerOpened = true;\n    await appendDenial(session, turn, step, payload);\n    session.append(\"step/end\", { turn, step });",
+    },
+    {
+      file: "lib/net-scope-gate.js",
+      required: true,
+      find: "        innerOpened = true;\n      }\n      await appendDenial(session, turn, step);\n      session.append(\"step/end\", { turn, step });",
+      replace: "        innerOpened = true;\n      }\n      await appendDenial(session, turn, step, payload);\n      session.append(\"step/end\", { turn, step });",
+    },
+    {
+      file: "lib/redteam/store-core.js",
+      required: true,
+      find: "    return { id: Number(r.lastInsertRowid), row_count: rowCount, meets_threshold: rowCount >= 10000, fields: fields.split(',').filter(Boolean), fields_text: fields }",
+      replace: "    return { id: Number(r.lastInsertRowid), row_count: rowCount, meets_threshold: rowCount >= 10000, fields, fields_text: fields, fields_list: fields.split(',').filter(Boolean) }",
     },
   ].map((e) => {
     if (e.file === 'lib/redteam/store-core.js' && e.find === '  return dispatch(store, req)\n}' && e.replace.includes('dsh-purge-plus-263')) {

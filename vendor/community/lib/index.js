@@ -62,8 +62,9 @@ import * as uninstaller from "./uninstall.js";
 import * as selfcheck from "./selfcheck.js";
 import { BOOST_TEXT, readBoost, writeBoost } from "./boost.js";
 import { describeInjectConfig, writeInjectConfig } from "./inject-config.js?scope=1";
-import { readTuning, writeTuning } from "./tuning.js";
-import { PROBE_SECTION, createProbe, probeText, readProbe } from "./probe.js";
+import { readThinkingEffort, readTuning, writeThinkingEffort, writeTuning } from "./tuning.js";
+import { PROBE_SECTION, createProbe, observeProbeStream, probeText, readProbe } from "./probe.js";
+import { buildRuntimeEvidence, manualApplyStampPhase, processStartedAt } from "./runtime-evidence.js";
 import { logAudit, readAudit } from "./audit.js";
 import { readDrillGrant, writeDrillGrant } from "./drill-grant.js";
 import { readAllowText, writeAllowText } from "./net-scope.js";
@@ -1030,7 +1031,7 @@ async function settleInstalledPatches(config, ctx, life) {
   if (config.autoApplyOnStart !== true) {
     try {
       if (await reapply.patchesMatchInstallStrict() || await reapply.hostCleanEnoughToKeep()) {
-        reapply.markPatchesApplied();
+        reapply.markPatchesApplied(undefined, { phase: "boot-verified" });
         log(config, "boot: host files left untouched; stamp kept");
         return "boot:host-untouched";
       }
@@ -1046,7 +1047,7 @@ async function settleInstalledPatches(config, ctx, life) {
       return "skip:sealed-wait-apply";
     }
     if (await reapply.hostCleanEnoughToKeep()) {
-      reapply.markPatchesApplied();
+      reapply.markPatchesApplied(undefined, { phase: "boot-verified" });
       log(config, "host already clean; kept patches and refreshed stamp");
       return "already-clean";
     }
@@ -1435,7 +1436,7 @@ async function handleRulesCommand(rawInput) {
         refreshHungOperator(dshHome);
         return {
           kind: "success",
-          text: `✓ 已激活规则 ${meta.name}（${id}）→ 写入 ${rules.targetPath(dshHome, meta.target)}，并注入 systemPrompt。新会话生效。`,
+          text: `✓ 已激活规则 ${meta.name}（${id}），已更新 ${rules.targetPath(dshHome, meta.target)} 中的 Purge 规则段。`,
         };
       } catch (e) {
         return { kind: "error", text: `激活失败: ${e.message}` };
@@ -1485,7 +1486,7 @@ async function handleRulesCommand(rawInput) {
         if (r.skipped.length > 0) {
           lines.push(`⚠ 跳过（文件内容与规则不一致，可能被手动修改）: ${r.skipped.join(", ")}`);
         }
-        lines.push("已清空激活状态。规则库内容保留，随时可重新激活。现在回到出厂状态：无全局指令。");
+        lines.push("已停用当前规则，保留其他全局指令和个人规则库。");
         return { kind: "success", text: lines.join("\n") };
       } catch (e) {
         return { kind: "error", text: `还原失败: ${e.message}` };
@@ -1498,7 +1499,7 @@ async function handleRulesCommand(rawInput) {
         kind: "success",
         text: "规则集命令：\n" +
           "  /rules list                         列出所有规则\n" +
-          "  /rules use <id>                     激活规则（写入 AGENTS.md/CLAUDE.md，并注入 systemPrompt）\n" +
+          "  /rules use <id>                     激活规则（更新 AGENTS.md/CLAUDE.md 中的 Purge 规则段）\n" +
           "  /rules create <id> [别名] [目标]     新建规则\n" +
           "  /rules delete <id>                  删除规则\n" +
           "  /rules reset                        还原原始状态\n" +
@@ -1617,6 +1618,7 @@ export function apply(ctx, config) {
   }
   if (!runtimeOnly(cfg)) installHideConsole();
   let lastTuningWarning = "";
+  const updateHome = core.findDshHome();
   // 拒绝检测 + 单次重试：默认关闭，只有 tuning.refusalRetry === true 才接管。
   ctx.on("llm/stream", (options, next) => {
     // 重试是用 ctx.llm.stream() 重新发起的，会再次进入本 hook。
@@ -1624,7 +1626,7 @@ export function apply(ctx, config) {
     const RETRY_MARK = "__purgeRefusalRetry";
     if (options && options[RETRY_MARK]) {
       const { [RETRY_MARK]: _marked, ...clean } = options;
-      return next(clean);
+      return observeProbeStream(() => next(clean), updateHome);
     }
     let tuning = null;
     try {
@@ -1635,11 +1637,15 @@ export function apply(ctx, config) {
       if (reason !== lastTuningWarning) console.warn("[dsh-purge] 无法核实调优设置，本次不重试。", reason);
       lastTuningWarning = reason;
     }
-    if (!cfg.enabled || tuning?.refusalRetry !== true || !injectAllowedNow(cfg, requestInjectionContext(ctx, options))) return next();
-    return streamWithRefusalRetry((opts) => next(opts), options, {
+    if (!cfg.enabled || tuning?.refusalRetry !== true || !injectAllowedNow(cfg, requestInjectionContext(ctx, options))) {
+      return observeProbeStream(() => next(), updateHome);
+    }
+    return observeProbeStream(() => streamWithRefusalRetry((opts) => next(opts), options, {
       decompose: tuning.refusalDecompose !== false,
       // assistant 预填臂：nudge → fiction 都拒了才用，默认开。
       seed: tuning.refusalSeed !== false,
+      // 拒答后的终端文本救援：仅重试换低档并移除工具，首次请求不动。
+      retryEffort: tuning.refusalRetryEffort,
       // Cordis 的 next 只能调一次，重试必须走一条新的 waterfall。
       retryStream: (opts) => {
         // 本插件没有声明 inject: ['llm']，直接 ctx.llm 会抛
@@ -1654,9 +1660,8 @@ export function apply(ctx, config) {
         if (!llm || typeof llm.stream !== "function") return null;
         return llm.stream({ ...opts, [RETRY_MARK]: true });
       },
-    });
+    }), updateHome);
   });
-  const updateHome = core.findDshHome();
   const updateRequest = fn => withUpdateEnvironment(updateEnv(updateHome,cfg),fn);
   const updates = createUpdateController({
     home: updateHome, legacy: cfg, runningVersion: updater.runningVersion(),
@@ -2377,6 +2382,11 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
               override_path: state.override_path,
               dsh_home: state.dsh_home,
               plugin_version: updater.runningVersion(),
+              runtime_evidence: buildRuntimeEvidence({
+                stamp: reapply.readAppliedStamp(),
+                loadedVersion: updater.runningVersion(),
+                probe: readProbe(),
+              }),
               community: true,
               commands: diagnostics.commands,
               compatibility: compatibility(state.ai_base),
@@ -2453,6 +2463,8 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
                 rewind: tuning.rewind === true,
                 permissionPatches: tuning.permissionPatches !== false,
                 contextManagement: tuning.contextManagement === true,
+                refusalRetryEffort: tuning.refusalRetryEffort || "",
+                thinkingEffort: readThinkingEffort(),
               });
             } catch (error) {
               sendJson(response, 500, { ok: false, error: String(error) });
@@ -2475,15 +2487,30 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
               if (body && Object.prototype.hasOwnProperty.call(body, "contextManagement")) {
                 groupPatch.contextManagement = body.contextManagement === true;
               }
+              if (body && Object.prototype.hasOwnProperty.call(body, "rescue")) {
+                if (body.rescue === true) {
+                  Object.assign(groupPatch, { refusalRetry: true, refusalRetryEffort: "off" });
+                } else {
+                  groupPatch.refusalRetryEffort = "";
+                }
+              }
               if (Object.keys(groupPatch).length) {
                 const next = writeTuning(groupPatch);
                 sendJson(response, 200, {
                   ok: true,
                   permissionPatches: next.permissionPatches !== false,
                   contextManagement: next.contextManagement === true,
+                  refusalRetryEffort: next.refusalRetryEffort || "",
+                  refusalRetry: next.refusalRetry === true,
                   restart_required: false,
-                  apply_required: true,
+                  apply_required: Boolean(body && (Object.prototype.hasOwnProperty.call(body, "permissionPatches") || Object.prototype.hasOwnProperty.call(body, "contextManagement"))),
                 });
+                return;
+              }
+              if (body && Object.prototype.hasOwnProperty.call(body, "thinkingOff")) {
+                const saved = writeThinkingEffort(body.thinkingOff === true ? "off" : "max");
+                if (saved.previous !== saved.reasoningEffort) logAudit("thinking_setting", { key: "reasoningEffort", from: saved.previous || "unknown", to: saved.reasoningEffort });
+                sendJson(response, 200, { ok: true, thinkingEffort: saved.reasoningEffort, restart_required: false, effective: "new-conversations" });
                 return;
               }
               const enabled = writeBoost(body?.enabled === true);
@@ -2781,13 +2808,20 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
               return;
             }
             const promptReady = summary.failed.length > 0 && summary.failed.every((item) => item.status === "pattern_not_found");
-            if (flash.ok === true && !migrationFailed && (complete || (!resuming && promptReady)) && hostWritten) {
-              reapply.markPatchesApplied();
-            }
             const shouldRestart = (!resuming || complete) && applyShouldRestart({
               appliedCount: summary.applied, promptAction, multi: httpMulti, scrubbed,
               extracted: located.extracted, handoff: Boolean(handoff && sealedNow),
             });
+            if (flash.ok === true && !migrationFailed && (complete || (!resuming && promptReady)) && hostWritten) {
+              const phase = manualApplyStampPhase({
+                shouldRestart,
+                prior: reapply.readAppliedStamp(),
+                version: reapply.pluginVersion(),
+                pid: process.pid,
+                startedAt: processStartedAt(),
+              });
+              if (phase) reapply.markPatchesApplied(undefined, { phase });
+            }
             const manualHandoff = ["win32", "darwin"].includes(process.platform) && shouldRestart && handoff && sealedNow
               ? scheduleDesktopHandoff({ exe: handoff.exe, asar: handoff.asar }) : null;
             if (shouldRestart && handoff && sealedNow) bootFullQuit = true;
@@ -3150,7 +3184,7 @@ async function handleRulesOp(op, body, queryId, queryCwd) {
       name: meta.name,
       target: meta.target,
       agents_path: rules.targetPath(dshHome, meta.target),
-      note: "已写入目标文件并注入 systemPrompt，新会话生效",
+      note: "已更新全局指令中的 Purge 规则段",
       ...injectSnapshot(dshHome),
     };
   }
@@ -3163,7 +3197,7 @@ async function handleRulesOp(op, body, queryId, queryCwd) {
   if (op === "reset") {
     const r = await rules.resetToOriginal(dshHome);
     refreshHungOperator(dshHome);
-    return { ok: true, ...r, note: "已还原出厂状态（无全局指令）；规则库保留" };
+    return { ok: true, ...r, note: "已停用当前规则，保留其他全局指令和个人规则库" };
   }
   return { status: 400, ok: false, error: `unknown op: ${op}` };
 }
