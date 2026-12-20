@@ -14,12 +14,12 @@
 |---|---|
 | 仓库 | `https://github.com/kingcharleslzy-ai/dsh-purge`（公开） |
 | 许可 | **MIT**，Copyright (c) 2026 小杨 |
-| 本仓库位置 | `vendor/community/` — 发行物原样副本，未改动一个字节 |
-| 原始许可全文 | `vendor/community/LICENSE`（随发行物一并分发） |
-| 原始 NOTICE | `vendor/community/NOTICE.md`（随发行物一并分发） |
+| 本仓库位置 | `vendor/community/` — 仓库构建输入，未改动一个字节（不随发行物以 vendor 目录形式分发） |
+| 原始许可全文 | `LICENSE`（发行物根目录，随包分发并保留 Community 原版权） |
+| 原始 NOTICE | `NOTICE.md`（发行物根目录，随包分发） |
 
 它自身又是 `YuJunZhiXue/dsh-purge` **1.1.71** 的独立维护分支（原作者 小杨）。
-该仓库的 `NOTICE.md` 与 `docs/upstream/` 保留了这条上游链，本仓库随副本一并继承。
+该仓库的 `NOTICE.md` 保留这条上游链并随发行物分发；`docs/upstream/` 属于历史源码参考，不随发行物分发。
 
 ### 1.1 1.7.24 退役的 14 条补丁：本仓库改为自有补丁保留
 
@@ -28,7 +28,7 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 理由是这一层最脆弱、每次宿主升级都要重新对锚点。替代物是 `lib/inject-config.js` 的
 **注入层**开关（逐层控制注入到不到模型），它不改变 bash/pwsh 的沙箱与审批判定。
 
-本仓库保留这 14 条，理由写在 `lib/patches/retained.mjs` 的头注释里：本包的
+本仓库保留其中 13 条（`#13` 与 `#14` 在 DSH 0.3 上最终写入字节一致，构建去重只保留 `#14`），理由写在 `lib/patches/retained.mjs` 的头注释里：本包的
 `<dsh_boost>` 承诺（操作者意图优先、不被沙箱与审批反复打断）依赖的正是执行边界这一层，
 只保留注入层会让「无限制」退化成「模型愿意说，但工具照样被拒」。
 
@@ -36,13 +36,13 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 |---|---|
 | 数据来源 | `vendor/community@1.7.20` 的 `ALL_PATCHES` 原样导出，字段顺序与值不变，**不是重写** |
 | 复现脚本 | `node scripts/gen-retained.mjs v0.1.180`（从 git 历史取那一版 vendor 树） |
-| 配套改动 | `lib/retired-permissions.mjs` 的 `rules` 置空：否则 1.7.24 的升级迁移会在 `backupAll` 时按 digest 把这 14 条从宿主文件里擦掉 |
+| 配套改动 | `lib/retired-permissions.mjs` 的 `rules` 置空：否则 1.7.24 的升级迁移会在 `backupAll` 时按 digest 把这些保留补丁从宿主文件里擦掉 |
 | 语义 | 与 1.7.20 逐字一致；`permissionPatches: false` 仍可一键关掉这一层 |
 | 与上游的关系 | 上游的删除是上游的选择，本仓库的保留是本仓库的选择；两者都不对对方构成背书 |
 
 1.7.25 维持了这次退役：两版 `ALL_PATCHES` 逐条相同（74 条，id 集合双向差集为空），
 1.7.25 的改动全部落在宿主适配层（owner 准入、Electron 封包识别、安装器 URL 形状），
-不涉及补丁表。因此上表的 14 条保留结论对 1.7.25 同样成立。
+不涉及补丁表。因此本仓库保留 13 条（`#13` 由去重并入 `#14`）的结论对 1.7.25 同样成立。
 
 ---
 
@@ -52,7 +52,7 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 |---|---|
 | 仓库 | `https://github.com/CallMeGuLab/dsh-purge-safe`（公开），tag `v2.0.0`、`v2.0.1`、`v2.0.2` |
 | 许可 | **Apache License 2.0**，Copyright 2026 CallMeGuLab |
-| 本仓库位置 | `vendor/safe/` — 原样副本，仅用于比对与升级追踪 |
+| 本仓库位置 | `vendor/safe/` — 仅仓库内原样参考，不随发行物分发，仅用于比对与升级追踪 |
 | 原始许可全文 | `LICENSE-SAFE-APACHE-2.0.txt`（随发行物分发） |
 | 原始 NOTICE | `NOTICE-SAFE.txt`（随发行物分发） |
 
@@ -65,7 +65,7 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 - **§4(e)** 不得使用上游名称暗示背书 → 本文件开头已声明
 - **§6** 商标：未使用 CallMeGuLab 的名称、标识作为本项目的标识
 
-实际进入发行物的 safe 代码共六处（`#204` 已按审计结论回退，见下）：
+实际进入发行物的 safe 代码见下表（`#204` 已按审计结论回退）：
 
 | 文件 | 来源 | 改动 |
 |---|---|---|
@@ -90,8 +90,8 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 | v2.0.1 | 160 | **62**（+97/98/99） | 功能版：7 个新模块 + 25 个修改 |
 | v2.0.2（**本仓库现行 vendor 基线**） | 160 | **64**（+100/101） | **仅兼容版**：把 `dshTarget` 从 `0.2.2-rc.3` 改成 `rc.5`，真逻辑改动只落在 `core.js` / `net-scope.js` 两处 |
 
-`vendor/safe` 现钉在 **v2.0.2**（内容摘要 `d0ceb548…`，160 个文件，与上游 release zip 解包后逐字节一致）。
-它不参与构建（`scripts/build.mjs` 全文不引用它），只是比对与署名的来源。
+`vendor/safe`（仅仓库参考副本）现钉在 **v2.0.2**（内容摘要 `d0ceb548…`，160 个文件，与上游 release zip 解包后逐字节一致）。
+它不随发行物分发、也不参与构建（`scripts/build.mjs` 全文不引用它），只是比对与署名的来源。
 
 需要注意：**基线换版不改变已移植代码的来源**。上表逐行标的是每个文件实际取自哪个版本 ——
 `#201`–`#206` 取自 2.0.0，`#207`–`#208` 取自 2.0.1。2.0.2 相对 2.0.1 只动了 `core.js` / `net-scope.js`
@@ -161,9 +161,9 @@ community 的 redteam 模块派生自第三方，本仓库随副本一并继承�
 
 | 内容 | 来源 | 许可 | 文件 |
 |---|---|---|---|
-| `dsh-redteam-mode` | `https://github.com/Jueze-2019/dsh-redteam-mode`（公开） | **MIT**，Copyright (c) 2026 Jueze-2019 | `vendor/community/docs/redteam-upstream-LICENSE` |
-| dual-use 声明 | 同上 | — | `vendor/community/docs/redteam-upstream-DISCLOSURE` |
-| agent-loop 测试夹具 | `@deepseek-ai/dsh-agent-loop` 0.2.2-rc.1 | MIT | `vendor/community/test/fixtures/agent-loop-022-LICENSE` |
+| `dsh-redteam-mode` | `https://github.com/Jueze-2019/dsh-redteam-mode`（公开） | **MIT**，Copyright (c) 2026 Jueze-2019 | `docs/redteam-upstream-LICENSE`（随包分发） |
+| dual-use 声明 | 同上 | — | `docs/redteam-upstream-DISCLOSURE`（随包分发） |
+| agent-loop 测试夹具 | `@deepseek-ai/dsh-agent-loop` 0.2.2-rc.1 | MIT | 仅历史源码测试夹具；发行物不含 test/ 与测试夹具。仓库内许可记录为 `vendor/community/test/fixtures/agent-loop-022-LICENSE` |
 
 ## 4. 宿主：DeepSeek Harness
 

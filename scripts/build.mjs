@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **719 条**（required 719 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **823 条**（required 823 / required:false 0）
 //       - snippet 注入点：§3c **60 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -146,7 +146,7 @@ for (const rel of ["lib/redteam/client.js"]) {
     log(`✓ ${rel}/ 裁剪 ${dropped} 项（保留 ${keep.length}：${keep.join("、")}）`);
   };
   trimDir("scripts", ["export-engagement-report.mjs"]);
-  trimDir("docs", ["redteam-upstream-LICENSE", "redteam-upstream-DISCLOSURE", "INSTALLATION.md"]);
+  trimDir("docs", ["redteam-upstream-LICENSE", "redteam-upstream-DISCLOSURE"]);
   /* AGENTS.md 也裁掉（R41 gates F9）：它是上游 community 的维护者指南，
      版本/目标/包名/命令全是 community 的，随包只会误导在包目录里干活的 agent。
      要么 plus 专用、要么不带；最小选择是不带 —— 安装目录不是工作区，没有消费者。 */
@@ -1045,6 +1045,8 @@ Object.assign(pkg, {
   name: "dsh-purge-plus",
   version,
   description: "基于 dsh-purge Community + dsh-purge safe 独立维护的 DSH 附加组件。",
+  license: "MIT AND Apache-2.0",
+  author: { name: "dsh-purge-plus contributors" },
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
@@ -1068,9 +1070,9 @@ pkg.plus = {
      固定成常量即可让发布哈希可复现。 */
   generatedAt: "2020-01-01T00:00:00.000Z",
   dshCompat: {
-    host: "0.3.0-rc.3",
+    host: "0.3.0-rc.4",
     claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.3 live verification on 2026-12-17; upstream 1.8.16 declares 0.3.0-rc.4 support",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.16 declares 0.3.0-rc.4 support",
     evidenceInRepo: false,
   },
 };
@@ -1436,7 +1438,7 @@ if (fs.existsSync(tgz)) {
   });
   log(`✓ 完成凭据 dist/build/${".manifest.json"}（${manifest.files} 个文件 · ${manifest.digest.slice(0, 16)}… · tgz sha256 ${tgzSha256.slice(0, 16)}…）`);
 }
-log(`\n安装：dsh 侧栏「插件」→「添加插件」→ 粘贴下面的路径 → 安装 → 立即启用 → 重启 → 应用。\n  ${tgz}\n或命令行：\n  pnpm add "file:${tgz}"`);
+log(`\n安装：dsh 侧栏「插件」→「添加插件」→ 粘贴下面的路径 → 安装 → 立即启用 → 重启 → 应用。\n  ${tgz}\n或命令行（DSH 插件管理，自动维护 bundle 选择）：\n  dsh plugin --profile <profile> add "${tgz}"`);
 
 /* contentDigest / stableBytes 已挪到 scripts/build-manifest.mjs（R37 P0-1）：
    verify 现在要用同一个摘要去校验 tgz 与产物目录，两份实现漂开就等于没有校验。 */

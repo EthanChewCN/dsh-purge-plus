@@ -63,9 +63,9 @@ The UI follows the DSH language setting and supports **Chinese** and **English**
 | **Bilingual UI** | Fixed copy in the panel, drill console, badges, and settings follows the DSH language setting and switches between Chinese and English. |
 
 <details>
-<summary><strong>Expand: the 14 drill-console tabs</strong></summary>
+<summary><strong>Expand: the 15 drill-console tabs</strong></summary>
 
-overview · assets · environment · agents · team board · sessions · findings · artifacts · evidence · attack chain · scoring · report · knowledge · skills.
+overview · assets · environment · proxy pool · agents · team board · sessions · findings · artifacts · evidence · attack chain · scoring · report · knowledge · skills.
 
 </details>
 
@@ -73,9 +73,9 @@ overview · assets · environment · agents · team board · sessions · finding
 
 ## Before you install
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0`; currently live-verified on DSH 0.3.0-rc.3, and upstream 1.8.16 declares support for 0.3.0-rc.4. Versions 0.4 and above are outside the declared range; other versions are judged by their actual anchor and self-check results.
-2. **Remove `dsh-purge-community` or `dsh-purge-safe` first.** All three packages patch the same host files and would contaminate each other's backup baseline.
-3. **Node ≥ 22.5** for command-line install and source builds only. DSH Desktop bundles a runtime that already satisfies it.
+1. **DSH >=0.3.0-rc.1 <0.4.0-0**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0`; currently live-verified on DSH 0.3.0-rc.4. Versions 0.4 and above are outside the declared range; other versions are judged by their actual anchor and self-check results.
+2. **If `dsh-purge-community` or `dsh-purge-safe` is installed:** follow "Migrating from community or safe" below to restore and remove the old package first; do not delete its binaries before restoring. All three packages patch the same host files and cannot coexist safely.
+3. **Node ≥ 22.5** for source builds only. Command-line installation uses `dsh plugin`, which runs DSH's bundled runtime and pnpm; a global pnpm is not required.
 
 > Platform: tested on macOS only so far. Windows, Linux, and other architectures are not independently verified yet.
 
@@ -111,24 +111,16 @@ cd ~/Downloads && shasum -a 256 -c SHA256SUMS.txt
 | no **Purge** panel after restart | **Enable now** was not clicked, or DSH was not fully quit | restart DSH and check again |
 | plugin is there but no patch is applied | `name:` in `cordis.patch.yml` does not match the package name | confirm both package and directory names are `dsh-purge-plus` |
 
-### Option B: command line
+### Option B: command line (DSH plugin manager)
 
-Run this in the profile you want to modify:
-
-```bash
-cd ~/.dsh/profiles/<profile>
-pnpm remove dsh-purge-community   # only if Community is installed
-# if Safe is installed instead: pnpm remove dsh-purge-safe
-pnpm add "file:$HOME/Downloads/dsh-purge-plus-<version>.tgz"
-```
-
-The bundled DSH plugin command is equivalent:
+`dsh plugin` runs DSH's bundled pnpm and maintains both dependencies and `dsh.profile.bundles`. Do not substitute bare `pnpm add/remove`: the package may install without being selected, or removal may leave a dangling bundle name.
 
 ```bash
-dsh plugin --profile desktop add "$HOME/Downloads/dsh-purge-plus-<version>.tgz"
+# The desktop profile is owned by the desktop app: fully quit DSH first
+dsh plugin --profile <profile> add "$HOME/Downloads/dsh-purge-plus-<version>.tgz"
 ```
 
-The `desktop` profile is owned by the desktop app; fully quit DSH before running the command. Afterwards confirm that `package.json` lists `dsh-purge-plus` under `dsh.profile.bundles`.
+Afterwards confirm `package.json` lists `dsh-purge-plus` in both `dependencies` and `dsh.profile.bundles`, then restart DSH. If an older package is installed, run the migration steps below first.
 
 ### Option C: build from source
 
@@ -144,16 +136,22 @@ Then feed the generated tgz through steps 3–5 of Option A. The repository root
 
 ### Migrating from community or safe
 
-```bash
-# 1) restore the original host text with the old plugin (pick one)
-# Community:
-node node_modules/dsh-purge-community/bin/dsh-purge.js --revert
-# Safe:
-node node_modules/dsh-purge-safe/bin/dsh-purge-safe.js --revert
+Restore while the old package is still installed, then remove the old package, then install plus. Do not delete the old `node_modules` first.
 
-# 2) install dsh-purge-plus
-# 3) apply
-node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply
+```bash
+# 0) fully quit DSH first for the desktop profile
+cd ~/.dsh/profiles/<profile>   # both the old package and plus live in this profile
+# 1) restore the original host text with the still-installed old plugin (pick one)
+node node_modules/dsh-purge-community/bin/dsh-purge.js --revert
+# Safe: node node_modules/dsh-purge-safe/bin/dsh-purge-safe.js --revert
+
+# 2) remove the old package through DSH's plugin manager (clears dependencies and dsh.profile.bundles)
+dsh plugin --profile <profile> remove dsh-purge-community
+# Safe: dsh plugin --profile <profile> remove dsh-purge-safe
+
+# 3) install plus (Option A UI also works)
+dsh plugin --profile <profile> add "$HOME/Downloads/dsh-purge-plus-<version>.tgz"
+# 4) restart DSH and click Apply in the Purge panel
 ```
 
 ---
@@ -211,9 +209,12 @@ You can also download the new tgz from [Releases](https://github.com/EthanChewCN
 ## Uninstall and roll back
 
 ```bash
+cd ~/.dsh/profiles/<profile>                                   # enter the profile that holds the plugin
 node node_modules/dsh-purge-plus/bin/dsh-purge.js --revert   # restore the official host text
-pnpm remove dsh-purge-plus                                   # remove the plugin
+dsh plugin --profile <profile> remove dsh-purge-plus         # remove dependency and bundle selection
 ```
+
+The `desktop` profile is owned by the desktop app: fully quit DSH first. Do not use bare `pnpm remove`; it does not maintain `dsh.profile.bundles`.
 
 The **Status → Rollback** section can roll back the plugin version while keeping prompts and settings.
 
@@ -249,7 +250,7 @@ This repository is an independently maintained variant. It is not affiliated wit
 | redteam module | MIT | Copyright notice retained |
 | historical upstream dsh-purge 1.1.71 | MIT | Inherited via Community's NOTICE |
 
-Full license texts, NOTICE files, and the per-file change record ship in the release package as `LICENSE`, `NOTICE`, `NOTICE-PLUS.md`, `LICENSE-SAFE-APACHE-2.0.txt`, and `NOTICE-SAFE.txt`.
+Full license texts, NOTICE files, and the per-file change record ship in the release package: `LICENSE-PLUS.txt` (Plus original portions, MIT), `LICENSE` (Community upstream MIT), `LICENSE-SAFE-APACHE-2.0.txt` (Apache-2.0), `NOTICE`, `NOTICE-PLUS.md`, `NOTICE-SAFE.txt`, `NOTICE.md`, and `CONTRIBUTORS.md`.
 
 ## Credits
 

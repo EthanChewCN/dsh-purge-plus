@@ -102,9 +102,11 @@
          卡片视图回答「分从哪来」，文档视图回答「交付物长什么样」，两个都要。 */
       const [doc, setDoc] = React.useState(false)
       const mdText = d.markdown || ''
-      const copyMd = () => {
-        copyText(mdText)
-        setMsg({ ok: '已复制整份报告（' + mdText.length + ' 字符）' })
+      const copyMd = async () => {
+        try {
+          const ok = await copyText(mdText)
+          setMsg(ok ? { ok: '已复制整份报告（' + mdText.length + ' 字符）' } : { err: '复制失败，请手动选择文本复制' })
+        } catch (e) { setMsg({ err: '复制失败：' + ((e && e.message) || e) }) }
       }
       const downloadMd = () => {
         try {

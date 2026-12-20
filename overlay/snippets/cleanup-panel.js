@@ -26,6 +26,8 @@
          把 B 的列表覆盖成 A 的数据，用户再点一条就变成「A 的 id + B 的靶标」，
          改中的是另一个靶标的清理项。这里给每次 load 编号，只认最后一次。 */
       const seq = React.useRef(0)
+      const engRef = React.useRef(eng)
+      engRef.current = eng
       /* R38 P1：请求失败必须与「清单为空」区分。旧写法把失败也 setData(null)，
          于是断网 / 后端报错时页面显示「没有登记清理项」—— 那是收尾报告里
          「已全部清理」的同义句，而真实情况是「查不出来」。 */
@@ -33,9 +35,10 @@
       const load = () => {
         if (!eng) { setData(null); setLoadErr(''); return }
         const my = ++seq.current
+        const myEng = eng
         setLoadErr('')
         api({ op: 'cleanup', engagement: eng }).then((r) => {
-          if (my !== seq.current) return
+          if (my !== seq.current || myEng !== engRef.current) return
           if (!r || r.ok === false) {
             setData(null)
             setLoadErr((r && r.error) || '查询失败（未返回错误原因）')
@@ -43,20 +46,26 @@
           }
           setData(r)
         }, (e) => {
-          if (my !== seq.current) return
+          if (my !== seq.current || myEng !== engRef.current) return
           setData(null)
           setLoadErr(String((e && e.message) || e))
         })
       }
-      React.useEffect(load, [eng, refreshKey])
+      React.useEffect(() => {
+        setData(null); setMsg(null); setLoadErr(''); setBusy(false); setOpen(false); setWontfixFor(0)
+        load()
+        return () => { seq.current += 1 }
+      }, [eng, refreshKey])
 
       const setField = (k) => (e) => setForm((f) => Object.assign({}, f, { [k]: e.target.value }))
 
       const submit = () => {
         if (!eng) return
+        const startEng = eng
         if (!String(form.title || '').trim()) { setMsg({ err: '先一句话说清要删什么（标题必填）' }); return }
         setBusy(true); setMsg(null)
         api(Object.assign({ op: 'addCleanup', engagement: eng }, form)).then((r) => {
+          if (startEng !== engRef.current) return
           setBusy(false)
           if (!r || r.ok === false) { setMsg({ err: (r && r.error) || '登记失败' }); return }
           if (r.deduped) {
@@ -67,16 +76,18 @@
           setForm((f) => Object.assign({}, f, { target: '', location: '', title: '', detail: '' }))
           load()
           if (typeof props.onChanged === 'function') props.onChanged()
-        }, (e) => { setBusy(false); setMsg({ err: String(e) }) })
+        }, (e) => { if (startEng === engRef.current) { setBusy(false); setMsg({ err: String(e) }) } })
       }
 
       const applySettle = (row, status, detail) => {
+        const startEng = eng
         api({ op: 'updateCleanup', engagement: eng, id: row.id, status, detail }).then((r) => {
+          if (startEng !== engRef.current) return
           if (!r || r.ok === false) { setMsg({ err: (r && r.error) || '更新失败' }); return }
           setMsg({ ok: '已更新 #' + row.id })
           load()
           if (typeof props.onChanged === 'function') props.onChanged()
-        }, (e) => setMsg({ err: String(e) }))
+        }, (e) => { if (startEng === engRef.current) setMsg({ err: String(e) }) })
       }
 
       /* 「不处理」不弹窗：理由在这一行下面就地填，提交路径与原来一致。 */

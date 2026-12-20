@@ -88,7 +88,10 @@
         h('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
           h('button', { className: 'rt-btn', disabled: busy, onClick: load }, busy ? '读取中…' : '刷新'),
           total > 0
-            ? h('button', { className: 'rt-btn', disabled: busy, onClick: () => ack({ all: true }) }, '全部已处理')
+            ? h('button', { className: 'rt-btn', disabled: busy, onClick: () => {
+                if (!window.confirm('确认将全部待办标为已处理？')) return
+                ack({ all: true })
+              } }, '全部已处理')
             : null,
           data && data.pending_coverage > 0
             ? h('span', { className: 'rt-tag rt-tag-warn', style: { alignSelf: 'center' } }, '另有 ' + data.pending_coverage + ' 个覆盖度缺口')

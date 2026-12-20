@@ -13,8 +13,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { r43Edits } from "./r43-edits.mjs";
 
-const HERE = path.dirname(new URL(import.meta.url).pathname);
+const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CFG = JSON.parse(fs.readFileSync(path.join(HERE, "repo.json"), "utf8"));
 
 /**
@@ -71,7 +73,7 @@ export function buildEdits(repo = resolveRepo()) {
   const owner = repo.owner;
   const name = repo.repo;
 
-  return [
+  const baseEdits = [
     // ══ R37 P0-2：审批提示句补 rc.5 变体 ═══════════════════════════
     //
     // #12 的 ask 句在宿主 0.2.2-rc.5 上换了措辞与引号：
@@ -6794,14 +6796,6 @@ export function buildEdits(repo = resolveRepo()) {
       replace: "手动写进 `$DSH_HOME/.env` 并执行 `chmod 600` 即可（有本地 `setup.sh` 时可自行运行它处理）。",
     },
 
-    // ── 1.8.16：随包安装文档不再把上游版本写成 Plus 版本 ──
-    {
-      file: "docs/INSTALLATION.md",
-      required: true,
-      find: "当前版本 **1.8.16**。面向用户与协助安装的 Agent。",
-      replace: "本发行包基于 Community **1.8.16**；Plus 实际版本请以 package.json 为准。面向用户与协助安装的 Agent。",
-    },
-
     // ── 1.8.13：隧道技能不再把已移除的 setup.sh 写成唯一配置入口 ──
     {
       file: "skills/redteam/chisel-tunnel.md",
@@ -8782,6 +8776,7 @@ export function buildEdits(repo = resolveRepo()) {
     }
     return e;
   });
+  return [...baseEdits, ...r43Edits(repo)];
 }
 
 export const EDITS = buildEdits();

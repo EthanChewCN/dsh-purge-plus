@@ -80,6 +80,7 @@ const PE_ICON_ERROR =
 
 /* 路由探测：一次 404 → 永久降级本地假改写，不再反复探测。 */
 let peRemoteMode = null;
+let peProbePromise = null;
 
 function peDraft(sessionId, inputActions) {
   return String(liveDraft(sessionId, inputActions) || "");
@@ -107,7 +108,9 @@ function peIsAbort(err) {
 
 async function peProbeRemote() {
   if (peRemoteMode !== null) return peRemoteMode;
-  try {
+  if (peProbePromise) return peProbePromise;
+  peProbePromise = (async () => {
+   try {
     const r = await fetch(apiUrl(PE_PATH), {
       method: "POST",
       credentials: "same-origin",
@@ -123,8 +126,10 @@ async function peProbeRemote() {
        生命周期退回模板输出，且没有任何提示。现在不缓存、按「可能存在」返回，
        真调用时若仍失败，由 peRemoteEnhance 的错误路径逐次降级。 */
     return true;
-  }
-  return peRemoteMode;
+   }
+   return peRemoteMode;
+  })().finally(() => { peProbePromise = null; });
+  return peProbePromise;
 }
 
 /** 当前 UI 模式，随请求上报。后端只拿它做「提升到红队」，不能降级。 */
@@ -174,6 +179,8 @@ function PromptEnhanceButton(props) {
   const [note, setNote] = React.useState("");
   const aliveRef = React.useRef(true);
   const abortRef = React.useRef(null);
+  const inFlightRef = React.useRef(false);
+  const busyAtRef = React.useRef(0);
   const busy = state === "busy";
 
   React.useEffect(() => () => {
@@ -217,19 +224,22 @@ function PromptEnhanceButton(props) {
     if (!sessionId) return;
     const origin = peDraft(sessionId, inputActions);
     if (!String(origin || "").trim()) return;
+    if (inFlightRef.current) return;
     if (busy) {
       if (abortRef.current) {
         try { abortRef.current.abort(); } catch { /* ignore */ }
       }
       return;
     }
-    const remote = await peProbeRemote();
-    if (!aliveRef.current) return;
+    inFlightRef.current = true;
+    busyAtRef.current = Date.now();
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     abortRef.current = ctrl;
     setState("busy");
     setNote("");
     try {
+      const remote = await peProbeRemote();
+      if (!aliveRef.current) return;
       let produced = "";
       let enhancedMode = "";
       if (remote) {
@@ -282,6 +292,7 @@ function PromptEnhanceButton(props) {
       setState("error");
       setNote(msg.slice(0, 40));
     } finally {
+      inFlightRef.current = false;
       abortRef.current = null;
     }
   };
@@ -298,7 +309,8 @@ function PromptEnhanceButton(props) {
     e.preventDefault();
     e.stopPropagation();
     if (busy) {
-      if (abortRef.current) {
+      /* 真实双击会先触发重渲染后的 busy handler；至少可见 300ms 后才允许点击取消。 */
+      if (Date.now() - busyAtRef.current > 300 && abortRef.current) {
         try { abortRef.current.abort(); } catch { /* ignore */ }
       }
       return;

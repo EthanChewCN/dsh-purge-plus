@@ -1,16 +1,17 @@
-// [dsh-purge-plus] 上游 1.7.24 退役的 14 条执行边界补丁（本仓库保留）。
+// [dsh-purge-plus] 上游 1.7.24 退役的 14 条执行边界补丁：本仓库保留 13 条。
 //
 // 为什么保留：community 1.7.24 把 #6/#7/#8/#9/#10/#13/#14/#15/#16/#35/#51/#59/#60/#62
 // 整体下线（宿主补丁 88 → 74），理由是「改写宿主执行边界最脆弱，边界交回宿主配置」，
 // 替代物是 lib/inject-config.js 的注入层开关。那条路只控制「注入到不到模型」，
 // 不改变 bash/pwsh 的沙箱与审批判定——本包的 <dsh_boost> 承诺依赖后者，
-// 所以这 14 条在本包里改为自有补丁保留，语义与 1.7.20 逐字一致。
+// 本仓库保留其中 13 条，语义与 1.7.20 逐字一致；#13 与 #14 在 DSH 0.3 上最终
+// 写入字节完全一致，构建去重只保留 #14（见 scripts/build.mjs 补丁表总账）。
 //
 // 数据来源：git ref v0.1.180 的 vendor/community@1.7.20 的 ALL_PATCHES 原样导出，
 // 字段顺序与值不变，不是重写。复现：node scripts/gen-retained.mjs v0.1.180
 //
 // 配套改动：lib/retired-permissions.mjs 的 rules 被置空（见 overlay/edits.mjs），
-// 否则 1.7.24 的升级迁移会在 backupAll 时把这 14 条从宿主文件里擦掉。
+// 否则 1.7.24 的升级迁移会在 backupAll 时把这些保留补丁从宿主文件里擦掉。
 
 export const RETAINED_PATCHES = [
   {

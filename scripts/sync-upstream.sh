@@ -24,6 +24,14 @@ ROOT="$(pwd)"
 
 SRC="${1:?用法: $0 <新版本 tgz 或解包目录> [新版本号]}"
 NEWVER="${2:-}"
+NEWREV=""
+if [ -n "$NEWVER" ]; then
+  case "$NEWVER" in
+    0.1.*) NEWREV="${NEWVER#0.1.}" ;;
+    *) echo "✗ 新版本号必须形如 0.1.N：$NEWVER"; exit 1 ;;
+  esac
+  case "$NEWREV" in ''|*[!0-9]*) echo "✗ 新版本号必须形如 0.1.N：$NEWVER"; exit 1 ;; esac
+fi
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
@@ -128,6 +136,15 @@ mkdir -p "$BK"
 cp -a vendor/community "$BK/"
 echo "  $BK"
 
+rollback_sync() {
+  rm -rf vendor/community
+  cp -a "$BK/community" vendor/community
+  if [ -f "$STAGE/repo.json.before" ]; then
+    cp "$STAGE/repo.json.before" overlay/repo.json
+  fi
+  echo "  ↳ 已恢复同步前的 vendor/community 与版本状态"
+}
+
 echo
 echo "=== 2. 替换 vendor/community ==="
 rm -rf vendor/community
@@ -135,6 +152,11 @@ mkdir -p vendor/community
 cp -a "$SRCROOT/." vendor/community/
 find vendor/community -name '.DS_Store' -delete 2>/dev/null || true
 echo "  $(find vendor/community -type f | wc -l | tr -d ' ') 个文件"
+if [ -n "$NEWREV" ]; then
+  cp overlay/repo.json "$STAGE/repo.json.before"
+  node -e "const fs=require('fs');const p='overlay/repo.json';const j=JSON.parse(fs.readFileSync(p,'utf8'));j.revision=Number(process.argv[1]);fs.writeFileSync(p,JSON.stringify(j,null,2)+'\n')" "$NEWREV"
+  echo "  overlay/repo.json revision → ${NEWREV}（${NEWVER}）"
+fi
 
 echo
 echo "=== 3. 重建（锚点冲突会在这里硬失败）==="
@@ -143,14 +165,19 @@ if ! node scripts/build.mjs; then
   echo "✗ 构建失败。多数情况是上游改了锚点附近的代码："
   echo "  1) 打开 overlay/edits.mjs，找到报错里标出的那一条"
   echo "  2) 用 git diff 对比 $BK/community 与新 vendor/community 的对应文件"
-  echo "  3) 更新 find 字符串；若上游已自行实现同一语义，改为 required:false 或删除该条"
+  echo "  3) 更新 find 字符串；若上游已自行实现同一语义，删除该条（构建不允许 required:false 的静默跳过）"
   echo "  4) 重跑本脚本"
+  rollback_sync
   exit 1
 fi
 
 echo
 echo "=== 4. 验收 ==="
-node scripts/verify.mjs
+if ! node scripts/verify.mjs; then
+  echo "✗ 验收失败，回滚本次 vendor 与版本号。"
+  rollback_sync
+  exit 1
+fi
 
 echo
 echo "=== 5. 汇总 ==="

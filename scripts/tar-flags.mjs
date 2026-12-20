@@ -32,6 +32,15 @@ function accepts(flag, probeDir) {
   }
 }
 
+function acceptsArgs(args, probeDir) {
+  try {
+    execFileSync("tar", [...args, "-cf", os.devNull, "-C", probeDir, "probe"], { stdio: "ignore" });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 let cached = null;
 
 /** 返回 `tar -c` 可用的 xattr 抑制参数；一个都不支持时返回空数组（不传即是安全默认：
@@ -70,8 +79,28 @@ export function tarGzipFlags() {
   return cachedGzip;
 }
 
+/* 归档头里的 uid/gid/uname/gname 来自构建机与父目录继承的组，不归一就会让
+   同源码换目录/用户名重建出不同 tgz（R43-F1）。先试 bsdtar 的空用户名写法，
+   再退到 GNU tar 的 numeric-owner；两者都写固定 0/空名。 */
+let cachedOwner = null;
+export function tarOwnerFlags() {
+  if (cachedOwner) return cachedOwner;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "plus-tar-owner-"));
+  try {
+    fs.writeFileSync(path.join(dir, "probe"), "");
+    const candidates = [
+      ["--uid", "0", "--gid", "0", "--uname", "", "--gname", ""],
+      ["--owner=0", "--group=0", "--numeric-owner"],
+    ];
+    cachedOwner = candidates.find((args) => acceptsArgs(args, dir)) || [];
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+  return cachedOwner;
+}
+
 export function archiveTgz(tgzPath, buildDir, options = {}) {
   return execFileSync("tar", [
-    ...tarXattrFlags(), ...tarGzipFlags(), "-czf", tgzPath, "-C", buildDir, "package",
+    ...tarXattrFlags(), ...tarOwnerFlags(), ...tarGzipFlags(), "-czf", tgzPath, "-C", buildDir, "package",
   ], { stdio: options.stdio || "inherit", env: options.env || process.env });
 }

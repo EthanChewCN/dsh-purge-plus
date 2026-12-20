@@ -65,7 +65,7 @@ dsh-purge-plus 做两件事：
 <details>
 <summary><strong>展开：15 个演练台页签</strong></summary>
 
-总览 overview · 资产 assets · 环境 env · 智能体 agents · 任务板 team · 会话 sessions · 漏洞 findings · 产物 artifacts · 证据 evidence · 攻击链 chain · 得分 scores · 报告 report · 知识库 knowledge · 技能库 skills。
+总览 overview · 资产 assets · 环境 env · 代理池 proxy · 智能体 agents · 任务板 team · 会话 sessions · 漏洞 findings · 产物 artifacts · 证据 evidence · 攻击链 chain · 得分 scores · 报告 report · 知识库 knowledge · 技能库 skills。
 
 </details>
 
@@ -73,9 +73,9 @@ dsh-purge-plus 做两件事：
 
 ## 安装前准备
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0`；当前在 DSH 0.3.0-rc.3 上完成真实宿主复验，上游 1.8.16 声明支持 0.3.0-rc.4，0.4 及以上不在声明范围，其他版本以实际锚点和自检结果为准。
-2. **先卸载 `dsh-purge-community` 或 `dsh-purge-safe`**。三个包会改写同一批宿主文件，备份基线会互相污染。
-3. **Node ≥ 22.5**。只有命令行安装和从源码构建需要；DSH Desktop 自带运行时已满足。
+1. **DSH >=0.3.0-rc.1 <0.4.0-0**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0`；当前在 DSH 0.3.0-rc.4 上完成真实宿主复验，0.4 及以上不在声明范围，其他版本以实际锚点和自检结果为准。
+2. **如装过 `dsh-purge-community` 或 `dsh-purge-safe`**：先按下方「从社区版 / safe 迁移」顺序还原并卸载旧包，不要先删除旧包二进制。三个包会改写同一批宿主文件，备份基线会互相污染。
+3. **Node ≥ 22.5**（仅从源码构建需要）。命令行安装使用 `dsh plugin`，由 DSH 调用自带运行时与 pnpm，不需要全局 pnpm。
 
 > 平台：目前只在 macOS 上实测；Windows、Linux 及其他架构尚未独立验证。
 
@@ -111,24 +111,16 @@ cd ~/Downloads && shasum -a 256 -c SHA256SUMS.txt
 | 重启后没有 **Purge** 面板 | 没有点 **立即启用**，或没有完全退出 | 重启 DSH 再看 |
 | 插件在但补丁没打上 | `cordis.patch.yml` 的 `name:` 与包名不一致 | 确认包名和目录名都是 `dsh-purge-plus` |
 
-### 方式 B：命令行
+### 方式 B：命令行（DSH 插件管理）
 
-在要安装的 profile 目录里操作：
-
-```bash
-cd ~/.dsh/profiles/<profile>
-pnpm remove dsh-purge-community   # 装过 Community 才需要
-# 若装过 Safe，改跑：pnpm remove dsh-purge-safe
-pnpm add "file:$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
-```
-
-也可以使用 DSH 自带的插件命令：
+`dsh plugin` 会调用 DSH 自带 pnpm，并同步维护 `dsh.profile.bundles`；不要用裸 `pnpm add/remove` 代替，否则包装了但不会选入 bundle，卸载时也可能留下悬空名称。
 
 ```bash
-dsh plugin --profile desktop add "$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
+# desktop profile 由桌面应用独占：先完全退出 DSH
+dsh plugin --profile <profile> add "$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
 ```
 
-`desktop` profile 由桌面应用独占；运行命令前需要先完全退出 DSH。安装完成后确认 `package.json` 的 `dsh.profile.bundles` 里有 `dsh-purge-plus`。
+安装完成后确认 `package.json` 的 `dependencies` 与 `dsh.profile.bundles` 中都有 `dsh-purge-plus`，再重启 DSH。装过旧包请先走下方迁移步骤。
 
 ### 方式 C：从源码构建
 
@@ -144,16 +136,22 @@ node scripts/build.mjs      # 生成 dist/dsh-purge-plus-<版本>.tgz
 
 ### 从社区版 / safe 迁移
 
-```bash
-# 1) 用旧插件还原宿主原文（按原插件类型二选一）
-# Community：
-node node_modules/dsh-purge-community/bin/dsh-purge.js --revert
-# Safe：
-node node_modules/dsh-purge-safe/bin/dsh-purge-safe.js --revert
+必须在旧包仍安装时先还原，再卸载旧包，最后安装 plus；不要先删除旧包的 `node_modules`。
 
-# 2) 安装 dsh-purge-plus
-# 3) 应用
-node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply
+```bash
+# 0) desktop profile 先完全退出 DSH
+cd ~/.dsh/profiles/<profile>   # 旧包与 plus 都装在这个 profile 目录
+# 1) 用仍安装着的旧插件还原宿主原文（按原插件类型二选一）
+node node_modules/dsh-purge-community/bin/dsh-purge.js --revert
+# Safe：node node_modules/dsh-purge-safe/bin/dsh-purge-safe.js --revert
+
+# 2) 用 DSH 插件管理卸载旧包（同时移除 dependencies 与 dsh.profile.bundles 里的旧名）
+dsh plugin --profile <profile> remove dsh-purge-community
+# Safe：dsh plugin --profile <profile> remove dsh-purge-safe
+
+# 3) 安装 plus（也可走方式 A 面板）
+dsh plugin --profile <profile> add "$HOME/Downloads/dsh-purge-plus-<版本>.tgz"
+# 4) 重启 DSH，在 Purge 面板点「应用」
 ```
 
 ---
@@ -213,9 +211,12 @@ node node_modules/dsh-purge-plus/bin/dsh-purge.js --apply
 ## 卸载与回滚
 
 ```bash
+cd ~/.dsh/profiles/<profile>                                   # 先进入插件所在 profile
 node node_modules/dsh-purge-plus/bin/dsh-purge.js --revert   # 宿主回到官方原文
-pnpm remove dsh-purge-plus                                   # 移除插件
+dsh plugin --profile <profile> remove dsh-purge-plus         # 移除依赖并取消 bundle 选择
 ```
+
+`desktop` profile 由桌面应用独占，执行前先完全退出 DSH；不要用裸 `pnpm remove`，它不会维护 `dsh.profile.bundles`。
 
 面板的 **状态 → 回滚** 可以在保留提示词和设置的前提下回滚插件版本。
 
@@ -251,7 +252,7 @@ pnpm remove dsh-purge-plus                                   # 移除插件
 | redteam 模块 | MIT | 保留版权声明 |
 | 历史上游 dsh-purge 1.1.71 | MIT | 经 Community 的 NOTICE 继承 |
 
-完整的许可全文、NOTICE 和逐文件改动记录随发行包分发，见包内 `LICENSE`、`NOTICE`、`NOTICE-PLUS.md`、`LICENSE-SAFE-APACHE-2.0.txt` 和 `NOTICE-SAFE.txt`。
+完整的许可全文、NOTICE 和逐文件改动记录随发行包分发：`LICENSE-PLUS.txt`（Plus 原创部分，MIT）、`LICENSE`（Community 上游 MIT）、`LICENSE-SAFE-APACHE-2.0.txt`（Apache-2.0）、`NOTICE`、`NOTICE-PLUS.md`、`NOTICE-SAFE.txt`、`NOTICE.md`、`CONTRIBUTORS.md`。
 
 ## 致谢
 
