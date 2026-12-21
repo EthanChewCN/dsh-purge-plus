@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **823 条**（required 823 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **830 条**（required 830 / required:false 0）
 //       - snippet 注入点：§3c **60 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -373,11 +373,6 @@ const SNIPPETS = [
     anchor: "  function FindingsTab(props) {", mode: "before", src: "cleanup-panel.js",
   },
   {
-    file: "client.js", dialect: "panel", what: "删除靶标按钮（面板内嵌版）",
-    anchor: '        h2("div", { className: "rt-spacer" }),\n        embedded ? null : h2(VersionBar, null),',
-    mode: "before", src: "engagement-delete-button.js",
-  },
-  {
     file: "client.js", dialect: "panel", what: "会话跟随：状态与取 id 助手",
     anchor: "    const [seen, setSeen] = import_react2.default.useState(null);\n",
     mode: "after",
@@ -393,43 +388,71 @@ const SNIPPETS = [
       "    };\n" +
       "    const [boundEng, setBoundEng] = import_react2.default.useState(null);\n" +
       "    const [following, setFollowing] = import_react2.default.useState(false);\n" +
-      "    const rtSnapshotGeneration = import_react2.default.useRef(0);\n" +
-      "    const rtActivationGeneration = import_react2.default.useRef(0);\n",
+      "    const rtActivationGeneration = import_react2.default.useRef(0);\n" +
+      "    const rtEngRef = import_react2.default.useRef(null);\n" +
+      "    rtEngRef.current = eng;\n" +
+      "    const rtBoundEngRef = import_react2.default.useRef(null);\n" +
+      "    rtBoundEngRef.current = boundEng;\n" +
+      "    const rtPendingActivation = import_react2.default.useRef(null);\n" +
+      "    const rtPendingActivationTarget = import_react2.default.useRef(null);\n" +
+      "    const [rtUnbinding, setRtUnbinding] = import_react2.default.useState(false);\n" +
+      "    const rtUnbindingRef = import_react2.default.useRef(false);\n" +
+      "    const rtEngagementsRef = import_react2.default.useRef([]);\n" +
+      "    rtEngagementsRef.current = engagements;\n",
   },
   {
     file: "client.js", dialect: "panel", what: "会话跟随：启动时优先用绑定",
     anchor:
-      "          setEngagements(r.engagements || []);\n" +
-      "          const id = r.current || r.engagements && r.engagements[0] && r.engagements[0].id || null;\n" +
-      "          if (id) {\n" +
-      "            setEng(id);\n" +
-      "            loadSnapshot(id);\n" +
-      "          }\n",
+      "    const refreshList = async (id) => {\n" +
+      "      const seq = ++listSeq.current;\n" +
+      "      try {\n" +
+      "        const result = await api({ op: \"bootstrap\" });\n" +
+      "        if (seq === listSeq.current) syncList(result, id, true);\n" +
+      "      } catch (error) {\n" +
+      "        if (seq === listSeq.current) setErr(String(error.message || error));\n" +
+      "      }\n" +
+      "    };\n",
     mode: "replace",
     text:
-      "          setEngagements(r.engagements || []);\n" +
-      "          const fallbackId = r.current || r.engagements && r.engagements[0] && r.engagements[0].id || null;\n" +
-      "          const applyId = (id) => {\n" +
-      "            if (!id) return;\n" +
-      "            setEng(id);\n" +
-      "            loadSnapshot(id);\n" +
-      "          };\n" +
-      "          /* [dsh-purge-plus] 本会话绑定优先于全局「当前靶标」指针：\n" +
-      "             多会话并行时指针只有一个，跟着它会把别人的靶标显示到自己面板上。 */\n" +
+      "    const refreshList = async (id, refresh = true) => {\n" +
+      "      const seq = ++listSeq.current;\n" +
+      "      try {\n" +
+      "        const result = await api({ op: \"bootstrap\" });\n" +
+      "        if (seq !== listSeq.current) return;\n" +
+      "        const listed = result && Array.isArray(result.engagements) ? result.engagements : [];\n" +
+      "        /* [dsh-purge-plus] 本会话绑定优先于全局「当前靶标」指针：\n" +
+      "           多会话并行时指针只有一个，跟着它会把别人的靶标显示到自己面板上。 */\n" +
+      "        let preferred = id;\n" +
+      "        if (!preferred) {\n" +
       "          const sid0 = rtSessionId();\n" +
-      "          if (!sid0) return applyId(fallbackId);\n" +
-      "          api({ op: \"sessionBinding\", session: sid0 }).then((b) => {\n" +
-      "            if (b && b.ok === true && b.bound) {\n" +
-      "              setBoundEng(b.bound);\n" +
-      "              setFollowing(true);\n" +
-      "              return applyId(b.bound);\n" +
+      "          if (sid0) {\n" +
+      "            try {\n" +
+      "              const b = await api({ op: \"sessionBinding\", session: sid0 });\n" +
+      "              if (seq !== listSeq.current) return;\n" +
+      "              if (b && b.ok === true && b.bound && listed.some((x) => x.id === b.bound)) {\n" +
+      "                rtBoundEngRef.current = b.bound;\n" +
+      "                setBoundEng(b.bound);\n" +
+      "                setFollowing(true);\n" +
+      "                preferred = b.bound;\n" +
+      "              } else {\n" +
+      "                rtBoundEngRef.current = null;\n" +
+      "                setBoundEng(null);\n" +
+      "                setFollowing(false);\n" +
+      "              }\n" +
+      "            } catch {\n" +
       "            }\n" +
-      "            applyId(fallbackId);\n" +
-      "          }).catch(() => applyId(fallbackId));\n",
+      "          }\n" +
+      "        }\n" +
+      "        syncList(result, preferred, refresh);\n" +
+      "      } catch (error) {\n" +
+      "        if (seq === listSeq.current) setErr(String(error.message || error));\n" +
+      "      }\n" +
+      "    };\n",
   },
   {
     file: "client.js", dialect: "panel", what: "会话跟随：切换靶标时一并落盘",
     anchor:
+      "              ++listSeq.current;\n" +
       "              api({\n" +
       "                op: \"activateEngagement\",\n" +
       "                engagement: e.target.value\n" +
@@ -438,21 +461,30 @@ const SNIPPETS = [
     mode: "replace",
     text:
       "              /* [dsh-purge-plus] 先等后端确认再改 UI；失败保留原靶标并显示原因。 */\n" +
+      "              if (rtUnbindingRef.current) return;\n" +
       "              const nextEng = e.target.value;\n" +
+      "              ++listSeq.current;\n" +
       "              const sid1 = rtSessionId();\n" +
       "              const picked = (engagements.find((x) => x.id === nextEng) || {}).name;\n" +
       "              const activation = ++rtActivationGeneration.current;\n" +
-      "              api({\n" +
+      "              const activationRequest = api({\n" +
       "                op: \"activateEngagement\",\n" +
       "                engagement: nextEng,\n" +
       "                session: sid1 || void 0,\n" +
       "                name: picked\n" +
-      "              }).then((r) => {\n" +
+      "              });\n" +
+      "              rtPendingActivation.current = activationRequest;\n" +
+      "              rtPendingActivationTarget.current = nextEng;\n" +
+      "              activationRequest.then((r) => {\n" +
       "                if (activation !== rtActivationGeneration.current) return;\n" +
       "                if (!r || r.ok === false) {\n" +
       "                  setErr(\"切换靶标失败：\" + ((r && r.error) || \"服务端未确认\"));\n" +
       "                  return;\n" +
       "                }\n" +
+      "                if (!rtEngagementsRef.current.some((x) => x.id === nextEng)) return;\n" +
+      "                ++listSeq.current;\n" +
+      "                rtEngRef.current = nextEng;\n" +
+      "                rtBoundEngRef.current = sid1 ? nextEng : null;\n" +
       "                setEng(nextEng);\n" +
       "                setFollowing(Boolean(sid1));\n" +
       "                setBoundEng(sid1 ? nextEng : null);\n" +
@@ -460,6 +492,8 @@ const SNIPPETS = [
       "                loadSnapshot(nextEng);\n" +
       "              }, (error) => {\n" +
       "                if (activation === rtActivationGeneration.current) setErr(\"切换靶标失败：\" + String((error && error.message) || error));\n" +
+      "              }).finally(() => {\n" +
+      "                if (rtPendingActivation.current === activationRequest) { rtPendingActivation.current = null; rtPendingActivationTarget.current = null; }\n" +
       "              });\n",
   },
   {
@@ -470,17 +504,38 @@ const SNIPPETS = [
       "        ),\n",
     mode: "after",
     text:
-      "        following && boundEng ? h2(\n" +
+      "        following && boundEng && engagements.some((x) => x.id === boundEng) ? h2(\n" +
       "          \"button\",\n" +
       "          {\n" +
       "            className: \"rt-btn\",\n" +
       "            title: \"\\u672C\\u9762\\u677F\\u8DDF\\u968F\\u672C\\u4F1A\\u8BDD\\u7ED1\\u5B9A\\u7684\\u9776\\u6807\\uFF1B\\u70B9\\u4E00\\u4E0B\\u89E3\\u7ED1\\uFF0C\\u6539\\u4E3A\\u8DDF\\u968F\\u5168\\u5C40\\u300C\\u5F53\\u524D\\u9776\\u6807\\u300D\",\n" +
-      "            onClick: () => {\n" +
+      "            onClick: async () => {\n" +
+      "              if (rtUnbindingRef.current) return;\n" +
       "              const sid2 = rtSessionId();\n" +
-      "              if (sid2) api({ op: \"bindSessionEngagement\", session: sid2, engagement: \"\" }).catch(() => {\n" +
-      "              });\n" +
-      "              setFollowing(false);\n" +
-      "              setBoundEng(null);\n" +
+      "              const pending = rtPendingActivation.current;\n" +
+      "              rtUnbindingRef.current = true;\n" +
+      "              setRtUnbinding(true);\n" +
+      "              try {\n" +
+      "                if (pending) {\n" +
+      "                  try { await pending; } catch { /* 原回调已经报告错误 */ }\n" +
+      "                }\n" +
+      "                if (sid2) {\n" +
+      "                  const r2 = await api({ op: \"bindSessionEngagement\", session: sid2, engagement: \"\" });\n" +
+      "                  if ((!r2 || r2.ok !== true) && !(r2 && r2.ok === false && !r2.error)) {\n" +
+      "                    setErr(\"解除会话绑定失败：\" + ((r2 && r2.error) || \"服务端未确认\"));\n" +
+      "                    return;\n" +
+      "                  }\n" +
+      "                }\n" +
+      "                rtBoundEngRef.current = null;\n" +
+      "                setFollowing(false);\n" +
+      "                setBoundEng(null);\n" +
+      "                await refreshList(null);\n" +
+      "              } catch (error) {\n" +
+      "                setErr(\"解除会话绑定失败：\" + String((error && error.message) || error));\n" +
+      "              } finally {\n" +
+      "                rtUnbindingRef.current = false;\n" +
+      "                setRtUnbinding(false);\n" +
+      "              }\n" +
       "            }\n" +
       "          },\n" +
       "          \"\\u8DDF\\u968F\\u672C\\u4F1A\\u8BDD\"\n" +
@@ -1050,7 +1105,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.16 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.18 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0" };
@@ -1072,7 +1127,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.3.0-rc.4",
     claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.16 declares 0.3.0-rc.4 support",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.18 declares 0.3.0-rc.4 support",
     evidenceInRepo: false,
   },
 };

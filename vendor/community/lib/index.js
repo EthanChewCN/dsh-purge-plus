@@ -57,6 +57,7 @@ import { capabilityProtocolText, CAPABILITY_SECTION } from "./capability-protoco
 import { installSubagentRoleCapture, resolveSubagentRoleText } from "./redteam/role-section.js";
 import * as rewind from "./rewind.js?scope=2";
 import { streamWithRefusalRetry } from "./refusal-retry.js";
+import { GUARD_MODES, createCompactionGuard, installCompactionGuard, normalizeGuardMode } from "./compaction-guard.js";
 import * as continueRetry from "./continue-retry.js?scope=1";
 import * as uninstaller from "./uninstall.js";
 import * as selfcheck from "./selfcheck.js";
@@ -651,12 +652,13 @@ export function rewriteLiveAssembly(config, assembled, context, decision = { mod
   if (isAssembleGuardInnerPass(context)) return assembled;
   const cfg = config || {};
   const selection = injectionPolicy(cfg, context);
-  if (cfg.enabled === false || selection.excluded || selection.unknown || selection.sessionExcluded) {
+  if (cfg.enabled === false || selection.excluded || selection.unknown || selection.sessionExcluded || selection.modelExcluded) {
     purgeLog("assemble.excluded", {
       preset: selection.preset,
       excluded: selection.excluded,
       unknown: selection.unknown,
       sessionExcluded: selection.sessionExcluded,
+      modelExcluded: selection.modelExcluded,
       policy: "always",
       injectBytes: 0,
     });
@@ -1608,6 +1610,42 @@ async function handleSkillsCommand(rawInput) {
   }
 }
 
+// Always check the exact live conversation, including after an async summary.
+function guardAllowed(ctx, cfg, request) {
+  try {
+    const id = request?.sessionId ?? request?.session?.id;
+    if (!id || cfg.enabled === false || pauseState(ctx).paused) return false;
+    const supplied = requestInjectionContext(ctx, request);
+    const direct = supplied?.agent?.session ?? supplied?.session;
+    if (direct && direct.id !== id) return false;
+    if (request?.agent && !injectionPolicy(cfg, request).allowed) return false;
+    let context = requestInjectionContext(ctx, { sessionId: id }) ?? supplied;
+    if (!context) {
+      const session = ctx?.get?.("sessions")?.get?.(id);
+      context = session?.id === id ? { session } : { sessionId: id };
+    }
+    return injectionPolicy(cfg, context).allowed;
+  } catch { return false; }
+}
+
+// Read the host's most recent estimate for this exact conversation. Never
+// scan another agent or assume an arbitrary model window on older hosts.
+function guardSessionInfo(ctx, guard, id) {
+  try {
+    const agent = requestInjectionContext(ctx, {sessionId:id})?.agent;
+    const session = agent?.session ?? ctx.get("sessions")?.get?.(id);
+    if (!session || session.id !== id) return {};
+    const details = { localResult: guard.localResult(session) };
+    if (agent) details.presetSupport = guard.presetSupport(ctx, agent);
+    try {
+      const {pressureTokens, contextWindow} = ctx.get("tokenMeter")?.contextPressure?.(session) ?? {};
+      if (Number.isFinite(pressureTokens) && pressureTokens >= 0 && Number.isFinite(contextWindow) && contextWindow > 0)
+        return {...details, pressure: {used: Math.ceil(pressureTokens), limit: Math.floor(contextWindow)}};
+    } catch { /* unavailable on legacy hosts or before the first usage event */ }
+    return details;
+  } catch { return {}; }
+}
+
 export function apply(ctx, config) {
   // DSH 0.2.3：admit() 按调用方 fiber 解析 connection.authentication，先把作用域建好。
   primeOwnerScope(ctx);
@@ -1619,6 +1657,15 @@ export function apply(ctx, config) {
   if (!runtimeOnly(cfg)) installHideConsole();
   let lastTuningWarning = "";
   const updateHome = core.findDshHome();
+  // 仅显式开启时参与压缩或记录诊断。
+  const compactionGuard = createCompactionGuard({
+    home: () => updateHome,
+    mode: () => readTuning(updateHome).compactionGuard,
+  });
+  installCompactionGuard(ctx, {
+    guard: compactionGuard,
+    isEnabled: request => guardAllowed(ctx, cfg, request),
+  });
   // 拒绝检测 + 单次重试：默认关闭，只有 tuning.refusalRetry === true 才接管。
   ctx.on("llm/stream", (options, next) => {
     // 重试是用 ctx.llm.stream() 重新发起的，会再次进入本 hook。
@@ -1628,6 +1675,8 @@ export function apply(ctx, config) {
       const { [RETRY_MARK]: _marked, ...clean } = options;
       return observeProbeStream(() => next(clean), updateHome);
     }
+    // DSH owns every summary request, including retries and manual /compact.
+    if (options?.purpose === "compaction") return observeProbeStream(() => next(), updateHome);
     let tuning = null;
     try {
       tuning = readTuning();
@@ -1725,7 +1774,7 @@ export function apply(ctx, config) {
     console.warn("[dsh-purge-community] compatibility probe failed:", String(e && e.message ? e.message : e));
   }
   if (!cfg.enabled) {
-    installWebServer(ctx, cfg);
+    installWebServer(ctx, cfg, { commands: [], compactionGuard });
     purgeLog("boot", { enabled: false });
     return;
   }
@@ -1771,7 +1820,7 @@ export function apply(ctx, config) {
     console.warn("[dsh-purge] skip apply: inactive context");
     return;
   }
-  const diagnostics = { commands: [], stopUpdates: () => updates.stop() };
+  const diagnostics = { commands: [], stopUpdates: () => updates.stop(), compactionGuard };
   installWebServer(ctx, cfg, diagnostics);
   log(cfg, "plugin enabled");
   ctx.effect(() => {
@@ -2155,6 +2204,12 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
     };
   };
   const updateRequest = fn => withUpdateEnvironment(updateEnv(core.findDshHome(),cfg),fn);
+  // apply() passes its live guard instance; direct callers (tests/CLI) get an
+  // equivalent instance bound to the current DSH home and tuning mode.
+  const compactionGuard = diagnostics.compactionGuard || createCompactionGuard({
+    home: () => core.findDshHome(),
+    mode: () => readTuning().compactionGuard,
+  });
   // 桌面端内嵌 @deepseek-ai/dsh-web-app，设置页同样走 webServer（常见 43120），不是只给官方 dsh web。
   ctx.inject(["webServer"], (host) => {
     // Cordis gives webServer its own child context. Prepare authentication
@@ -2253,6 +2308,9 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
               if (!result.ok) {
                 sendJson(response, 503, { ok: false, error: result.error });
                 return;
+              }
+              for (const field of ["excludeProviders", "excludeModels"]) {
+                if (Object.hasOwn(body || {}, field)) cfg[field] = result.config[field];
               }
               sendJson(response, 200, { ok: true, config: result.config, reload_required: false });
             } catch (error) {
@@ -2464,6 +2522,7 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
                 permissionPatches: tuning.permissionPatches !== false,
                 contextManagement: tuning.contextManagement === true,
                 refusalRetryEffort: tuning.refusalRetryEffort || "",
+                compactionGuard: normalizeGuardMode(tuning.compactionGuard),
                 thinkingEffort: readThinkingEffort(),
               });
             } catch (error) {
@@ -2487,6 +2546,11 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
               if (body && Object.prototype.hasOwnProperty.call(body, "contextManagement")) {
                 groupPatch.contextManagement = body.contextManagement === true;
               }
+              if (body && Object.prototype.hasOwnProperty.call(body, "compactionGuard")) {
+                if (!GUARD_MODES.includes(body.compactionGuard))
+                  return sendJson(response, 400, {ok: false, error: "不支持该压缩设置"});
+                groupPatch.compactionGuard = body.compactionGuard;
+              }
               if (body && Object.prototype.hasOwnProperty.call(body, "rescue")) {
                 if (body.rescue === true) {
                   Object.assign(groupPatch, { refusalRetry: true, refusalRetryEffort: "off" });
@@ -2501,6 +2565,7 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
                   permissionPatches: next.permissionPatches !== false,
                   contextManagement: next.contextManagement === true,
                   refusalRetryEffort: next.refusalRetryEffort || "",
+                  compactionGuard: normalizeGuardMode(next.compactionGuard),
                   refusalRetry: next.refusalRetry === true,
                   restart_required: false,
                   apply_required: Boolean(body && (Object.prototype.hasOwnProperty.call(body, "permissionPatches") || Object.prototype.hasOwnProperty.call(body, "contextManagement"))),
@@ -2524,6 +2589,60 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
           response.end();
         },
       }, "dsh-purge: boost");
+      registerPluginRoute({
+        kind: "exact",
+        path: "/dsh-purge/compaction-guard",
+        handler: async (request, response) => {
+          if (request.method === "GET") {
+            try {
+              const selected = request.headers?.["x-purge-session"];
+              const status = compactionGuard.status(ctx, {includeRecords: selected === undefined});
+              if (selected !== undefined) {
+                const sessionId = decodeURIComponent(selected);
+                const eligible = !bootPaused && status.mode !== "off" && guardAllowed(ctx, cfg, {sessionId});
+                if (eligible) Object.assign(status, guardSessionInfo(ctx, compactionGuard, sessionId));
+              }
+              response.setHeader?.("Cache-Control", "no-store");
+              sendJson(response, 200, { ok: true, ...status });
+            } catch (e) {
+              sendJson(response, 500, { ok: false, error: String(e && e.message ? e.message : e) });
+            }
+            return;
+          }
+          if (request.method !== "POST") {
+            response.writeHead(405, { allow: "GET, POST" });
+            response.end();
+            return;
+          }
+          try {
+            const body = await readJsonBody(request);
+            const op = typeof body?.op === "string" ? body.op : "";
+            const key = typeof body?.key === "string" ? body.key : "";
+            if (op === "status") {
+              sendJson(response, 200, { ok: true, ...compactionGuard.status(ctx) });
+              return;
+            }
+            if (op === "reset") {
+              const result = compactionGuard.reset(key);
+              if (!result) return sendJson(response, 400, { ok: false, error: "无效的会话标识" });
+              sendJson(response, 200, { ok: true, ...result });
+              return;
+            }
+            if (op === "mode") {
+              const value = typeof body?.value === "string" ? body.value : "";
+              if (!GUARD_MODES.includes(value)) {
+                return sendJson(response, 400, { ok: false, error: "mode 只能是 " + GUARD_MODES.join("|") });
+              }
+              writeTuning({ compactionGuard: value });
+              sendJson(response, 200, { ok: true, ...compactionGuard.status(ctx) });
+              return;
+            }
+            sendJson(response, 400, { ok: false, error: "unknown op" });
+          } catch (e) {
+            sendJson(response, 400, { ok: false, error: String(e && e.message ? e.message : e) });
+          }
+        },
+      }, "dsh-purge: compaction-guard");
       registerPluginRoute({
         kind: "exact",
         path: "/dsh-purge/probe",
@@ -2824,7 +2943,8 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
             }
             const manualHandoff = ["win32", "darwin"].includes(process.platform) && shouldRestart && handoff && sealedNow
               ? scheduleDesktopHandoff({ exe: handoff.exe, asar: handoff.asar }) : null;
-            if (shouldRestart && handoff && sealedNow) bootFullQuit = true;
+            const alreadyUnsealed = manualHandoff?.handoff?.phase === "already_unsealed";
+            if (shouldRestart && handoff && sealedNow && !alreadyUnsealed) bootFullQuit = true;
             else bootFullQuit = false;
             if (shouldRestart) reapply.markSettleRestart();
             const promptInjectInstall = promptAction || "skipped";
@@ -2841,13 +2961,13 @@ export function installWebServer(ctx, cfg, diagnostics = { commands: [] }) {
               resumed: resuming && complete,
               resume_errors: resumeErrors,
               restarting: false,
-              manualQuit: Boolean(manualHandoff),
+              manualQuit: Boolean(manualHandoff && !alreadyUnsealed),
               handoff: manualHandoff?.handoff || null,
               restart_after_apply: shouldRestart,
               unpacked_asar: shouldRestart,
               needs_full_quit: shouldRestart,
-              asar_still_sealed: sealedNow,
-              asar_swap_started: Boolean(manualHandoff && manualHandoff.handoff?.phase !== "starting"),
+              asar_still_sealed: sealedNow && !alreadyUnsealed,
+              asar_swap_started: Boolean(manualHandoff && !alreadyUnsealed && manualHandoff.handoff?.phase !== "starting"),
               applied: summary.applied,
               already: summary.already,
               failed: summary.failed.length,

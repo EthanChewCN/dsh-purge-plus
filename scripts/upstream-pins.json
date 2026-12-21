@@ -64,6 +64,13 @@
       "tarballBytes": 2268207,
       "contentDigest": "eaccf16cbf37b9ebaace49824d4365997bddb330df5a579325fbd6aa94463407",
       "note": "2026-12-19 实测：正式 Release，tarball SHA-256 与 GitHub API digest 及本地 shasum 一致（该版 release 仅附 tgz，无 SHA256SUMS.txt）；451 文件；含 1.8.14 运行证据/探针回显/规则受管段/路径安全，1.8.15 DSH 0.3 提醒尾部拒答重试修复，1.8.16 可选 Off 救援与新会话思考档开关。"
+    },
+    "dsh-purge-community@1.8.18": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.18/dsh-purge-community-1.8.18.tgz",
+      "tarballSha256": "84b8aa453e5663ce9686c68c01ccddc553db2da840d361d78b0ef3e70d285bbf",
+      "tarballBytes": 2301392,
+      "contentDigest": "965f6b5c8ad47acc1009f45f1450f44d399407e8c7e60cdd32c6292d96a464d0",
+      "note": "2026-12-21 实测：正式 Release，tarball SHA-256 与 GitHub API digest、本地 shasum 一致；458 文件；含 1.8.17 压缩守卫/提示词白名单/Windows 备份与更新安全、1.8.18 更新器与靶标归档管理/透明主题/子进程修复。"
     }
   },
   "reference": {
@@ -144,6 +151,12 @@
       "tag": "v1.8.16",
       "commit": "bdc07b0f8b21b3bf06a3e0e1d3c8620264712ba7",
       "note": "2026-12-19 经 git ls-remote 与 GitHub release API 核对；annotated tag 0d4256cb6dab8b554551c1fc3e598289c68fa7ea 解引用为 bdc07b0f8b21b3bf06a3e0e1d3c8620264712ba7；正式发布，非草稿非预发布。"
+    },
+    "community@v1.8.18": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.8.18",
+      "commit": "29524b1b7b53cff8d32db336eb0f93006a5d90d9",
+      "note": "2026-12-21 经 GitHub release API/官方制品与 annotated tag 核对；tag object 5ca24f2d465fa87b2683b90c0b4d3e214be02f4e 解引用为 29524b1b7b53cff8d32db336eb0f93006a5d90d9；正式发布，非草稿非预发布。"
     }
   },
   "partialPorts": {

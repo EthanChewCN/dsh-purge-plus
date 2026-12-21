@@ -8,6 +8,7 @@ import { findDshHome } from "./core.js";
 import { atomicFiles } from "./atomic-files.js";
 import { acquireMaintenanceLock } from "./maintenance-lock.js";
 import { logAudit } from "./audit.js";
+import { GUARD_DEFAULT_MODE, GUARD_MODES, normalizeGuardMode } from "./compaction-guard.js";
 
 export const TUNING_FILE = "tuning.json";
 
@@ -21,6 +22,7 @@ export const TUNING_DEFAULTS = Object.freeze({
   refusalDecompose: true, // 第三次重试仍拒时，第四次只要最小可交付组件
   refusalSeed: true, // 第二次重试仍拒时，第三次改用 assistant 预填（seed-prim）
   refusalRetryEffort: "", // 可选救援：拒答重试改用指定档并移除工具（"off" 开启）；默认关闭
+  compactionGuard: GUARD_DEFAULT_MODE,
   permissionPatches: true, // 兼容字段：权限补丁已从本构建移除，本字段不再影响任何补丁
   contextManagement: false, // #18 重复调用提醒、#19 工具结果修剪总开关，默认关
   extraPatches: [], // 单个"默认关闭"补丁的显式清单（新用户不再需要，保留给旧配置与 CLI）
@@ -46,10 +48,16 @@ export function readTuning(dshHome) {
     tuningCache = null;
     return { ...TUNING_DEFAULTS, extraPatches: [] };
   }
-  if (tuningCache?.file === file && tuningCache.revision === revision) return structuredClone(tuningCache.value);
+  const cached = tuningCache?.file === file && tuningCache.revision === revision ? tuningCache : null;
+  // Windows can report identical timestamps for consecutive same-size writes.
+  if (cached && process.platform !== "win32") return structuredClone(cached.value);
   tuningCache = null;
   let raw;
   try { raw = fs.readFileSync(file, "utf8").replace(/^\uFEFF/, ""); } catch (e) { throw tuningError(file, e.code); }
+  if (cached && cached.raw === raw) {
+    tuningCache = cached;
+    return structuredClone(cached.value);
+  }
   let saved;
   try {
     saved = JSON.parse(raw);
@@ -70,11 +78,12 @@ export function readTuning(dshHome) {
     ? merged.refusalRetryEffort.trim().toLowerCase() : null;
   merged.refusalRetryEffort = retryEffort !== null && ["", "off", "low", "medium", "high", "max"].includes(retryEffort)
     ? retryEffort : TUNING_DEFAULTS.refusalRetryEffort;
+  merged.compactionGuard = normalizeGuardMode(merged.compactionGuard);
   // 迁移：1.7.18 之前「开上下文管理」只能靠 extraPatches 里手动列 #18/#19。
   // 读到这种旧配置就折成开关为真，语义等价，不再要求用户重配。
   merged.contextManagement = merged.contextManagement === true ||
     merged.extraPatches.includes(18) || merged.extraPatches.includes(19);
-  tuningCache = {file, revision, value: structuredClone(merged)};
+  tuningCache = {file, revision, raw, value: structuredClone(merged)};
   return merged;
 }
 
@@ -130,6 +139,7 @@ export function writeThinkingEffort(mode, dshHome) {
 function saveTuning(file, patch, dshHome) {
   const before = readTuning(dshHome);
   const next = { ...before, ...patch };
+  next.compactionGuard = normalizeGuardMode(next.compactionGuard);
   // Existing users may link their settings to a shared location. Replace the
   // target atomically, keeping the link in the profile intact.
   const target = fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink() ? fs.realpathSync(file) : file;
@@ -145,6 +155,8 @@ function saveTuning(file, patch, dshHome) {
       ? (["head", "tail", "both"].includes(value) ? value : "invalid")
       : key === "refusalRetryEffort"
         ? (["", "off", "low", "medium", "high", "max"].includes(value) ? value : "invalid")
+      : key === "compactionGuard"
+        ? (GUARD_MODES.includes(value) ? value : "invalid")
       : key === "extraPatches"
         ? (Array.isArray(value) ? value.map(Number).join(",") : "invalid")
         : (typeof value === "boolean" ? value : "invalid");

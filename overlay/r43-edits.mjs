@@ -1161,7 +1161,7 @@ const profileOptions = cliProfileOptions();\n// Resolve the running/explicit ins
   edits.push(E("bin/community.js", "      const current = readThinkingEffort(home);", "      const current = readThinkingEffort(home, profileOptions);"));
   edits.push(E("bin/community.js", "    const effort = readThinkingEffort(home);", "    const effort = readThinkingEffort(home, profileOptions);"));
   // ── R43 复验补丁：deleteEngagement 绑定清理入锁、旧 NULL code 回填、KEV updated_at 同源 ──
-  edits.push(E(store, SNIP("r43-delete-bindings-orig.js"), SNIP("r43-delete-bindings-new.js")));
+  // deleteEngagement 已改为 Community 1.8.18 的归档别名；旧的 .trash 清理片段不再注入。
   edits.push(E(store, SNIP("r43-seed-orig.js"), SNIP("r43-seed-new.js")));
   edits.push(E(store, "      updated_at: updatedAt,\n      age_hours: ageHours,", "      updated_at: kevFresh && kevFresh.available ? Number(kevFresh.fetched_at || 0) : updatedAt,\n      age_hours: ageHours,"));
   edits.push(E(store, "      const dir = assertPathWithin(join(this.pocsDirOf(), row.code), [this.pocsDirOf()])\n      mkdirSync(dir, { recursive: true })", "      const dir = assertPathWithin(join(this.pocsDirOf(), row.code), [this.pocsDirOf()])\n      const pocsRoot = assertPathWithin(this.pocsDirOf(), [this.pocsDirOf()])\n      if (dir === pocsRoot) throw new Error('invalid poc.code: 指向 pocs 根目录')\n      mkdirSync(dir, { recursive: true })"));

@@ -9,8 +9,8 @@
   "ops": {
     "deleteEngagement": {
       "kind": "write",
-      "summary": "删除靶标：目录移到 .trash，必须显式 confirm:true。",
-      "why": "社区版与 safe 都只有「新建/切换」，建错了只能手动 rm 目录。",
+      "summary": "旧删除入口的兼容别名：委托 Community 1.8.18 归档到 archived-engagements，必须显式 confirm:true。",
+      "why": "保留 0.1.424 及更早调用方的兼容；界面统一使用上游「管理靶标」的归档/恢复/彻底删除。",
       "guard": "test-engagement-delete.mjs"
     },
     "sessionGraph": {

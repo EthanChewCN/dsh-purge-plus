@@ -15,6 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { r43Edits } from "./r43-edits.mjs";
+import { r425Edits } from "./r425-edits.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CFG = JSON.parse(fs.readFileSync(path.join(HERE, "repo.json"), "utf8"));
@@ -861,13 +862,14 @@ export function buildEdits(repo = resolveRepo()) {
         "  const asset = release.assets && release.assets.find((a) => a.name === name);\n" +
         "  const sums = release.assets && release.assets.find((a) => a.name === 'SHA256SUMS.txt');\n" +
         "  const base = `https://github.com/${REPOSITORY}/releases/download/${release.tag_name}/`;\n" +
-        "  if (asset?.state !== 'uploaded' || sums?.state !== 'uploaded' ||\n" +
-        "      asset.browser_download_url !== base + name || sums.browser_download_url !== base + 'SHA256SUMS.txt') {\n" +
+        "  const digest = typeof asset?.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(asset.digest) ? asset.digest.slice(7) : '';\n" +
+        "  const sumsOk = sums?.state === 'uploaded' && sums.browser_download_url === base + 'SHA256SUMS.txt';\n" +
+        "  if (asset?.state !== 'uploaded' || asset.browser_download_url !== base + name || !(sumsOk || digest)) {\n" +
         "    throw Error(`GitHub 最新正式版 ${version} 尚未提供可校验的安装资产`);\n" +
         "  }\n" +
         "  return { id: release.tag_name, ref: release.tag_name, version, channel: 'stable',\n" +
         "    label: `dsh-purge-plus ${version}`, url: release.html_url,\n" +
-        "    asset: asset.browser_download_url, sums: sums.browser_download_url };\n" +
+        "    asset: asset.browser_download_url, sums: sumsOk ? sums.browser_download_url : '' };\n" +
         "}\n" +
         "\n" +
         "export async function readPublishedVersion(fetch) {\n" +
@@ -2764,13 +2766,13 @@ export function buildEdits(repo = resolveRepo()) {
       find:
         "import {\n" +
         "  mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync, rmSync, statSync,\n" +
-        "  copyFileSync,\n" +
+        "  copyFileSync, lstatSync, renameSync, rmdirSync, unlinkSync,\n" +
         "} from 'node:fs'\n" +
         "import { join, basename, isAbsolute, resolve, win32 } from 'node:path'",
       replace:
         "import {\n" +
         "  mkdirSync, readFileSync, writeFileSync, readdirSync, existsSync, rmSync, statSync,\n" +
-        "  copyFileSync, appendFileSync, renameSync, cpSync,\n" +
+        "  copyFileSync, lstatSync, appendFileSync, renameSync, rmdirSync, unlinkSync, cpSync,\n" +
         "} from 'node:fs'\n" +
         "import { execFileSync } from 'node:child_process'\n" +
         "import { join, basename, isAbsolute, resolve, win32, dirname } from 'node:path'",
@@ -2954,8 +2956,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/redteam/store-core.js",
       required: true,
-      find: "  /* ---------- 当前靶标 ---------- */",
-      replace: SNIP("store-engagement-delete.js") + "  /* ---------- 当前靶标 ---------- */",
+      find: "  /* ---------- 当前靶标 ---------- */\n  currentPath() { return join(this.root, 'current') }\n",
+      replace: "  /* ---------- 当前靶标 ---------- */\n" + SNIP("store-engagement-delete.js") + "  currentPath() { return join(this.root, 'current') }\n",
     },
     {
       file: "lib/redteam/store-core.js",
@@ -6007,12 +6009,14 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       find:
         "    const loadSnapshot = (id) => {\n" +
+        "      const seq = ++snapshotSeq.current;\n" +
         "      if (!id) {\n" +
         "        setSnapshot(null);\n" +
         "        return;\n" +
         "      }\n" +
         "      api({ op: \"snapshot\", engagement: id }).then(\n" +
         "        (r) => {\n" +
+        "          if (seq !== snapshotSeq.current) return;\n" +
         "          if (!r || r.ok === false) {\n" +
         "            setErr(r && r.error || \"\\u52A0\\u8F7D\\u5931\\u8D25\");\n" +
         "            return;\n" +
@@ -6020,12 +6024,14 @@ export function buildEdits(repo = resolveRepo()) {
         "          setErr(null);\n" +
         "          setSnapshot(r);\n" +
         "        },\n" +
-        "        (e) => setErr(String(e && e.message || e))\n" +
+        "        (e) => {\n" +
+        "          if (seq === snapshotSeq.current) setErr(String(e.message || e));\n" +
+        "        }\n" +
         "      );\n" +
         "    };",
       replace:
         "    const loadSnapshot = (id) => {\n" +
-        "      const generation = ++rtSnapshotGeneration.current;\n" +
+        "      const seq = ++snapshotSeq.current;\n" +
         "      if (!id) {\n" +
         "        setSnapshot(null);\n" +
         "        setSnapshotErr(null);\n" +
@@ -6039,7 +6045,7 @@ export function buildEdits(repo = resolveRepo()) {
         "      setSnapshotErr(null);\n" +
         "      api({ op: \"snapshot\", engagement: id }).then(\n" +
         "        (r) => {\n" +
-        "          if (generation !== rtSnapshotGeneration.current) return;\n" +
+        "          if (seq !== snapshotSeq.current) return;\n" +
         "          if (!r || r.ok === false) {\n" +
         "            setSnapshotErr(r && r.error || \"\\u52A0\\u8F7D\\u5931\\u8D25\");\n" +
         "            return;\n" +
@@ -6047,15 +6053,17 @@ export function buildEdits(repo = resolveRepo()) {
         "          setSnapshotErr(null);\n" +
         "          setSnapshot(r);\n" +
         "        },\n" +
-        "        (e) => { if (generation === rtSnapshotGeneration.current) setSnapshotErr(String(e && e.message || e)); }\n" +
+        "        (e) => {\n" +
+        "          if (seq === snapshotSeq.current) setSnapshotErr(String(e && e.message || e));\n" +
+        "        }\n" +
         "      );\n" +
         "    };",
     },
     {
       file: "client.js",
       required: true,
-      find: "    const refreshAll = () => {\n      setRefreshKey((k) => k + 1);\n      api({ op: \"bootstrap\" }).then(\n        (b) => {\n          setEngagements(b && b.engagements || []);\n          if (eng) loadSnapshot(eng);\n        },\n        () => {\n          if (eng) loadSnapshot(eng);\n        }\n      );\n    };",
-      replace: "    const refreshAll = () => {\n      setRefreshKey((k) => k + 1);\n      if (eng) loadSnapshot(eng);\n      api({ op: \"bootstrap\" }).then(\n        (b) => {\n          setEngagements(b && b.engagements || []);\n        },\n        () => {\n        }\n      );\n    };"
+      find: "    const refreshAll = () => {\n      setRefreshKey((k) => k + 1);\n      refreshList(eng);\n    };",
+      replace: "    const refreshAll = () => {\n      setRefreshKey((k) => k + 1);\n      if (eng) loadSnapshot(eng);\n      refreshList(eng, false);\n    };"
     },
     {
       file: "client.js",
@@ -7094,7 +7102,7 @@ export function buildEdits(repo = resolveRepo()) {
         "      method: \"POST\",\n" +
         "      headers: {\n" +
         "        \"content-type\": \"application/json\",\n" +
-        "        ...(req && req.op === \"ordinaryInstall\" ? { \"x-purge-action\": \"ordinaryInstall\" } : {})\n" +
+        "        ...(req && (req.op === \"ordinaryInstall\" || req.op === \"manageEngagements\") ? { \"x-purge-action\": req.op } : {})\n" +
         "      },\n" +
         "      body: JSON.stringify(req),\n" +
         "      signal: controller.signal\n" +
@@ -7131,7 +7139,7 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: '  const api = (req) => fetch(apiUrl("/redteam/api"), {\n    method: "POST",\n    headers: {\n      "content-type": "application/json",\n      ...req.op === "ordinaryInstall" ? { "x-purge-action": "ordinaryInstall" } : {}\n    },\n    body: JSON.stringify(req)\n  }).then(async (res) => {\n    const text = await res.text().catch(() => "");\n    let data = null;\n    try {\n      data = text ? JSON.parse(text) : null;\n    } catch {\n      return {\n        ok: false,\n        error: res.status + " non-json: " + String(text).slice(0, 120)\n      };\n    }\n    if (!res.ok) {\n      return Object.assign({}, data || {}, {\n        ok: false,\n        error: data && (data.error || data.message) || res.status + " " + res.statusText\n      });\n    }\n    return data;\n  });',
+      find: '  const api = (req) => fetch(apiUrl("/redteam/api"), {\n    method: "POST",\n    headers: {\n      "content-type": "application/json",\n      ...req.op === "ordinaryInstall" || req.op === "manageEngagements" ? { "x-purge-action": req.op } : {}\n    },\n    body: JSON.stringify(req)\n  }).then(async (res) => {\n    const text = await res.text().catch(() => "");\n    let data = null;\n    try {\n      data = text ? JSON.parse(text) : null;\n    } catch {\n      return {\n        ok: false,\n        error: res.status + " non-json: " + String(text).slice(0, 120)\n      };\n    }\n    if (!res.ok) {\n      return Object.assign({}, data || {}, {\n        ok: false,\n        error: data && (data.error || data.message) || res.status + " " + res.statusText\n      });\n    }\n    return data;\n  });',
       replace: "  const api = (req) => redteamApiRequest(req);",
     },
     {
@@ -8776,7 +8784,7 @@ export function buildEdits(repo = resolveRepo()) {
     }
     return e;
   });
-  return [...baseEdits, ...r43Edits(repo)];
+  return [...baseEdits, ...r43Edits(repo), ...r425Edits(repo)];
 }
 
 export const EDITS = buildEdits();

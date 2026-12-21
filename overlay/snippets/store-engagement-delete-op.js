@@ -5,7 +5,7 @@
       const target = typeof req.engagement === 'string' ? req.engagement.trim() : ''
       if (!target) return { ok: false, error: 'deleteEngagement 需要 engagement' }
       if (req.confirm !== true) {
-        return { ok: false, error: '删除靶标需要 confirm:true（目录会被移到 .trash，需要手动 mv 回来）' }
+        return { ok: false, error: '删除靶标需要 confirm:true（正常靶标归档到 archived-engagements；损坏目录才隔离到 .trash）' }
       }
       try { return store.deleteEngagement(target) } catch (e) { return { ok: false, error: String((e && e.message) || e) } }
     }
