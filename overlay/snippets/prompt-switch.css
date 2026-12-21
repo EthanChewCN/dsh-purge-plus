@@ -1,0 +1,74 @@
+/* [dsh-purge-plus] 提示词页「启用注入 / 分层开关」：
+   1) 原生 checkbox[role=switch] 对齐状态页 .dshpp-track：42×24 胶囊、离态底色、
+      --pg-accent 蓝态、18px 白色滑块与投影；保留原生语义与既有保存回路。
+   2) 行左右缩进 37px，与状态页 .dshpp-panel > .dshpp-sw 卡片内的文字和轨道对齐
+      （1px 外边框 + 18px 面板内边距 + 1px 卡片边框 + 17px 卡片内边距）；
+      窄屏按状态页卡片的内边距同步收紧，避免开关悬在页面最右边。 */
+.dshpp-page .dshpp-composer-settings .dshpp-setting-row {
+  padding-inline: 37px;
+}
+.dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"] {
+  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--dshpp-line);
+  border-radius: 99px;
+  background: var(--dshpp-bg-2);
+}
+.dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"]::before {
+  content: "";
+  display: block;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 99px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+  transition: transform 0.15s ease;
+}
+.dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"]:checked {
+  background: var(--pg-accent);
+  border-color: var(--pg-accent);
+}
+.dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"]:checked::before {
+  transform: translateX(18px);
+}
+.dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"]:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"]:focus-visible {
+  outline: 2px solid var(--pg-accent);
+  outline-offset: 3px;
+}
+@container purge-page (max-width: 640px) {
+  .dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"] {
+    width: 46px;
+    height: 26px;
+  }
+  .dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"]::before {
+    width: 20px;
+    height: 20px;
+  }
+  .dshpp-page .dshpp-composer-settings .dshpp-setting-row input[role="switch"]:checked::before {
+    transform: translateX(20px);
+  }
+}
+@container purge-page (max-width: 520px) {
+  .dshpp-page .dshpp-composer-settings .dshpp-setting-row {
+    padding-inline: 31px;
+  }
+}
+@container purge-page (max-width: 400px) {
+  .dshpp-page .dshpp-composer-settings .dshpp-setting-row {
+    padding-inline: 26px;
+  }
+}

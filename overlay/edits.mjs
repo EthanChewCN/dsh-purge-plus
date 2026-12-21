@@ -16,6 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { r43Edits } from "./r43-edits.mjs";
 import { r425Edits } from "./r425-edits.mjs";
+import { r427Edits } from "./r427-edits.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const CFG = JSON.parse(fs.readFileSync(path.join(HERE, "repo.json"), "utf8"));
@@ -8784,7 +8785,7 @@ export function buildEdits(repo = resolveRepo()) {
     }
     return e;
   });
-  return [...baseEdits, ...r43Edits(repo), ...r425Edits(repo)];
+  return [...baseEdits, ...r43Edits(repo), ...r425Edits(repo), ...r427Edits(repo)];
 }
 
 export const EDITS = buildEdits();
