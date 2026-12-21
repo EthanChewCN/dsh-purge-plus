@@ -70,7 +70,7 @@ export function r43Edits(repo) {
   edits.push(E(store, "      const nextEnabled = point.enabled === undefined ? (Number(row.enabled) || 0) : (point.enabled === false ? 0 : 1)",
     "      const nextEnabled = normalizeEnabled(point.enabled, Number(row.enabled) || 0)"));
   // ── RT-05：状态/守卫文件改原子写 ──
-  edits.push(E("lib/reapply.js", "import * as core from \"./core.js\";\n\nconst PLUGIN_ROOT", "import * as core from \"./core.js\";\nimport { atomicWriteFileSync } from \"./redteam/atomic-write.js\";\n\nconst PLUGIN_ROOT"));
+  edits.push(E("lib/reapply.js", "import * as core from \"./core.js\";\nimport { cliRepairBlocksApply } from \"./apply-gate.js\";\nimport { operationErrors } from \"./restore-host.mjs\";\nimport { hostLayoutEvidence } from \"./host-layout.js\";\nimport { sameObservedProcess } from \"./runtime-evidence.js\";\n\nconst PLUGIN_ROOT", "import * as core from \"./core.js\";\nimport { cliRepairBlocksApply } from \"./apply-gate.js\";\nimport { operationErrors } from \"./restore-host.mjs\";\nimport { hostLayoutEvidence } from \"./host-layout.js\";\nimport { sameObservedProcess } from \"./runtime-evidence.js\";\nimport { atomicWriteFileSync } from \"./redteam/atomic-write.js\";\n\nconst PLUGIN_ROOT"));
   edits.push(E("lib/reapply.js", "  fs.writeFileSync(fp, `${value}\\n`, \"utf8\");", "  atomicWriteFileSync(fp, `${value}\\n`);"));
   edits.push(E("lib/reapply.js", "  fs.writeFileSync(fp, `${JSON.stringify({\n    version: pluginVersion(),\n    sha: String(sha || \"\").trim(),\n    at: new Date().toISOString(),\n    phase: phase === \"boot-verified\" ? \"boot-verified\" : \"pending-reload\",\n    pid: process.pid,\n    process_started_at: startedAt,\n  }, null, 2)}\\n`, \"utf8\");",
     "  atomicWriteFileSync(fp, `${JSON.stringify({\n    version: pluginVersion(),\n    sha: String(sha || \"\").trim(),\n    at: new Date().toISOString(),\n    phase: phase === \"boot-verified\" ? \"boot-verified\" : \"pending-reload\",\n    pid: process.pid,\n    process_started_at: startedAt,\n  }, null, 2)}\\n`);"));
@@ -510,7 +510,7 @@ const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024`));
       }
       setNotice({
         kind: "ok",
-        text: unchanged ? tr("saved.restoreInject") : "\\u5DF2\\u6062\\u590D\\u9ED8\\u8BA4\\u503C\\uFF1B\\u5F53\\u524D\\u4FEE\\u6539\\u5C1A\\u672A\\u4FDD\\u5B58\\u3002"
+        text: unchanged ? tr("saved.restoreInject") : t("panel.resetPending")
       });
     }).catch((e) => {
       if (ticket !== actionTicket.current) return;
@@ -546,7 +546,7 @@ const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024`));
       }
       setNotice({
         kind: "ok",
-        text: unchanged ? tr("saved.restoreInject") : "已恢复默认值；当前修改尚未保存。"
+        text: unchanged ? tr("saved.restoreInject") : t("panel.resetPending")
       });
     }).catch((e) => {
       if (ticket !== actionTicket.current) return;

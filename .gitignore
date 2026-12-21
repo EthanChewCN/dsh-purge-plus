@@ -19,7 +19,7 @@ node_modules/
 
 # ── 测试 / 验收工具链：只在本机保留，不进公开仓库，也不随发行物分发 ──
 # 用户从 GitHub 拿到的应该是「能构建出插件的最小集」，不是开发脚手架。
-# 构建链需要的枚举口径已抽到 scripts/test-paths.mjs（那个进仓库）。
+# 构建链需要的枚举口径已抽到 scripts/testlist.mjs（那个进仓库）。
 # 例外：vendor/ 是上游源码构建输入，整体保留在仓库；其上游开发脚本/文档在发行 tgz 中裁掉。
 /scripts/verify.mjs
 /scripts/verify-groups.mjs

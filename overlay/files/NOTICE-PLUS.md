@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 基座：dsh-purge-community 1.8.18
+## 1. 基座：dsh-purge-community 1.8.19
 
 | 项 | 值 |
 |---|---|
@@ -65,7 +65,7 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 - **§4(e)** 不得使用上游名称暗示背书 → 本文件开头已声明
 - **§6** 商标：未使用 CallMeGuLab 的名称、标识作为本项目的标识
 
-实际进入发行物的 safe 代码见下表（`#204` 已按审计结论回退）：
+实际进入发行物的 safe 代码见下表（`#204` 已按审计结论回退，随后以修正版 `#212` 重新移植）：
 
 | 文件 | 来源 | 改动 |
 |---|---|---|
@@ -76,13 +76,18 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 | `lib/patches/overlay.mjs` #206 | safe `core.js` #92 的第 3、4 条替换 | **裁剪**：只取「子代理继承父权限档」；前半段（spawn 时挂 assemble）由 community `#74` 覆盖，不重复 |
 | `lib/patches/overlay.mjs` #207 | safe **2.0.1** `core.js` #97 | 语义相同（冷路径沿用 recorded 预设），marker 前缀改为 `dsh-purge-plus`，注释改写 |
 | `lib/patches/overlay.mjs` #208 | safe **2.0.1** `core.js` #98 | 语义相同（活路径沿用 recorded 预设） |
+| `lib/patches/overlay.mjs` #209 | safe #90/#91 的 string/function 双认契约 | **摘取契约**：不移植两条 provider 注入，只把挂针读写改为同时接受 string/function |
+| `lib/patches/overlay.mjs` #210 | safe 另一开发线（代码注释标为 v2.0.5 #100）`PI_AI_HOIST_SYSTEM_MESSAGES` | **移植**：把全部 system 消息提到顶层 system；该来源版本号未由公开 v2.0.2 复核 |
+| `lib/patches/overlay.mjs` #211 | safe 另一开发线（代码注释标为 v2.0.5 #101）`PI_AI_REPLAY_THINKING_SANITIZE` | **改写**：仅清无签名回放 thinking 中的拒绝策略独白，正则比上游更窄避免误伤正常技术推理；来源版本号未由公开 v2.0.2 复核 |
+| `lib/patches/overlay.mjs` #212 | safe #96 `SKILL_OFFICE_ASSET_FALLBACK`（代码注释标为 Safe main） | **修正重移植**：补 `statSync` import 与包内资产回退，替代已回退的 #204 |
+| `lib/patches/overlay.mjs` #213/#214 | safe #100 的第 2、4 条 intro | **部分移植**：保留 system 权威与空工作区提示；第 1、3 条有意不移植（理由见下） |
 | `overlay/snippets/artifacts-tab.js` | safe `lib/redteam/client.js:592-605, 11463-11545` | **改写**：`SecretText` / `CredentialList` / `AccessList` / `ArtifactsTab` 四个组件，只复用本基座已有的 CSS 类，不引入 safe 的 16 个零引用 css |
 | `lib/subagent-fence.js` | safe `lib/tool-gate.js` 的 `denyDelegation` | **裁剪**：只保留「子代理禁再派活」，去掉与 community `#9`/`#59` 重复的降级逻辑 |
 | `lib/pe-rules.mjs` | safe **main 分支** `lib/pe-rules.mjs` | **逐字照搬**，仅加 `[dsh-purge-plus]` 来源头（六维骨架 / 输出契约 / 模式段 / 密度示例） |
 | `lib/pe-enhance.js` | safe **main 分支** `lib/pe-enhance.js` | **改写**：`clipText` 由 `lib/text-utils.js` 内联进来（本包只用这一个函数）；路由名改 `/dsh-purge-plus/prompt-enhance`；路由常驻而非 `ctx.inject(["llm"])` 挂载，llm 缺失由引擎回 503 |
 | `client.js`（提示词增强按钮） | safe **main 分支** `client.js` 的 `PromptEnhanceButton` / `PromptEnhanceSafe` | **改写**：类名 `dshp-*` → `dshpp-*`；文案中文直出（不复用 safe 的 i18n 命名空间）；探测与调用走本包 `apiUrl` 体系；插槽 id 加本包前缀 |
 
-### 版本口径（2026-11-23 首核 · 2026-11-29 复核并更新基线）
+### 版本口径（2026-11-23 首核 · 2026-11-29 复核并更新基线 · 2026-12-21 补全来源表）
 
 | 版本 | 文件数 | 补丁条数 | 性质 |
 | :--- | ---: | ---: | :--- |
@@ -99,7 +104,7 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 （实测：2.0.2 补丁表 64 条，最大 id 101）。上游新版与基线的差异可用
 `node scripts/check-vendor-drift.mjs safe <safe 源码目录>` 随时复核。
 
-另需说明 **`main` 分支**：2026-11-23 之后上游在 `main` 上继续提交，自称 0.2.4，但它与 v2.0.2
+另需说明 **`main` 分支**：2026-11-23 之后上游在 `main` 上继续提交，自称 0.2.4；本仓库 `overlay.mjs` 对 #210/#211 的注释标为 v2.0.5 #100/#101。上述编号均不在公开 pin 的 v2.0.2 内，无法从公开源核实。该分支与 v2.0.2
 **没有共同祖先**（GitHub compare 对 `29bf73a9...8fa05a0c` 返回 `No common ancestor`），
 且缺 5 个 redteam 模块（cve-db / intel-sync / orchestrator-clock / team-board / ticket-stage）
 与补丁 97/98/99 —— 它不是 2.0.2 的后续，而是另一条独立开发线。
@@ -116,11 +121,11 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 也就是说补它零收益，且要往 `targetFiles()` 里新加一个文件键才做得到。
 若将来宿主把 `./types` 指回 `lib/types/index.js`，这条才需要补 —— 届时锚点也要重新核对。
 
-### 已回退：`#204`（原 safe `#96`）
+### 已回退并修正重移植：`#204` → `#212`（原 safe `#96`）
 
 审计确认 rc.5 宿主已自愈（`dsh-skill-office/lib/index.js:62-73` 把 ENOENT 捕获成 `failed()` 只 warn），
 该补丁零收益；且 safe 原版 `statSync` 未 import（`core.js:5499` vs `index.js:1`），打上即 `ReferenceError`。
-本仓库的移植版判定还比原版弱，会掩盖本该出现的 skill-unavailable 警告。故整条删除。
+本仓库的移植版判定还比原版弱，会掩盖本该出现的 skill-unavailable 警告。故整条删除。随后按修正来源重新移植为 `#212`：补上 `statSync` import，只在包内资产缺失时回退 bundled Office 技能资产；`#204` 不恢复。
 
 ### 明确未移植的 safe 代码
 
@@ -131,6 +136,15 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 | 16 个 `.css` | **不是死资产**：`scripts/build-client.mjs:62-66` 把它们逐个读进 `PURGE_CSS` 常量并嵌入 safe 的 client.js。不移植的真实原因是样式体系与 DOM 结构不同（community 面板没有对应的类名与层级），搬过来是零命中的样式表 |
 | `#89/#90/#91` | 见下方专节：`#89` 在本基座上是空操作，`#90/#91` 的注入已被 `#88` 覆盖、其附加替换与本包注入格式冲突。只把它们的**契约宽容**（string/function 双认）取过来，落在本仓库的 `#209` |
 | `#100` 的第 1、3 条 intro | 第 1 条会把 `REPLACEMENT_AGENT_INSTRUCTIONS_INTRO` 的强句直接覆盖 community `#2` 的「替换稿不压过 system」护栏，并让 `#2` 从 applied 变 drifted；第 3 条会替换 community `#3` 的唯一 marker 并删掉「不覆盖 system/developer/user」语义。第 2、4 条零冲突，已拆成 `#213/#214` 移植 |
+
+### 异名 / 异号覆盖映射（覆盖而非重复移植）
+
+| 来源 | 本仓库落点 | 说明 |
+|---|---|---|
+| safe #96 | Plus `#212`（修正重移植） | 公开 2.0.2 原版缺 `statSync` import；#204 已回退，#212 补齐 import 后重新落地 |
+| safe #85/#86 | community `#90` `RESTORE_NATIVE_STEERING` | 功能由本基座 #90 的同一 native steering 机制覆盖；#90 的 `forbid` 认领的是 community 旧 `[dsh-purge-85]/[dsh-purge-86]`，不按字面认领 safe 的 `[dsh-purge-safe-85]/[dsh-purge-safe-86]`；本仓库不重复装 safe 旧补丁 |
+| safe #101 | retained `#60` `OFFICIAL_RUN_CODE_APPROVAL_NEUTRAL` | 两条补丁替换的三句关键文本相同，由保留的社区退役补丁覆盖 |
+| safe #100 | Plus `#213/#214` | 只取第 2、4 条 intro；第 1、3 条与 community 护栏/唯一 marker 冲突，明确不移植 |
 
 ### 未移植 safe `#89/#90/#91`（provider 系统角色）—— 逐条核过
 

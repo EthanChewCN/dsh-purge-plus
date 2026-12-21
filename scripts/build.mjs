@@ -6,7 +6,7 @@
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
 //       - 锚点编辑：overlay/edits.mjs **847 条**（required 847 / required:false 0）
-//       - snippet 注入点：§3c **60 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
+//       - snippet 注入点：§3c **59 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
 //     注释写 179 而实际 192 时，读注释的人会以为改动面比真实的小）。
@@ -305,7 +305,7 @@ log(`✓ 用户可见文案去上游品牌（${BRAND_FIXES.length} 条）`);
 // 代码块放在 overlay/snippets/artifacts-tab.js（长段 JSX，不适合塞进字符串数组）。
 //
 // R39 起本包只有一份 UI 产物：lib/redteam/client.js（上游源占位）已在 §2b 裁掉，
-// 56 条 SNIPPETS 全部注入 client.js（dialect 恒为 "panel"）。
+// 59 条 SNIPPETS 全部注入 client.js（dialect 恒为 "panel"）。
 const SNIPPET_DIR = path.join(ROOT, "overlay", "snippets");
 const snippetCache = new Map();
 function readSnippet(name) {
@@ -1105,7 +1105,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.18 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.19 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0" };
@@ -1127,7 +1127,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.3.0-rc.4",
     claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.18 declares 0.3.0-rc.4 support",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.19 declares 0.3.0-rc.4 support",
     evidenceInRepo: false,
   },
 };
@@ -1321,19 +1321,35 @@ log(`✓ package.json 重写：${pkg.name}@${pkg.version}  dshTarget=${pkg.dshTa
     // 基座版本号不该在界面里留任何残影：面板上出现 1.7.20 会被误读成
     // 「本插件还是社区版」或「版本没升上去」。
     if (js.includes(baseVersion)) die(`client.js 仍有基座版本 ${baseVersion} 残留`);
-    // 面板徽章：\u793E\u533A\u7248 <ver> → Plus <ver>
-    const badgeOld = `\\u793E\\u533A\\u7248 ${version}`;
+    // 面板徽章：upstream 1.8.19 起通过 i18n 拼接，不再内联中文字面量。
+    const badgeOld = `t("page.community") + "${version}"`;
     const badgeHits = js.split(badgeOld).length - 1;
     /* 徽章是用户判断「装的是哪一版」的唯一依据。0 命中说明上游换了写法，
        静默跳过会让面板永远显示「社区版」而版本号却是 Plus —— 与 verHits 同等级，必须停。 */
     if (badgeHits === 0) die(`client.js 里找不到面板徽章「社区版 ${version}」—— 上游可能改了写法`);
-    js = js.split(badgeOld).join(`Plus ${version}`);
-    // 更新按钮：\u68C0\u67E5\u793E\u533A\u7248\u66F4\u65B0 → \u68C0\u67E5\u66F4\u65B0
-    const btnOld = "\\u68C0\\u67E5\\u793E\\u533A\\u7248\\u66F4\\u65B0";
-    const btnHits = js.split(btnOld).length - 1;
-    if (btnHits) js = js.split(btnOld).join("\\u68C0\\u67E5\\u66F4\\u65B0");
+    js = js.split(badgeOld).join(`"Plus ${version}"`);
+    // 上游 1.8.19 把可见文案迁入 locale 表；品牌与维护入口文案要同步改写，不能在 JSX 里漏网。
+    const localeRewrites = [
+      ["  \"page.community\": \"\\u793E\\u533A\\u7248 \",", "  \"page.community\": \"Plus \","],
+      ["  \"maint.title\": \"\\u793E\\u533A\\u7248\\u7EF4\\u62A4\",", "  \"maint.title\": \"Plus 维护\","],
+      ["  \"maint.check\": \"\\u68C0\\u67E5\\u793E\\u533A\\u7248\\u66F4\\u65B0\",", "  \"maint.check\": \"检查更新\","],
+      ["  \"page.community\": \"Community \",", "  \"page.community\": \"Plus \","],
+      ["  \"maint.title\": \"Community maintenance\",", "  \"maint.title\": \"Plus maintenance\","],
+      ["  \"maint.check\": \"Check for community updates\",", "  \"maint.check\": \"Check for updates\","],
+      ["  \"maint.confirmInstall\": \"\\u5C06\\u5148\\u5907\\u4EFD\\uFF0C\\u518D\\u5B89\\u88C5\\u6240\\u9009\\u793E\\u533A\\u6B63\\u5F0F\\u7248\\uFF1B\\u4E0D\\u4F1A\\u91CD\\u65B0\\u5E94\\u7528\\u5BBF\\u4E3B\\u8865\\u4E01\\u3002\\u5B89\\u88C5\\u540E\\u8BF7\\u91CD\\u542F DSH \\u8FDB\\u7A0B\\uFF1B\\u4EC5\\u5237\\u65B0\\u6D4F\\u89C8\\u5668\\u4E0D\\u4F1A\\u52A0\\u8F7D\\u65B0\\u7248\\u540E\\u7AEF\\u3002\\u7EE7\\u7EED\\uFF1F\",", "  \"maint.confirmInstall\": \"将先备份，再安装所选 Plus 正式版；不会重新应用宿主补丁。安装后请重启 DSH 进程；仅刷新浏览器不会加载新版后端。继续？\","],
+      ["  \"maint.chooseRelease\": \"\\u9009\\u62E9\\u793E\\u533A\\u53D1\\u884C\\u7248\\u672C\",", "  \"maint.chooseRelease\": \"选择 Plus 发行版本\","],
+      ["  \"maint.confirmInstall\": \"Back up and install the selected community release? Host patches will stay unchanged. Restart DSH afterward. Refreshing the browser is insufficient.\",", "  \"maint.confirmInstall\": \"Back up and install the selected Plus release? Host patches will stay unchanged. Restart DSH afterward. Refreshing the browser is insufficient.\","],
+      ["  \"maint.chooseRelease\": \"Choose a community release\",", "  \"maint.chooseRelease\": \"Choose a Plus release\","],
+    ];
+    let localeHits = 0;
+    for (const [from, to] of localeRewrites) {
+      const n = js.split(from).length - 1;
+      if (n !== 1) die(`client.js 的本地化品牌文案失配（${n} 处）：${from}`);
+      js = js.split(from).join(to);
+      localeHits += n;
+    }
     fs.writeFileSync(cliPath, js);
-    log(`✓ client.js 界面版本 ${baseVersion} → ${version}（${verHits} 处）· 徽章 ${badgeHits} 处 · 按钮 ${btnHits} 处`);
+    log(`✓ client.js 界面版本 ${baseVersion} → ${version}（${verHits} 处）· 徽章 ${badgeHits} 处 · 本地化品牌 ${localeHits} 处`);
   }
 }
 

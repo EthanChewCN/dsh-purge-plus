@@ -18,7 +18,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
-import { parseVerifyGroups } from "./verify-groups.mjs";
 import { listTestScripts } from "./testlist.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -28,6 +27,12 @@ const die = (s) => { console.error("✗ " + s); process.exit(1); };
 if (!fs.existsSync(path.join(PKG, "lib", "patches", "index.mjs"))) {
   die("产物未构建（dist/build/package 缺失）—— 补丁/op/工具数都要读产物，先 node scripts/build.mjs");
 }
+
+// 本脚本是本机维护工具，依赖不进公开仓库。公开 clone 缺件时给边界说明，不抛模块解析栈。
+const LOCAL_DEPS = ["scripts/verify-groups.mjs", "scripts/check-op-contract.mjs", "scripts/verify.mjs", "scripts/assertion-baseline.json", "scripts/mutations.json"];
+const missing = LOCAL_DEPS.filter((rel) => !fs.existsSync(path.join(ROOT, rel)));
+if (missing.length) die("本机维护工具链不完整，缺少 " + missing.join("、") + "；sync-doc-counts 只用于完整开发树，公开 clone 不含测试/验收工具链，不影响构建。");
+const { parseVerifyGroups } = await import("./verify-groups.mjs");
 
 // ── 现场推导 ─────────────────────────────────────────────────
 const edits = buildEdits(resolveRepo());

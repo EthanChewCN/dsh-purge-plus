@@ -1903,6 +1903,8 @@ var __dshppZhText = {
   "探针回显": "探针回显",
   "等待模型回复中的 exact nonce": "等待模型回复中的 exact nonce",
   "已观察到回显但记录失败：": "已观察到回显但记录失败：",
+  "@pat.D0333": "已观察到回显但记录失败：{0}",
+  "已观察到回显但记录失败：未知错误": "已观察到回显但记录失败：未知错误",
   "无活动探针": "无活动探针",
   "拒答 Off 纯文本救援": "拒答 Off 纯文本救援",
   "可选兜底，默认关闭。首次请求仍按 Max/High 正常思考；只有模型拒答后的重试改用 Off，并移除工具，只接收纯文本正文。已有工具历史的请求不改档。": "可选兜底，默认关闭。首次请求仍按 Max/High 正常思考；只有模型拒答后的重试改用 Off，并移除工具，只接收纯文本正文。已有工具历史的请求不改档。",
@@ -3899,6 +3901,8 @@ var __dshppEnText = {
   "探针回显": "Probe echo",
   "等待模型回复中的 exact nonce": "Waiting for the exact nonce in the model reply",
   "已观察到回显但记录失败：": "Observed echo but failed to record: ",
+  "@pat.D0333": "Observed echo but failed to record: {0}",
+  "已观察到回显但记录失败：未知错误": "Observed echo but failed to record: Unknown error",
   "无活动探针": "No active probe",
   "拒答 Off 纯文本救援": "Refusal Off plain-text rescue",
   "可选兜底，默认关闭。首次请求仍按 Max/High 正常思考；只有模型拒答后的重试改用 Off，并移除工具，只接收纯文本正文。已有工具历史的请求不改档。": "Optional fallback, off by default. The first request still thinks normally at Max/High; only retries after a model refusal switch to Off, remove tools, and accept plain text only. Requests with tool history are not changed.",
@@ -4332,7 +4336,8 @@ var __dshppPatterns = [
   { re: new RegExp("^([\\s\\S]*?) 分 ([\\s\\S]*?) 秒$"), key: "@pat.D0329", first: "", needle: " 分 " },
   { re: new RegExp("^最近一次上下文估算已用 ([\\s\\S]*?)%，剩余约 ([\\s\\S]*?) / ([\\s\\S]*?) tokens。$"), key: "@pat.D0330", first: "最", needle: "最近一次上下文估算已用 " },
   { re: new RegExp("^结构：步骤 ([\\s\\S]*?) · 消息 user ([\\s\\S]*?) / assistant ([\\s\\S]*?) / tool ([\\s\\S]*?) · 工具已完成 ([\\s\\S]*?) / 待完成 ([\\s\\S]*?)$"), key: "@pat.D0331", first: "结", needle: "结构：步骤 " },
-  { re: new RegExp("^解除会话绑定失败：([\\s\\S]*?)$"), key: "@pat.D0332", first: "解", needle: "解除会话绑定失败：" }
+  { re: new RegExp("^解除会话绑定失败：([\\s\\S]*?)$"), key: "@pat.D0332", first: "解", needle: "解除会话绑定失败：" },
+  { re: new RegExp("^已观察到回显但记录失败：([\\s\\S]*)$"), key: "@pat.D0333", first: "已", needle: "已观察到回显但记录失败：" }
 ];
 var __dshppTextT = null;
 var __dshppByFirst = Object.create(null);

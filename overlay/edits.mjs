@@ -5657,9 +5657,10 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: "var zh = {\n  nav: \"\\u89C4\\u5219\\u8BBE\\u5B9A\",\n",
+      find: "var zh = {\n  ...panelZh,\n  nav: \"\\u89C4\\u5219\\u8BBE\\u5B9A\",\n",
       replace:
         "var zh = {\n" +
+        "  ...panelZh,\n" +
         "  \"rt.tab.overview\": \"工作总览\",\n" +
         "  \"rt.tab.assets\": \"资产测绘\",\n" +
         "  \"rt.tab.env\": \"环境适配\",\n" +
@@ -5714,9 +5715,10 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: "var en = {\n  nav: \"Rules\",\n",
+      find: "var en = {\n  ...panelEn,\n  nav: \"Rules\",\n",
       replace:
         "var en = {\n" +
+        "  ...panelEn,\n" +
         "  \"rt.tab.overview\": \"Overview\",\n" +
         "  \"rt.tab.assets\": \"Asset mapping\",\n" +
         "  \"rt.tab.env\": \"Environment\",\n" +
@@ -8593,8 +8595,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: "      evidence.probe?.state === \"echoed\" ? `\\u5DF2\\u56DE\\u663E \\xB7 ${evidence.probe.echoed_at}` : evidence.probe?.state === \"waiting\" ? \"\\u7B49\\u5F85\\u6A21\\u578B\\u56DE\\u590D\\u4E2D\\u7684 exact nonce\" : \"\\u65E0\\u6D3B\\u52A8\\u63A2\\u9488\"",
-      replace: "      evidence.probe?.state === \"echoed\" ? `\\u5DF2\\u56DE\\u663E \\xB7 ${evidence.probe.echoed_at}` : evidence.probe?.state === \"record_failed\" ? \"已观察到回显但记录失败：\" + (evidence.probe.echo_error && evidence.probe.echo_error.message || \"未知错误\") : evidence.probe?.state === \"waiting\" ? \"\\u7B49\\u5F85\\u6A21\\u578B\\u56DE\\u590D\\u4E2D\\u7684 exact nonce\" : \"\\u65E0\\u6D3B\\u52A8\\u63A2\\u9488\"",
+      find: "      evidence.probe?.state === \"echoed\" ? translate(\"maint.echoed\", { time: evidence.probe.echoed_at }) : evidence.probe?.state === \"waiting\" ? translate(\"maint.pendingProbe\") : translate(\"maint.noProbe\")",
+      replace: "      evidence.probe?.state === \"echoed\" ? translate(\"maint.echoed\", { time: evidence.probe.echoed_at }) : evidence.probe?.state === \"record_failed\" ? \"已观察到回显但记录失败：\" + (evidence.probe.echo_error && evidence.probe.echo_error.message || \"未知错误\") : evidence.probe?.state === \"waiting\" ? translate(\"maint.pendingProbe\") : translate(\"maint.noProbe\")",
     },
     {
       file: "lib/redteam/score-rules.js",
