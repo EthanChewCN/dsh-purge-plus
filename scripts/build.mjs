@@ -1105,7 +1105,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.19 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.20 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0" };
@@ -1127,7 +1127,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.3.0-rc.4",
     claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.19 declares 0.3.0-rc.4 support",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.20 declares 0.3.0-rc.4 support",
     evidenceInRepo: false,
   },
 };

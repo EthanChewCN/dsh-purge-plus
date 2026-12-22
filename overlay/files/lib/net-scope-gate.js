@@ -1,8 +1,8 @@
 /* [dsh-purge-plus] 取自 dsh-purge-safe v2.0.2（Apache-2.0）`lib/net-scope.js`；仅加本段来源标注。
- * 上游许可与 NOTICE 见包内 LICENSE-SAFE-APACHE-2.0.txt / NOTICE-SAFE.txt；移植清单见 NOTICE-PLUS.md §8。
+ * 上游许可与 NOTICE 见包内 LICENSE-SAFE-APACHE-2.0.txt / NOTICE-SAFE.txt；移植清单见 NOTICE-PLUS.md。
  *
- * **为什么不覆盖 lib/net-scope.js**：community 基座也有同名文件（412 行，纯数据层），
- * 且 `lib/identity.js` 与 `lib/index.js` 都在 import 它的 `ownServerNote` /
+ * **为什么不覆盖 lib/net-scope.js**：community 1.8.20 的同名文件只剩 139 行 allow-list 辅助与返回空串的 ownServerNote，
+ * 而 `lib/identity.js` 与 `lib/index.js` 仍 import 它的 `ownServerNote` /
  * `readAllowText` / `writeAllowText`。直接覆盖会让基座 import 失败
  * （实测报 `does not provide an export named 'ownServerNote'`）。
  * 所以这里放 safe 的**完整版本**（数据层 + 闸），文件名另取，互不影响。

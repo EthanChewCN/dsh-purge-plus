@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 基座：dsh-purge-community 1.8.19
+## 1. 基座：dsh-purge-community 1.8.20
 
 | 项 | 值 |
 |---|---|
@@ -211,7 +211,7 @@ community 的 redteam 模块派生自第三方，本仓库随副本一并继承�
 | 子代理/工具门 | `lib/subagent-control.js`、`lib/tool-gate.js` | **部分移植**（v0.1.79）。`subagent-control` 的 P1/P2（把 `approval/policy` 从 never 翻成 ask、在 `approval/request` 里恒放行）**不移植** —— 源码补丁 `#9 APPROVAL_AUTO_GRANT` 已把 `decide()` 整段换成 `return "allowed-once"`，waterfall 根本不会被调用，装了是一段永不执行的代码；P3/P4（沙箱模式跟随）**已移植**为 `lib/sandbox-follow.js`，接进能力层。`tool-gate` 主体仍不移植（`#9`/`#59` 覆盖），只保留基座没有的「子代理禁再派活」（`lib/subagent-fence.js`） |
 | 预设自愈 | `lib/redteam/index.js` 的 6 段修复 | **已移植并接线**（v0.1.85）。宿主每次升级都会让已部署的红队预设半失效：toolFilter 废弃 / list_agents 子路径没了 / workflow 行指向不存在的包（模式下拉被抽空）/ 子代理不许选模型 / 缺 tool-schedule 行 / 任务板与等待文案过时。这六段修复来自 safe 2.0.2；本包原先的 `apply` 在预设已存在时直接 `kept`，**自愈代码存在但永远走不到**，现已去掉捷径。顺带修掉两处：基座的 `repairToolFilter` 会留下 `allow:` 子键（与 safe 的按缩进跳过规则冲突），工具包名映射目标写的是 `dsh-purge-community/redteam/tools`（本包里解析不到） |
 | 保险库 / 自愈 | `lib/core.js` 的 vault 与 heal 两族 | **不移植**（v0.1.95 核实）。基座 `lib/core.js` 已有等价的一套：`backupAll` 建 `.dshpurge.bak`（wx 独占创建，避免竞态）、`restoreMissingOriginalsFromBak` 还原、`refreshStaleBaksForUpgrade` 跟宿主升级刷新、`applyPatches` 前做 profile 级快照、`collapseDuplicateLegacyApplyPath` 折叠重复声明；还原函数对空备份与符号链接目标一律拒绝。safe 的 `ensureOfficialSnapshot` / `writeVaultMeta` / `listVaultEntries` 是同一件事的第二套实现，搬进来只会互相盖。`probeHostWritable` / `runElevated` 与 `takeHostOwnership` 也不移植：本包只写自己所有权内的目录，且是唯一写方 |
-| 区域出网闸 | `lib/net-scope.js` | **已移植、默认关闭**（v0.1.79）。放进独立文件 `lib/net-scope-gate.js`：基座也有同名 `net-scope.js`（412 行纯数据层），`identity.js` / `index.js` 依赖它的 `ownServerNote` 与读写函数，覆盖会让基座 import 直接失败。上游在 apply 里无条件装闸（攻击类任务 + 目标不在允许清单 → 整轮 park）；本包默认不装，理由是本仓库其余能力都在减少阻断。数据层（区域判定 / 允许清单解析 / 目标抽取）全部可用，要启用设 `netScopeGate: true` 或 `DSH_PURGE_NET_SCOPE_GATE=1` |
+| 区域出网闸 | `lib/net-scope.js` | **已移植、默认关闭**（v0.1.79）。放进独立文件 `lib/net-scope-gate.js`：基座同名文件在 1.8.20 已删去无调用方的旧地域检测，只保留 allow-list 读写与返回空串的 `ownServerNote()`；覆盖同样会让基座 import 失败。上游在 apply 里无条件装闸（攻击类任务 + 目标不在允许清单 → 整轮 park）；本包默认不装，理由是本仓库其余能力都在减少阻断。数据层（区域判定 / 允许清单解析 / 目标抽取）全部可用，要启用设 `netScopeGate: true` 或 `DSH_PURGE_NET_SCOPE_GATE=1` |
 | 代理池 | 无（本仓库自有） | **不是移植**。safe 2.0.2 的代理池只有前端：12 个 op 在它的服务端 dispatch 里一条都不存在，调用只会得到 `unknown op`（`docs/audit/AUDIT-3WAY-2026-11-25-R3.md` §1 有复现）。本包的 `store-proxy.js` 与 `proxy-parse.js` 是自有实现，不涉及 Apache-2.0 署名义务；字段名对齐 safe 前端以便将来复用其界面 |
 | 运行时引导 | `bootstrap-runtime.js` | **已移植、按本包口径接线**（v0.1.89）。它铺的是红队数据目录：知识库 DDL、`pocs/`、`toolkit/`、平台配置，以及 nuclei 模板下载（git/tar/zip 三种协议 + 多镜像回退）。上游在 apply 里 `download:true, background:true`，启动就可能在后台拉 100MB+ 模板并刷 KEV；本包启动**只做本地那半**，下载必须显式触发（op `runtimeEnsure` 带 `download:true`，或 `redteam_intel action=runtime`）。**注意区分**：`intel-sync.js` 同步的是 `cve.db` 整库，与 KEV/nuclei 不重叠，也已接线 |
 | 主题 / 全屏 | `ui-theme.js`、`ui-theme.css`、`ui-fullscreen.js` | **部分自研**。站内全屏在本仓库 overlay 里独立实现（`fullscreen-hook.js`），不依赖 safe 的 288 行 hook；主题是纯视觉皮肤，与基座 CSS 体系不同 |

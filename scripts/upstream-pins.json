@@ -78,6 +78,13 @@
       "tarballBytes": 2313238,
       "contentDigest": "1394c5175057b65c7a35925e2a8001944a0b88df5d54f1fa01b39fac0fe0fb2c",
       "note": "2026-12-21 实测：正式 Release，tarball SHA-256 与 GitHub API digest、本地 shasum 及 SHA256SUMS.txt 一致；459 文件；含界面语言 i18n、统一 apply/恢复链、升级备份事务与 app.asar 目录诊断、Windows 安装器/交接与换包加固。"
+    },
+    "dsh-purge-community@1.8.20": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.20/dsh-purge-community-1.8.20.tgz",
+      "tarballSha256": "541e9a14f14a240ba45307434d6795d96daf8260675a7fbea7fa056ff880531c",
+      "tarballBytes": 2310624,
+      "contentDigest": "e49094600b0763d9875914d64a3d3e6a5bf861cc8c8c3085b4a6f9d10477ee7e",
+      "note": "2026-12-22 实测：正式 Release，规范名与别名 tgz 同 SHA-256，与 GitHub API digest、本地 shasum 及 SHA256SUMS.txt 一致；460 文件；修复自定义提示词被旧地域规则误删、清理无调用方的地域检测残留；Windows 安装保留真实进程句柄并排空输出，签名校验集合收录 DataElement DSH Desktop 0.16.0 Windows x64 的 31 个文件。"
     }
   },
   "reference": {
@@ -170,6 +177,12 @@
       "tag": "v1.8.19",
       "commit": "bcbe980b45281d5aa037b753700cf2927e96e0dd",
       "note": "2026-12-21 经 GitHub release API/官方 SHA256SUMS 与 annotated tag 核对；tag object 2516466f76c0076f16d1b29c42b202f991bce368 解引用为 bcbe980b45281d5aa037b753700cf2927e96e0dd；正式发布，非草稿非预发布。"
+    },
+    "community@v1.8.20": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.8.20",
+      "commit": "f2d3df3b102a9300c228d71d8e12f59a1262418d",
+      "note": "2026-12-22 经 GitHub release API/官方 SHA256SUMS 与 annotated tag 核对；tag object afc0664a226c2465db319d6e36046c460538828f 解引用为 f2d3df3b102a9300c228d71d8e12f59a1262418d；正式发布，非草稿非预发布。"
     }
   },
   "partialPorts": {
