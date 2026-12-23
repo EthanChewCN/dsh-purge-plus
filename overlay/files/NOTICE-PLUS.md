@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 基座：dsh-purge-community 1.8.20
+## 1. 基座：dsh-purge-community 1.8.22
 
 | 项 | 值 |
 |---|---|
