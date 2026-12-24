@@ -1996,6 +1996,9 @@ var __dshppZhText = {
   "@pat.D0331": "结构：步骤 {0} · 消息 user {1} / assistant {2} / tool {3} · 工具已完成 {4} / 待完成 {5}",
   "解除会话绑定失败：": "解除会话绑定失败：",
   "@pat.D0332": "解除会话绑定失败：{0}",
+  "本机分类计数存在冲突。受影响的分类仅显示已知的库记录数，合计未知。": "本机分类计数存在冲突。受影响的分类仅显示已知的库记录数，合计未知。",
+  "缺失/未知": "缺失/未知",
+  "(?:缺失/未知|[\\w.+-]+)": "(?:缺失/未知|[\\w.+-]+)",
 };
 var __dshppEnText = {
   "无法读取上下文设置": "Cannot read context settings",
@@ -3994,6 +3997,9 @@ var __dshppEnText = {
   "@pat.D0331": "Structure: steps {0} · messages user {1} / assistant {2} / tool {3} · tools done {4} / pending {5}",
   "解除会话绑定失败：": "Failed to unbind this session: ",
   "@pat.D0332": "Failed to unbind this session: {0}",
+  "本机分类计数存在冲突。受影响的分类仅显示已知的库记录数，合计未知。": "Local category counts conflict. Affected categories show only the known repository count; the total is unknown.",
+  "缺失/未知": "missing/unknown",
+  "(?:缺失/未知|[\\w.+-]+)": "(?:missing/unknown|[\\w.+-]+)",
 };
 var __dshppPatterns = [
   { re: new RegExp("^删除靶标「([\\s\\S]*?)」？\n\n整个目录（含该靶标的资产 / 漏洞 / 凭据 / 报告）会移到 ~/\\.dsh/redteam/\\.trash/<id>-<时间戳>，\n数据可恢复；本会话绑定与「当前靶标」指针一并清掉。$"), key: "@pat.D0280", first: "删", needle: "」？\n\n整个目录（含该靶标的资产 / 漏洞 / 凭据 / 报告）会移到 ~/.dsh/redteam/.trash/<id>-<时间戳>，\n数据可恢复；本会话绑定与「当前靶标」指针一并清掉。" },

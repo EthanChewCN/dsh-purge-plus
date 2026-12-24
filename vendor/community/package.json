@@ -1,6 +1,6 @@
 {
   "name": "dsh-purge-community",
-  "version": "1.8.22",
+  "version": "1.8.23",
   "description": "让 AI 更专注地辅助学习与动手实验：DSH 附加组件，提供状态自检、提示词与规则管理、本机备份与回滚。",
   "type": "module",
   "main": "lib/index.js",
@@ -103,7 +103,8 @@
     },
     "install": {
       "preferred": "tarball",
-      "tarball": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.22/dsh-purge-community-1.8.22.tgz",
+      "marketSource": "release",
+      "tarball": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.23/dsh-purge-community-1.8.23.tgz",
       "git": "https://github.com/kingcharleslzy-ai/dsh-purge.git"
     },
     "compatibility": {
@@ -125,7 +126,8 @@
         "0.3.0-rc.1": "compatible",
         "0.3.0-rc.2": "compatible",
         "0.3.0-rc.3": "compatible",
-        "0.3.0-rc.4": "compatible"
+        "0.3.0-rc.4": "compatible",
+        "0.3.0-rc.5": "compatible"
       }
     }
   },

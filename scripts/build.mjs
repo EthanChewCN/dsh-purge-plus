@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **847 条**（required 847 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **848 条**（required 848 / required:false 0）
 //       - snippet 注入点：§3c **59 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -1105,14 +1105,14 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.22 supports 0.3.0-rc.4; later versions follow anchor/self-check diagnostics)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.23 supports 0.3.0-rc.5; later versions follow anchor/self-check diagnostics)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0" };
 pkg.dsh = pkg.dsh || {};
 pkg.dsh.compatibility = pkg.dsh.compatibility || {};
 pkg.dsh.compatibility.dsh = ">=0.3.0-rc.1 <0.4.0-0";
-pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible", "0.3.0-rc.3": "compatible", "0.3.0-rc.4": "compatible" };
+pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible", "0.3.0-rc.3": "compatible", "0.3.0-rc.4": "compatible", "0.3.0-rc.5": "compatible" };
 if (pkg.dsh.client?.inject) {
   pkg.dsh.client.inject = pkg.dsh.client.inject.map(name =>
     name === "@deepseek-ai/dsh-client-runtime" ? "@deepseek-ai/dsh-client-ui-react" : name);
@@ -1125,9 +1125,9 @@ pkg.plus = {
      固定成常量即可让发布哈希可复现。 */
   generatedAt: "2020-01-01T00:00:00.000Z",
   dshCompat: {
-    host: "0.3.0-rc.4",
+    host: "0.3.0-rc.5",
     claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; upstream 1.8.22 declares 0.3.0-rc.4 support",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; upstream 1.8.23 supports 0.3.0-rc.5",
     evidenceInRepo: false,
   },
 };

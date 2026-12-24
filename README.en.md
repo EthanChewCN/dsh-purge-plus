@@ -73,7 +73,7 @@ overview · assets · environment · proxy pool · agents · team board · sessi
 
 ## Before you install
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0`; currently live-verified on DSH 0.3.0-rc.4. Versions 0.4 and above are outside the declared range; other versions are judged by their actual anchor and self-check results.
+1. **DSH >=0.3.0-rc.1 <0.4.0-0**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0`; live-verified on DSH 0.3.0-rc.4 and 0.3.0-rc.5; upstream 1.8.23 supports DSH 0.3.0-rc.5. Versions 0.4 and above are outside the declared range; other versions are judged by their actual anchor and self-check results.
 2. **If `dsh-purge-community` or `dsh-purge-safe` is installed:** follow "Migrating from community or safe" below to restore and remove the old package first; do not delete its binaries before restoring. All three packages patch the same host files and cannot coexist safely.
 3. **Node ≥ 22.5** for source builds only. Command-line installation uses `dsh plugin`, which runs DSH's bundled runtime and pnpm; a global pnpm is not required.
 

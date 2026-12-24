@@ -361,6 +361,29 @@ export function buildEdits(repo = resolveRepo()) {
         "    ]),",
     },
 
+    // ══ B3. rc.5 splitOwnerMatches 认 #209 改写后的 #87 产物 ═════════
+    // rc.5 的严格布局守卫比对 #87 的完整替换文本；本包 #209 会把其中
+    // `const dshPurgeRepair = ...` 一行改成 function/string 双契约块，
+    // 导致首轮应用成功、下一轮状态却把 #55/#87/#88 全报 unmatched。
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        '    const forms = [edit.pattern, edit.replace];\n' +
+        '    if (next) forms.push(edit.replace.replace(next.pattern, next.replace));\n' +
+        '    return forms.reduce((hits, form) => hits + text.split(form).length - 1, 0) === 1;',
+      replace:
+        '    const forms = [edit.pattern, edit.replace];\n' +
+        '    if (next) {\n' +
+        '      const refined = edit.replace.replace(next.pattern, next.replace);\n' +
+        '      forms.push(refined);\n' +
+        '      // [dsh-purge-plus] #209 改写 #87 产物后仍属于已知布局。\n' +
+        '      const overlay = ALL_PATCHES.find(p => p.id === 209)?.replacements?.[0];\n' +
+        '      if (overlay && refined.includes(overlay.pattern)) forms.push(refined.replace(overlay.pattern, overlay.replace));\n' +
+        '    }\n' +
+        '    return forms.reduce((hits, form) => hits + text.split(form).length - 1, 0) === 1;',
+    },
+
     // ══ C. 插件入口：围栏 + 改名 ════════════════════════════════════
     {
       file: "lib/index.js",

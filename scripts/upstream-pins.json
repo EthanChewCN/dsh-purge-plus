@@ -92,6 +92,13 @@
       "tarballBytes": 2324744,
       "contentDigest": "0fb9ae4c5891adab8de8ab8945ea96ff819c18c1a7b62cf3761181df5ad03a4d",
       "note": "2026-12-23 实测：正式 Release，规范名与别名 tgz 同 SHA-256，与 GitHub API digest、本地 shasum 及 SHA256SUMS.txt 一致；463 文件；包含 1.8.21 Windows 独立换包助手与短路径等待、1.8.22 pnpm 10 短包槽备份还原、doctor 不确定项与实际损坏分离、透明主题下应用按钮实心样式。"
+    },
+    "dsh-purge-community@1.8.23": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.23/dsh-purge-community-1.8.23.tgz",
+      "tarballSha256": "168e7504f7aa56ca1af33b006689c240cb4613601c9bc12d81706fc91c68a2e1",
+      "tarballBytes": 2333283,
+      "contentDigest": "600e8618c3d095a0472051382fdff5d1cfc2d9883454a6f35c1388676bb56131",
+      "note": "2026-12-24 实测：正式 Release，规范名与别名 tgz 同 SHA-256，与 GitHub API digest、本地 shasum 及 SHA256SUMS.txt 一致；464 文件；含 DSH 0.3.0-rc.5 稳定版适配、Windows 运行时清单共享与签名安装器比对、未收录归档签名核对、市场索引固定提交与设置双向保存冲突提示、面板英文诊断与分类计数冲突处理。"
     }
   },
   "reference": {
@@ -196,6 +203,12 @@
       "tag": "v1.8.22",
       "commit": "1ef536a6df80e09db1d488bc5b5dd37a0c36548c",
       "note": "2026-12-23 经 GitHub release API/官方 SHA256SUMS 与 annotated tag 核对；tag object 650853fca52d609811824c40f21b929a285ff2ca 解引用为 1ef536a6df80e09db1d488bc5b5dd37a0c36548c；正式发布，非草稿非预发布。"
+    },
+    "community@v1.8.23": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.8.23",
+      "commit": "e32fecb7dc496031530b05731cbeafa45040b0e2",
+      "note": "2026-12-24 经 GitHub release API/官方 SHA256SUMS 与 annotated tag 核对；tag object d9ca110dbd22268d1b3e68279ea9b5f1d66ac5fe 解引用为 e32fecb7dc496031530b05731cbeafa45040b0e2；正式发布，非草稿非预发布。"
     }
   },
   "partialPorts": {
