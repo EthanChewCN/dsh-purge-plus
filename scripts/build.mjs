@@ -1126,7 +1126,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 (upstream 1.9.2 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible; Plus verified on 0.4.0-rc.1)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 (upstream 1.9.3 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible; Plus verified on 0.4.0-rc.1)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1" };
@@ -1148,7 +1148,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.4.0-rc.1",
     claim: "verified",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; upstream 1.9.2 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; upstream 1.9.3 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible",
     evidenceInRepo: false,
   },
 };

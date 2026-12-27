@@ -127,6 +127,13 @@
       "tarballBytes": 2624051,
       "contentDigest": "3a75f61af6bda4c33181169770029a205214e0e08394857ab267fdf46a1a0a3c",
       "note": "2026-12-27 实测：正式 Release，官方 SHA256SUMS.txt 中版本名 tgz 与通用名 tgz 同一 SHA-256，本地 shasum 一致；解包 476 个文件，contentDigest 由 scripts/content-digest.mjs 实算；适配 DSH 0.4.0-rc.1。"
+    },
+    "dsh-purge-community@1.9.3": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.3/dsh-purge-community-1.9.3.tgz",
+      "tarballSha256": "b93f5ae8f121670fb0b413dda09224ad44ba28f21d53e3178d2cc8e3d05c21be",
+      "tarballBytes": 2627423,
+      "contentDigest": "21b6b4df2cbaf5aea13f0732dc5c5b4d1c4a8db734035df52855f6e5471e2ed8",
+      "note": "2026-12-27 实测：正式 Release API 标 tag v1.9.3（published_at 2026-12-27T10:34:15Z）；官方 SHA256SUMS.txt 中带版本名 tgz 与通用名 tgz 同一 SHA-256，本地 shasum 与 API digest 一致；解包 477 个文件，contentDigest 由 scripts/content-digest.mjs 实算；修复共享 Cordis 可选 peer、pnpm 10→11 profile store 迁移与回滚/链接安装保护。"
     }
   },
   "reference": {
@@ -255,6 +262,12 @@
       "tag": "v1.9.2",
       "commit": "",
       "note": "2026-12-27 公开发行事实；commit 待 git ls-remote 核对。"
+    },
+    "community@v1.9.3": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.3",
+      "commit": "ce5bd9b5ed7b17984c7da085d99dec350affd044",
+      "note": "2026-12-27 经 GitHub release API 与 annotated tag 对象 7a22cdb3c… 解引用核对；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {
