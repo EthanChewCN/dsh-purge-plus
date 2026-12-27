@@ -8,8 +8,7 @@
          ① 有 onPick：点靶标节点直接切过去（safe 的图只能看，点了没反应）
          ② 待办/在等谁取自**自己的** agent_report（safe 读宿主的 todos 字段，
             而那个字段被宿主类型系统排除，第三行恒为「未提供待办」）
-         ③ 手动刷新与自动刷新各用一个 AbortController 槽（safe 共用一个，
-            轮询在途时点「刷新」会被静默丢弃，按钮文案却已恢复）
+         ③ 手动刷新可与自动读取并行；同一会话的自动轮询不叠发，避免慢响应下请求堆积。
          ④ 拖拽位置按靶标隔离，切靶标不串位
     */
     const SM_NODE_W = 292
@@ -156,19 +155,32 @@
       pausedRef.current = paused
       const expandedRef = React.useRef(false)
       expandedRef.current = expanded
-      /* 两个槽：自动（refreshKey 触发）与手动（点刷新）互不干扰。
-         safe 共用一个 AbortController，轮询在途时点刷新会被直接丢掉。 */
+      /* 分开计数，避免同类旧请求改忙碌态；数据另用全局序号，防自动/手动交错时旧响应覆盖新结果。 */
       const autoSeq = React.useRef(0)
       const manualSeq = React.useRef(0)
+      const manualEpochRef = React.useRef(0)
+      const manualPendingRef = React.useRef(0)
+      const autoInFlightRef = React.useRef(null)
+      if (autoInFlightRef.current === null) autoInFlightRef.current = new Set()
       const dragRef = React.useRef(null)
 
       const load = (manual) => {
+        const session = props.sessionId || ''
+        if (!manual && autoInFlightRef.current.has(session)) return
+        const manualEpoch = manualEpochRef.current
+        const manualWasPending = !manual && manualPendingRef.current > 0
+        if (manual) {
+          manualEpochRef.current += 1
+          manualPendingRef.current += 1
+        }
         const seq = manual ? manualSeq : autoSeq
         const mine = (seq.current += 1)
+        if (!manual) autoInFlightRef.current.add(session)
         if (manual) setManualBusy(true); else setBusy(true)
-        api({ op: 'sessionGraph', session: props.sessionId || '' }).then((r) => {
+        api({ op: 'sessionGraph', session }).then((r) => {
           if (mine !== seq.current) return
           if (manual) setManualBusy(false); else setBusy(false)
+          if (!manual && (manualWasPending || manualEpoch !== manualEpochRef.current || manualPendingRef.current > 0)) return
           if (!r || r.ok === false) {
             setErr((r && r.error) || '读取失败')
             setStale(true)
@@ -180,11 +192,15 @@
         }, (e) => {
           if (mine !== seq.current) return
           if (manual) setManualBusy(false); else setBusy(false)
+          if (!manual && (manualWasPending || manualEpoch !== manualEpochRef.current || manualPendingRef.current > 0)) return
           setErr(String((e && e.message) || e))
           setStale(true)
+        }).finally(() => {
+          if (!manual) autoInFlightRef.current.delete(session)
+          else manualPendingRef.current = Math.max(0, manualPendingRef.current - 1)
         })
       }
-      React.useEffect(() => { load(false) }, [refreshKey])
+      React.useEffect(() => { load(true) }, [refreshKey])
 
       /* 5 秒轮询（safe 同频）：关系图的价值在于「现在」，只在 refreshKey 变化时读
          等于打开页面那一刻的静态快照。暂停时彻底停表 —— 不是「读了但不显示」，

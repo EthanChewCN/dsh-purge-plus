@@ -7,7 +7,7 @@
 Make host state visible, turn repeated confirmations into one setting, and run authorized red-team drills from one panel.
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1%20%3C0.4.0--0-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.4.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#license-and-attribution)
 <br>
 [中文](README.md)
@@ -73,7 +73,7 @@ overview · assets · environment · proxy pool · agents · team board · sessi
 
 ## Before you install
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0`; live-verified on DSH 0.3.0-rc.4 and 0.3.0-rc.5; upstream 1.8.23 supports DSH 0.3.0-rc.5. Versions 0.4 and above are outside the declared range; other versions are judged by their actual anchor and self-check results.
+1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`; live-verified on DSH 0.3.0-rc.4, 0.3.0-rc.5 and 0.4.0-rc.1. Other versions are judged by their actual anchor and self-check results.
 2. **If `dsh-purge-community` or `dsh-purge-safe` is installed:** follow "Migrating from community or safe" below to restore and remove the old package first; do not delete its binaries before restoring. All three packages patch the same host files and cannot coexist safely.
 3. **Node ≥ 22.5** for source builds only. Command-line installation uses `dsh plugin`, which runs DSH's bundled runtime and pnpm; a global pnpm is not required.
 
@@ -250,7 +250,7 @@ This repository is an independently maintained variant. It is not affiliated wit
 | redteam module | MIT | Copyright notice retained |
 | historical upstream dsh-purge 1.1.71 | MIT | Inherited via Community's NOTICE |
 
-Full license texts, NOTICE files, and the per-file change record ship in the release package: `LICENSE-PLUS.txt` (Plus original portions, MIT), `LICENSE` (Community upstream MIT), `LICENSE-SAFE-APACHE-2.0.txt` (Apache-2.0), `NOTICE`, `NOTICE-PLUS.md`, `NOTICE-SAFE.txt`, `NOTICE.md`, and `CONTRIBUTORS.md`.
+The release package contains the full license texts, NOTICE files, and the per-file change record (assembled from overlay/files; the repo root keeps only its own LICENSE / NOTICE and CONTRIBUTORS): `LICENSE-PLUS.txt` (Plus original portions, MIT), `LICENSE` (Community upstream MIT), `LICENSE-SAFE-APACHE-2.0.txt` (Apache-2.0), `NOTICE`, `NOTICE-PLUS.md`, `NOTICE-SAFE.txt`, `NOTICE.md`, and `CONTRIBUTORS.md`.
 
 ## Credits
 

@@ -64,10 +64,14 @@
     if (f.target) { where.push('target LIKE ?'); args.push('%' + String(f.target) + '%') }
     if (f.asset_id !== undefined && f.asset_id !== null) { where.push('asset_id = ?'); args.push(Number(f.asset_id)) }
     const clause = where.length ? 'WHERE ' + where.join(' AND ') : ''
+    const all = f.all === true
     const limit = Math.min(Number(f.limit) || 100, 500)
+    const rows = all
+      ? db.prepare('SELECT * FROM data_proof ' + clause + ' ORDER BY id DESC').all(...args)
+      : db.prepare('SELECT * FROM data_proof ' + clause + ' ORDER BY id DESC LIMIT ?').all(...args, limit)
     return {
       total: db.prepare('SELECT COUNT(*) AS n FROM data_proof ' + clause).get(...args).n,
-      items: db.prepare('SELECT * FROM data_proof ' + clause + ' ORDER BY id DESC LIMIT ?').all(...args, limit).map((r) => ({
+      items: rows.map((r) => ({
         ...r,
         fields: String(r.fields || '').split(',').filter(Boolean),
         meets_threshold: Number(r.row_count) >= 10000,
@@ -86,17 +90,18 @@
    */
   reportV2(id, options = {}) {
     const db = this.db(id)
+    const privacy = reportPrivacy(db)
     const base = this.scoreReport(id, options)
     const items = base.items || []
     const stageRows = this.listStages(id)
     const stageMeta = new Map(stageRows.map((s) => [s.code, s]))
-    const oneLine = (t, n) => String(t === null || t === undefined ? '' : t).replace(/\s*\n+\s*/g, ' ').trim().slice(0, n || 200)
+    const oneLine = (t, n) => privacy.text(t).replace(/\s*\n+\s*/g, ' ').trim().slice(0, n || 200)
 
     /* ── 一、资产归属证明 ────────────────────────────────────────────────
        数据源：data_proof（结构化证明）+ http_evidence（可重放报文）+ shot（截图）
               + vuln（已确认漏洞）+ asset_coverage / host_coverage（做到哪一步）。
        这五样都是"别人能自己复核"的，不是我们写的结论。 */
-    const proofs = this.listDataProofs(id, { limit: 500 }).items
+    const proofs = this.listDataProofs(id, { all: true }).items
     const proofByAsset = new Map()
     const proofByTarget = new Map()
     for (const p of proofs) {
@@ -378,7 +383,7 @@
       }
     } catch { /* 清理清单是 P9 才有的能力，老库没有就留空 */ }
 
-    return {
+    return privacy.copy({
       target: base.target || '',
       generated_at: nowIso(),
       summary,
@@ -394,5 +399,5 @@
       cleanup,
       /* 原始 markdown 一并带上：ReportV2 的「下载 .md」用它，不必再请求一次 */
       markdown: base.markdown || '',
-    }
+    })
   }

@@ -32,6 +32,25 @@ function rewindUiText(t, key, fallback) {
   } catch { /* ignore */ }
   return fallback;
 }
+function rewindUiDraftsReady(drafts) {
+  return !!drafts && ["bindRewindHost", "hostSessions", "currentSessionId", "hostSetDraft", "noteRewindAt", "isPluginDraft", "armComposerFill", "openRewoundSession", "scheduleComposerFill"].every((key) => typeof drafts[key] === "function");
+}
+function rewindUiActive(runtime, ready) {
+  if (runtime === undefined) return true;
+  try { return !!(ready && typeof runtime.active === "function" && runtime.active()); } catch { return false; }
+}
+function rewindUiAllowed(runtime, drafts, ready, sessionId) {
+  if (!sessionId) return false;
+  if (runtime === undefined) return ready;
+  try { return !!(ready && typeof runtime.allowed === "function" && rewindUiActive(runtime, ready) && runtime.allowed(sessionId)); } catch { return false; }
+}
+function rewindUiSession(props, drafts, ready) {
+  try {
+    const sessions = ready && drafts ? drafts.hostSessions() : null;
+    const sessionId = ready ? props.sessionId || drafts && drafts.currentSessionId(sessions) || "" : "";
+    return { sessions, sessionId };
+  } catch { return { sessions: null, sessionId: "" }; }
+}
 function rewindUiMenuNode(t, menuPos, menuRef, runRewind) {
   const menu = h("div", {
     className: "dshpp-rewind-menu",
@@ -76,11 +95,20 @@ class RewindUiFallback extends Component {
       this.setState({ menu: false });
     };
   }
-  componentDidMount() { document.addEventListener("mousedown", this.onDoc); }
-  componentWillUnmount() { document.removeEventListener("mousedown", this.onDoc); }
+  componentDidMount() {
+    document.addEventListener("mousedown", this.onDoc);
+    const runtime = this.props.runtime;
+    const changed = () => this.setState((state) => ({ runtimeRevision: (state.runtimeRevision || 0) + 1 }));
+    if (runtime && typeof runtime.onActiveChange === "function") this.activeUnsubscribe = runtime.onActiveChange(changed);
+    if (runtime && typeof runtime.onRevisionChange === "function") this.revisionUnsubscribe = runtime.onRevisionChange(changed);
+  }
+  componentWillUnmount() { document.removeEventListener("mousedown", this.onDoc); this.activeUnsubscribe?.(); this.revisionUnsubscribe?.(); }
   run(mode) {
-    const sessionId = this.props.sessionId || currentSessionId(hostSessions());
-    if (!sessionId || this.state.busy) return;
+    const runtime = this.props.runtime;
+    const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;
+    const ready = runtime === undefined || rewindUiDraftsReady(drafts) && typeof runtime.active === "function" && typeof runtime.allowed === "function" && typeof runtime.onRevisionChange === "function" && typeof runtime.onActiveChange === "function";
+    const { sessions, sessionId } = rewindUiSession(this.props, drafts, ready);
+    if (!sessionId || this.state.busy || !rewindUiAllowed(runtime, drafts, ready, sessionId)) return;
     this.setState({ busy: true, menu: false, notice: "" });
     apiJson("/dsh-purge/rewind", {
       method: "POST",
@@ -90,15 +118,16 @@ class RewindUiFallback extends Component {
       if (!data || !data.ok || !data.sessionId || data.cleared === false) {
         throw new Error((data && data.error) || "没有清掉之前发送的内容");
       }
-      if (data.at) noteRewindAt(data.at);
-      const text = isPluginDraft(data.text) ? "" : (data.text || "");
-      armComposerFill(data.sessionId, text);
-      await openRewoundSession(hostSessions(), data.sessionId);
-      scheduleComposerFill(data.sessionId, text);
-      this.setState({ busy: false });
+      if (!rewindUiAllowed(runtime, drafts, ready, data.sessionId)) return;
+      if (data.at) drafts.noteRewindAt(data.at);
+      const text = drafts.isPluginDraft(data.text) ? "" : (data.text || "");
+      drafts.armComposerFill(data.sessionId, text);
+      await drafts.openRewoundSession(sessions, data.sessionId);
+      if (!rewindUiAllowed(runtime, drafts, ready, data.sessionId)) return;
+      drafts.scheduleComposerFill(data.sessionId, text);
     }).catch((e) => {
-      this.setState({ busy: false, notice: "回退失败: " + String((e && e.message) || e) });
-    });
+      this.setState({ notice: "回退失败: " + String((e && e.message) || e) });
+    }).finally(() => { this.setState({ busy: false }); });
   }
   openMenu() {
     const rect = this.wrap && this.wrap.getBoundingClientRect ? this.wrap.getBoundingClientRect() : null;
@@ -109,14 +138,17 @@ class RewindUiFallback extends Component {
     });
   }
   render() {
-    const sessionId = this.props.sessionId || currentSessionId(hostSessions());
+    const runtime = this.props.runtime;
+    const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;
+    const runtimeReady = runtime === undefined || rewindUiDraftsReady(drafts) && typeof runtime.allowed === "function" && typeof runtime.active === "function" && typeof runtime.onRevisionChange === "function" && typeof runtime.onActiveChange === "function";
+    const { sessions, sessionId } = rewindUiSession(this.props, drafts, runtimeReady);
     const t = this.props.t || translate;
     const label = this.state.busy ? "回退中…" : (this.state.notice ? this.state.notice.slice(0, 18) : "回退");
     return h("div", { className: "dshpp-rewind-wrap", ref: (node) => { this.wrap = node; } },
       h("style", null, REWIND_UI_CSS),
       h("button", {
         type: "button", className: "dshpp-rewind",
-        disabled: this.state.busy || !sessionId,
+        disabled: this.state.busy || !runtimeReady || !sessionId || !rewindUiAllowed(runtime, drafts, runtimeReady, sessionId),
         onMouseDown: (e) => e.preventDefault(),
         onClick: (e) => { e.preventDefault(); this.openMenu(); },
       }, label),
@@ -125,11 +157,14 @@ class RewindUiFallback extends Component {
   }
 }
 function RewindUiButton(props) {
+  const runtime = props.runtime;
+  const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;
+  const runtimeReady = runtime === undefined || rewindUiDraftsReady(drafts) && typeof runtime.allowed === "function" && typeof runtime.active === "function" && typeof runtime.onActiveChange === "function" && typeof runtime.onRevisionChange === "function";
   const t = props.t || translate;
-  const sessions = hostSessions();
-  const sessionId = props.sessionId || currentSessionId(sessions);
+  const { sessions, sessionId } = rewindUiSession(props, drafts, runtimeReady);
   const wrapRef = useRef(null);
   const menuRef = useRef(null);
+  const [runtimeActive, setRuntimeActive] = useState(rewindUiActive(runtime, runtimeReady));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [menu, setMenu] = useState(false);
@@ -144,8 +179,17 @@ function RewindUiButton(props) {
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
   }, [menu]);
+  useEffect(() => {
+    if (runtime === undefined || !runtimeReady) return;
+    return runtime.onActiveChange(setRuntimeActive);
+  }, [runtime, runtimeReady]);
+  const [, setRuntimeRevision] = useState(0);
+  useEffect(() => {
+    if (runtime === undefined || !runtimeReady) return;
+    return runtime.onRevisionChange(() => setRuntimeRevision((value) => value + 1));
+  }, [runtime, runtimeReady]);
   const runRewind = async (mode) => {
-    if (!sessionId || busy) return;
+    if (!sessionId || busy || !runtimeReady || runtime !== undefined && (!runtimeActive || !rewindUiAllowed(runtime, drafts, runtimeReady, sessionId))) return;
     setBusy(true);
     setMenu(false);
     setNotice("");
@@ -158,11 +202,13 @@ function RewindUiButton(props) {
       if (!data || !data.ok || !data.sessionId || data.cleared === false) {
         throw new Error((data && data.error) || "没有清掉之前发送的内容");
       }
-      if (data.at) noteRewindAt(data.at);
-      const text = isPluginDraft(data.text) ? "" : (data.text || "");
-      armComposerFill(data.sessionId, text);
-      await openRewoundSession(sessions, data.sessionId);
-      scheduleComposerFill(data.sessionId, text);
+      if (!rewindUiAllowed(runtime, drafts, runtimeReady, data.sessionId)) return;
+      if (data.at) drafts.noteRewindAt(data.at);
+      const text = drafts.isPluginDraft(data.text) ? "" : (data.text || "");
+      drafts.armComposerFill(data.sessionId, text);
+      await drafts.openRewoundSession(sessions, data.sessionId);
+      if (!rewindUiAllowed(runtime, drafts, runtimeReady, data.sessionId)) return;
+      drafts.scheduleComposerFill(data.sessionId, text);
     } catch (e) {
       const message = rewindUiText(t, "rewind.fail", "回退失败: {error}").replace("{error}", String((e && e.message) || e));
       setNotice(message);
@@ -173,7 +219,7 @@ function RewindUiButton(props) {
   const onClick = (event) => {
     event?.preventDefault?.();
     event?.stopPropagation?.();
-    if (!sessionId || busy) return;
+    if (!sessionId || busy || !rewindUiAllowed(runtime, drafts, runtimeReady, sessionId)) return;
     if (menu) { setMenu(false); return; }
     const rect = wrapRef.current?.getBoundingClientRect?.();
     if (rect) setMenuPos({ left: Math.max(8, rect.right - 228), top: Math.max(8, rect.top - 8) });
@@ -191,7 +237,7 @@ function RewindUiButton(props) {
       title,
       "aria-label": "回退",
       "aria-expanded": menu ? "true" : "false",
-      disabled: busy || !sessionId,
+      disabled: busy || !runtimeReady || !sessionId || runtime !== undefined && (!runtimeActive || !rewindUiAllowed(runtime, drafts, runtimeReady, sessionId)),
       onMouseDown: (e) => e.preventDefault(),
       onClick,
     },
@@ -212,12 +258,14 @@ class RewindUiSafe extends Component {
     return h(RewindUiButton, this.props);
   }
 }
-function installRewindUi(ctx) {
-  bindRewindHost(ctx);
+function installRewindUi(ctx, runtime) {
+  const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;
+  if (!rewindUiDraftsReady(drafts) || runtime !== undefined && (typeof runtime.active !== "function" || typeof runtime.allowed !== "function" || typeof runtime.onActiveChange !== "function" || typeof runtime.onRevisionChange !== "function")) { try { __purgeRecordError("rewind ui runtime", new Error("runtime drafts unavailable")); } catch { /* keep UI isolated */ } return; }
+  drafts.bindRewindHost(ctx);
   ctx.slots.inject("conversation.input.right", () => ctx.slots.register({
     name: "conversation.input.right",
     id: "dsh-purge-plus-rewind",
     order: 21,
-    inject: (sessionId) => ({ sessionId, t: ctx.locale.bind(NS) }),
+    inject: (sessionId) => ({ sessionId, t: ctx.locale.bind(NS), runtime }),
   }, RewindUiSafe));
 }

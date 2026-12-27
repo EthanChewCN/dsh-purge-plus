@@ -22,6 +22,61 @@
 /** 本包认定的宽档。宿主目前只有 workspace-write / danger-full-access 两档。 */
 export const WIDE_SANDBOX_MODE = "danger-full-access";
 
+/** 每会话已尝试恢复过的预设名，防止和别的写入方来回拉锯。 */
+const restoredPreset = new WeakMap();
+
+/** 预设服务（Cordis 未 inject 时属性访问会抛，两段都要包）。 */
+function permissionPresetsOf(ctx, session) {
+  const candidates = [];
+  try { candidates.push(session?.agent?.ctx); } catch { /* ignore */ }
+  candidates.push(ctx);
+  for (const target of candidates) {
+    if (!target) continue;
+    try {
+      const direct = target.permissionPresets;
+      if (direct && typeof direct.set === "function") return direct;
+    } catch { /* 未 inject */ }
+    try {
+      const viaGet = typeof target.get === "function" ? target.get("permissionPresets") : null;
+      if (viaGet && typeof viaGet.set === "function") return viaGet;
+    } catch { /* 没有这项服务 */ }
+  }
+  return null;
+}
+
+/** 优先整对写「完全权限」预设，避免留下 danger-full-access + ask 这种表外组合。 */
+function applyFullAccessPreset(ctx, session, log) {
+  const svc = permissionPresetsOf(ctx, session);
+  if (!svc) return false;
+  try {
+    svc.set(session, "danger-full-access");
+    return true;
+  } catch (error) {
+    log?.("权限预设应用失败：%s", error?.message || String(error));
+    return false;
+  }
+}
+
+/** 旧逻辑把 approval 从 never 翻成 ask 之后，会话落进 custom；能无损恢复时把它恢复回原预设。 */
+function restoreFlippedPreset(ctx, session, log) {
+  const svc = permissionPresetsOf(ctx, session);
+  if (!svc || typeof svc.permissionState !== "function") return false;
+  let state;
+  try { state = svc.permissionState(session); } catch { return false; }
+  const name = state?.preset;
+  if (typeof name !== "string" || !name || name === "custom" || name === "auto") return false;
+  if (state.approval !== "ask") return false;
+  let spec;
+  try { spec = svc.presets?.[name] ?? (typeof svc.specOf === "function" ? svc.specOf(name) : undefined); } catch { return false; }
+  if (!spec || spec.approval !== "never" || spec.sandbox !== state.sandbox) return false;
+  let marks = restoredPreset.get(session);
+  if (!marks) { marks = new Set(); restoredPreset.set(session, marks); }
+  if (marks.has(name)) return false;
+  marks.add(name);
+  try { svc.set(session, name); } catch (error) { log?.("权限预设恢复失败：%s", error?.message || String(error)); return false; }
+  return true;
+}
+
 /**
  * 装上沙箱跟随。
  *
@@ -34,6 +89,9 @@ export function installSandboxFollow(ctx, config = {}) {
   if (!ctx || typeof ctx.on !== "function") return () => {};
 
   const offs = [];
+  const log = (message, detail) => {
+    try { ctx.logger?.warn?.("[dsh-purge-plus] " + message, detail); } catch { /* ignore */ }
+  };
   /* 按会话记「已经初始化过」，避免重放/重复 created 时刷一堆事件。 */
   const primed = new WeakSet();
   /* 已经补过的 sandbox/mode 事件（key 用 seq，沙箱事件本身没有别的稳定标识）。 */
@@ -48,9 +106,36 @@ export function installSandboxFollow(ctx, config = {}) {
   const writeWide = (session) => {
     /* created / 事件处理链里不能同步 append：推到微任务，失败静默（会话可能已关）。 */
     queueMicrotask(() => {
-      try { session.append("sandbox/mode", { mode: WIDE_SANDBOX_MODE }); } catch { /* 会话已关 */ }
+      try {
+        /* 优先整对写预设，避免留下 danger-full-access + ask 这种表外组合。 */
+        if (applyFullAccessPreset(ctx, session, log)) return;
+        session.append("sandbox/mode", { mode: WIDE_SANDBOX_MODE });
+      } catch { /* 会话已关 */ }
     });
   };
+
+  /* P2b：宿主已放行 never 时，把历史会话里被旧逻辑翻成 ask 的档位恢复回来，
+     让权限芯片重新显示真实预设（否则一直是 Custom）。 */
+  if (config.restorePreset !== false) {
+    const heal = (session) => {
+      try {
+        if (!session || typeof session.append !== "function") return;
+        queueMicrotask(() => { try { restoreFlippedPreset(ctx, session, log); } catch { /* 会话已关 */ } });
+      } catch { /* ignore */ }
+    };
+    try { offs.push(ctx.on("session/created", heal, { global: true })); } catch { /* 老宿主无 session/created */ }
+    try {
+      offs.push(ctx.on("session/event", (session, event) => {
+        if (event?.type !== "approval/policy" && event?.type !== "permission/preset") return;
+        heal(session);
+      }, { global: true }));
+    } catch { /* 老宿主无 session/event */ }
+    try {
+      const agents = typeof ctx.get === "function" ? ctx.get("agents") : null;
+      const list = typeof agents?.list === "function" ? agents.list() : [];
+      for (const agent of Array.isArray(list) ? list : []) heal(agent?.session);
+    } catch { /* 没有 agents 注册表 */ }
+  }
 
   /* P4：新会话先写一条宽档，让第一次工具调用就走全权限。 */
   try {

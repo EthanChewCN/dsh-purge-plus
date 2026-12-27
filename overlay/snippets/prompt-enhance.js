@@ -82,8 +82,9 @@ const PE_ICON_ERROR =
 let peRemoteMode = null;
 let peProbePromise = null;
 
-function peDraft(sessionId, inputActions) {
-  return String(liveDraft(sessionId, inputActions) || "");
+function peDraft(sessionId, inputActions, runtime) {
+  const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;
+  try { return drafts && typeof drafts.liveDraft === "function" ? String(drafts.liveDraft(sessionId, inputActions) || "") : ""; } catch { return ""; }
 }
 
 /** 本地假改写：宿主没有 llm 服务（或旧版插件）时的降级实现。 */
@@ -133,15 +134,15 @@ async function peProbeRemote() {
 }
 
 /** 当前 UI 模式，随请求上报。后端只拿它做「提升到红队」，不能降级。 */
-function peModeHint() {
+function peModeHint(drafts = legacyDrafts) {
   try {
-    return isRedteamModeActive() ? "redteam" : "official";
+    return isRedteamModeActive(drafts) ? "redteam" : "official";
   } catch {
     return "";
   }
 }
 
-async function peRemoteEnhance(sessionId, draft, signal) {
+async function peRemoteEnhance(sessionId, draft, signal, drafts = legacyDrafts) {
   const timeout = typeof AbortSignal !== "undefined" && AbortSignal.timeout
     ? AbortSignal.timeout(PE_TIMEOUT_MS)
     : null;
@@ -152,7 +153,7 @@ async function peRemoteEnhance(sessionId, draft, signal) {
     credentials: "same-origin",
     cache: "no-store",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ sessionId, draft, modeHint: peModeHint() }),
+    body: JSON.stringify({ sessionId, draft, modeHint: peModeHint(drafts) }),
     signal: combined || undefined,
   });
   if (r.status === 404) {
@@ -172,11 +173,17 @@ async function peRemoteEnhance(sessionId, draft, signal) {
 }
 
 function PromptEnhanceButton(props) {
-  const sessionId = props.sessionId || currentSessionId(hostSessions());
+  const runtime = props.runtime;
+  const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;
+  const runtimeReady = runtime === undefined || !!(drafts && typeof drafts.hostSessions === "function" && typeof drafts.currentSessionId === "function" && typeof drafts.liveDraft === "function" && typeof drafts.hostSetDraft === "function" && typeof runtime.allowed === "function" && typeof runtime.active === "function" && typeof runtime.onActiveChange === "function" && typeof runtime.onRevisionChange === "function");
+  let currentSession = "";
+  try { currentSession = runtimeReady && drafts ? drafts.currentSessionId(drafts.hostSessions()) || "" : ""; } catch { currentSession = ""; }
+  const sessionId = props.sessionId || currentSession;
   const inputActions = props.inputActions;
   const [state, setState] = React.useState("idle"); // idle | busy | undo | error
   const [restore, setRestore] = React.useState(null); // { origin, produced, mode }
   const [note, setNote] = React.useState("");
+  const [runtimeActive, setRuntimeActive] = React.useState(() => { try { return runtime === undefined || runtimeReady && runtime.active(); } catch { return false; } });
   const aliveRef = React.useRef(true);
   const abortRef = React.useRef(null);
   const inFlightRef = React.useRef(false);
@@ -189,12 +196,26 @@ function PromptEnhanceButton(props) {
       try { abortRef.current.abort(); } catch { /* ignore */ }
     }
   }, []);
+  React.useEffect(() => {
+    if (runtime === undefined || !runtimeReady) return;
+    return runtime.onActiveChange(setRuntimeActive);
+  }, [runtime, runtimeReady]);
+  const [runtimeRevision, setRuntimeRevision] = React.useState(0);
+  React.useEffect(() => {
+    if (runtime === undefined || !runtimeReady) return;
+    return runtime.onRevisionChange(() => setRuntimeRevision((value) => value + 1));
+  }, [runtime, runtimeReady]);
+  React.useEffect(() => {
+    if (runtime !== undefined && !runtimeActive && abortRef.current) {
+      try { abortRef.current.abort(); } catch { /* ignore */ }
+    }
+  }, [runtime, runtimeActive]);
 
   // 草稿一变（用户编辑），撤销态立即失效。
   React.useEffect(() => {
-    if (state !== "undo" || !restore) return;
+    if (state !== "undo" || !restore || runtime !== undefined && !runtimeActive) return;
     const timer = window.setInterval(() => {
-      const now = peDraft(sessionId, inputActions);
+      const now = peDraft(sessionId, inputActions, runtime);
       if (now !== restore.produced) {
         setState("idle");
         setRestore(null);
@@ -202,9 +223,10 @@ function PromptEnhanceButton(props) {
       }
     }, 400);
     return () => window.clearInterval(timer);
-  }, [state, restore, sessionId, inputActions]);
+  }, [state, restore, sessionId, inputActions, runtime, runtimeActive, runtimeRevision]);
 
-  const draft = peDraft(sessionId, inputActions);
+  const draft = peDraft(sessionId, inputActions, runtime);
+  const allowed = () => { try { return runtime === undefined || runtimeReady && runtime.active() && runtime.allowed(sessionId); } catch { return false; } };
   const hasDraft = Boolean(String(draft || "").trim());
   const visible = hasDraft || busy || state === "undo" || state === "error";
 
@@ -213,16 +235,18 @@ function PromptEnhanceButton(props) {
       setState("idle");
       setNote("");
     }
-  }, [visible, state]);
+  }, [visible, state, runtimeRevision]);
 
   const apply = (text) => {
-    hostSetDraft(sessionId, text);
+    if (!allowed()) return false;
+    try { if (!drafts.hostSetDraft(sessionId, text)) return false; } catch { return false; }
     fillComposer(inputActions, text);
+    return true;
   };
 
   const run = async () => {
-    if (!sessionId) return;
-    const origin = peDraft(sessionId, inputActions);
+    if (!sessionId || !allowed()) return;
+    const origin = peDraft(sessionId, inputActions, runtime);
     if (!String(origin || "").trim()) return;
     if (inFlightRef.current) return;
     if (busy) {
@@ -239,12 +263,12 @@ function PromptEnhanceButton(props) {
     setNote("");
     try {
       const remote = await peProbeRemote();
-      if (!aliveRef.current) return;
+      if (!aliveRef.current || !allowed()) return;
       let produced = "";
       let enhancedMode = "";
       if (remote) {
-        const data = await peRemoteEnhance(sessionId, origin, ctrl ? ctrl.signal : null);
-        if (!aliveRef.current) return;
+        const data = await peRemoteEnhance(sessionId, origin, ctrl ? ctrl.signal : null, drafts);
+        if (!aliveRef.current || !allowed()) return;
         if (data.kind === "unchanged") {
           setState("idle");
           setNote("无需改写");
@@ -256,7 +280,7 @@ function PromptEnhanceButton(props) {
         else setNote("");
       } else {
         await new Promise((resolve) => window.setTimeout(resolve, 400));
-        if (!aliveRef.current) return;
+        if (!aliveRef.current || !allowed()) return;
         produced = peFakeEnhance(origin);
         setNote("");
       }
@@ -266,7 +290,7 @@ function PromptEnhanceButton(props) {
         setNote("无需改写");
         return;
       }
-      apply(produced);
+      if (!apply(produced)) return;
       setRestore({ origin, produced, mode: enhancedMode });
       setState("undo");
     } catch (err) {
@@ -279,7 +303,7 @@ function PromptEnhanceButton(props) {
           setNote("无需改写");
           return;
         }
-        apply(produced);
+        if (!apply(produced)) return;
         setRestore({ origin, produced, mode: "" });
         setState("undo");
         return;
@@ -298,8 +322,7 @@ function PromptEnhanceButton(props) {
   };
 
   const undo = () => {
-    if (!restore) return;
-    apply(restore.origin);
+    if (!restore || !apply(restore.origin)) return;
     setState("idle");
     setRestore(null);
     setNote("");
@@ -346,7 +369,7 @@ function PromptEnhanceButton(props) {
         "data-state": state,
         title: titleMap[state],
         "aria-label": titleMap[state],
-        disabled: !sessionId || (state === "idle" && !hasDraft),
+        disabled: !sessionId || !runtimeReady || runtime !== undefined && (!runtimeActive || !allowed()) || (state === "idle" && !hasDraft),
         onMouseDown: (e) => e.preventDefault(),
         onClick,
       },
@@ -377,12 +400,15 @@ class PromptEnhanceSafe extends React.Component {
   }
 }
 
-function installPromptEnhance(ctx) {
+function installPromptEnhance(ctx, runtime) {
+  const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;
+  if (!drafts || runtime !== undefined && (typeof drafts.bindRewindHost !== "function" || typeof runtime.active !== "function" || typeof runtime.allowed !== "function" || typeof runtime.onActiveChange !== "function" || typeof runtime.onRevisionChange !== "function")) { try { __purgeRecordError("prompt enhance runtime", new Error("runtime drafts unavailable")); } catch { /* keep UI isolated */ } return; }
+  if (runtime !== undefined) drafts.bindRewindHost(ctx);
   // order 30：排在「回退草稿同步」（20）之后，不与它抢同一个位置。
   ctx.slots.inject("conversation.input.right", () => ctx.slots.register({
     name: "conversation.input.right",
     id: "dsh-purge-plus-prompt-enhance",
     order: 30,
-    inject: (sessionId) => ({ sessionId }),
+    inject: (sessionId) => ({ sessionId, runtime }),
   }, PromptEnhanceSafe));
 }

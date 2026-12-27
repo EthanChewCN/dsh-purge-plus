@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **848 条**（required 848 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **879 条**（required 879 / required:false 0）
 //       - snippet 注入点：§3c **59 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -238,6 +238,8 @@ log(`✓ README.md 用本仓库版本覆盖`);
 // ── 3. 应用精确锚点编辑 ───────────────────────────────────────────
 const EDITS = buildEdits(repo);
 let applied = 0, warned = 0;
+const editTexts = new Map();
+const changedFiles = new Set();
 for (const [i, e] of EDITS.entries()) {
   const fp = path.join(PKG, e.file);
   const tag = `#${i + 1} ${e.file}`;
@@ -245,7 +247,11 @@ for (const [i, e] of EDITS.entries()) {
     if (e.required) die(`${tag}: 文件不存在`);
     log(`  ⚠ ${tag}: 文件不存在，跳过`); warned++; continue;
   }
-  const src = fs.readFileSync(fp, "utf8");
+  let src = editTexts.get(e.file);
+  if (src === undefined) {
+    src = fs.readFileSync(fp, "utf8");
+    editTexts.set(e.file, src);
+  }
   const want = e.count || 1;
 
   // regex: true 时 e.find 是正则源串。用于锚点本身含有「会被上游改名/混淆」的
@@ -268,11 +274,13 @@ for (const [i, e] of EDITS.entries()) {
   }
   // 用函数形式做替换：replace 字符串里可能出现 $ 序列（如正则字面量的 $/），
   // 直接传字符串会被 String.replace 当成替换模式解释。
-  fs.writeFileSync(fp, next());
+  editTexts.set(e.file, next());
+  changedFiles.add(e.file);
   touched.add(e.file);
   applied++;
   log(`  ✓ ${tag}`);
 }
+for (const rel of changedFiles) fs.writeFileSync(path.join(PKG, rel), editTexts.get(rel));
 log(`✓ 编辑完成 applied=${applied} warned=${warned}`);
 /* R24（门禁审计 D §3.2）：`warned` 以前只有这一行日志，**没有任何门禁读它** ——
    required:false 的条目失配时构建照样成功、验收全绿，而用户会看到「请先安装社区版」。
@@ -352,7 +360,7 @@ function adaptSnippet(text, scope = "drill") {
 const SNIPPETS = [
   {
     file: "client.js", dialect: "panel", what: "面板崩溃兜底",
-    anchor: "function DetailSettings({ view, t } = {}) {", mode: "before",
+    anchor: "function DetailSettings({ view, t, runtime, subscribeRuntime } = {}) {", mode: "before",
     src: "panel-error-guard.js",
   },
   {
@@ -381,7 +389,11 @@ const SNIPPETS = [
       "       有绑定就切过去。取不到 sessionId 时退化成原来的「跟全局指针」。 */\n" +
       "    const rtSessionId = () => {\n" +
       "      try {\n" +
-      "        return props.sessionId || currentSessionId(host2 && host2.sessions) || \"\";\n" +
+      "        const runtime = props.runtime;\n" +
+      "        const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts;\n" +
+      "        if (!drafts || runtime !== undefined && (!runtime || typeof runtime.allowed !== \"function\" || typeof runtime.active !== \"function\")) return \"\";\n" +
+      "        const sessionId = props.sessionId || drafts.currentSessionId(drafts.hostSessions()) || \"\";\n" +
+      "        return runtime === undefined || runtime.active() && runtime.allowed(sessionId) ? sessionId : \"\";\n" +
       "      } catch (e) {\n" +
       "        return \"\";\n" +
       "      }\n" +
@@ -398,7 +410,16 @@ const SNIPPETS = [
       "    const [rtUnbinding, setRtUnbinding] = import_react2.default.useState(false);\n" +
       "    const rtUnbindingRef = import_react2.default.useRef(false);\n" +
       "    const rtEngagementsRef = import_react2.default.useRef([]);\n" +
-      "    rtEngagementsRef.current = engagements;\n",
+      "    rtEngagementsRef.current = engagements;\n" +
+      "    const rtRuntime = props.runtime;\n" +
+      "    const [, setRtRuntimeRevision] = import_react2.default.useState(0);\n" +
+      "    import_react2.default.useEffect(() => {\n" +
+      "      if (rtRuntime === undefined || typeof rtRuntime.onActiveChange !== \"function\") return;\n" +
+      "      return rtRuntime.onActiveChange(() => {\n" +
+      "        rtActivationGeneration.current += 1;\n" +
+      "        setRtRuntimeRevision((value) => value + 1);\n" +
+      "      });\n" +
+      "    }, [rtRuntime]);\n",
   },
   {
     file: "client.js", dialect: "panel", what: "会话跟随：启动时优先用绑定",
@@ -985,8 +1006,8 @@ const SNIPPETS = [
   {
     file: "client.js", dialect: "panel", mode: "after",
     what: "待办角标挂载",
-    anchor: "    h(EnvAdaptSendGate),\n",
-    text: "    h(AttentionBadge, { t }),\n",
+    anchor: "    h(EnvAdaptSendGate, { runtime }),\n",
+    text: "    h(AttentionBadge, { t, runtime }),\n",
   },
   {
     file: "client.js", dialect: "panel", src: "proxy-pool-tab.js",
@@ -1043,12 +1064,12 @@ const SNIPPETS = [
   },
   {
     file: "client.js", dialect: "panel", what: "提示词增强按钮",
-    anchor: "function installRewindDraftSync(ctx) {", mode: "before",
+    anchor: "function installRewindDraftSync(ctx, runtime) {", mode: "before",
     src: "prompt-enhance.js",
   },
   {
     file: "client.js", dialect: "panel", what: "回退按钮与菜单",
-    anchor: "function installRewindDraftSync(ctx) {", mode: "before",
+    anchor: "function installRewindDraftSync(ctx, runtime) {", mode: "before",
     src: "rewind-ui.js",
   },
   {
@@ -1105,14 +1126,14 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 (upstream 1.8.23 supports 0.3.0-rc.5; later versions follow anchor/self-check diagnostics)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 (upstream 1.9.2 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible; Plus verified on 0.4.0-rc.1)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
-pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0" };
+pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1" };
 pkg.dsh = pkg.dsh || {};
 pkg.dsh.compatibility = pkg.dsh.compatibility || {};
-pkg.dsh.compatibility.dsh = ">=0.3.0-rc.1 <0.4.0-0";
-pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible", "0.3.0-rc.3": "compatible", "0.3.0-rc.4": "compatible", "0.3.0-rc.5": "compatible" };
+pkg.dsh.compatibility.dsh = ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1";
+pkg.dsh.compatibility.dshReleases = { "0.3.0-rc.1": "compatible", "0.3.0-rc.2": "compatible", "0.3.0-rc.3": "compatible", "0.3.0-rc.4": "compatible", "0.3.0-rc.5": "compatible", "0.4.0-rc.1": "compatible" };
 if (pkg.dsh.client?.inject) {
   pkg.dsh.client.inject = pkg.dsh.client.inject.map(name =>
     name === "@deepseek-ai/dsh-client-runtime" ? "@deepseek-ai/dsh-client-ui-react" : name);
@@ -1125,9 +1146,9 @@ pkg.plus = {
      固定成常量即可让发布哈希可复现。 */
   generatedAt: "2020-01-01T00:00:00.000Z",
   dshCompat: {
-    host: "0.3.0-rc.5",
-    claim: "candidate",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; upstream 1.8.23 supports 0.3.0-rc.5",
+    host: "0.4.0-rc.1",
+    claim: "verified",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; upstream 1.9.2 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible",
     evidenceInRepo: false,
   },
 };
@@ -1323,11 +1344,14 @@ log(`✓ package.json 重写：${pkg.name}@${pkg.version}  dshTarget=${pkg.dshTa
     if (js.includes(baseVersion)) die(`client.js 仍有基座版本 ${baseVersion} 残留`);
     // 面板徽章：upstream 1.8.19 起通过 i18n 拼接，不再内联中文字面量。
     const badgeOld = `t("page.community") + "${version}"`;
-    const badgeHits = js.split(badgeOld).length - 1;
+    const badgeConditional = `t("page.community") + (tab === "status" && info?.plugin_version ? "" : "${version}")`;
+    const badgeOldHits = js.split(badgeOld).length - 1;
+    const badgeConditionalHits = js.split(badgeConditional).length - 1;
+    const badgeHits = badgeOldHits + badgeConditionalHits;
     /* 徽章是用户判断「装的是哪一版」的唯一依据。0 命中说明上游换了写法，
        静默跳过会让面板永远显示「社区版」而版本号却是 Plus —— 与 verHits 同等级，必须停。 */
-    if (badgeHits === 0) die(`client.js 里找不到面板徽章「社区版 ${version}」—— 上游可能改了写法`);
-    js = js.split(badgeOld).join(`"Plus ${version}"`);
+    if (badgeHits !== 1) die(`client.js 里找不到唯一面板徽章「社区版 ${version}」—— 上游可能改了写法（命中 ${badgeHits}）`);
+    if (badgeOldHits) js = js.split(badgeOld).join(`"Plus ${version}"`);
     // 上游 1.8.19 把可见文案迁入 locale 表；品牌与维护入口文案要同步改写，不能在 JSX 里漏网。
     const localeRewrites = [
       ["  \"page.community\": \"\\u793E\\u533A\\u7248 \",", "  \"page.community\": \"Plus \","],
@@ -1348,6 +1372,10 @@ log(`✓ package.json 重写：${pkg.name}@${pkg.version}  dshTarget=${pkg.dshTa
       js = js.split(from).join(to);
       localeHits += n;
     }
+    const diagnosticsOld = `"Purge Community \\xB7 panel " + version(panel)`;
+    const diagnosticsHits = js.split(diagnosticsOld).length - 1;
+    if (diagnosticsHits !== 1) die(`client.js 里找不到唯一状态诊断品牌「Purge Community」—— 上游可能改了写法（命中 ${diagnosticsHits}）`);
+    js = js.split(diagnosticsOld).join(`"Purge Plus \\xB7 panel " + version(panel)`);
     fs.writeFileSync(cliPath, js);
     log(`✓ client.js 界面版本 ${baseVersion} → ${version}（${verHits} 处）· 徽章 ${badgeHits} 处 · 本地化品牌 ${localeHits} 处`);
   }

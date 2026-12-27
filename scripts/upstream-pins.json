@@ -99,6 +99,34 @@
       "tarballBytes": 2333283,
       "contentDigest": "600e8618c3d095a0472051382fdff5d1cfc2d9883454a6f35c1388676bb56131",
       "note": "2026-12-24 实测：正式 Release，规范名与别名 tgz 同 SHA-256，与 GitHub API digest、本地 shasum 及 SHA256SUMS.txt 一致；464 文件；含 DSH 0.3.0-rc.5 稳定版适配、Windows 运行时清单共享与签名安装器比对、未收录归档签名核对、市场索引固定提交与设置双向保存冲突提示、面板英文诊断与分类计数冲突处理。"
+    },
+    "dsh-purge-community@1.8.24": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.24/dsh-purge-community-1.8.24.tgz",
+      "tarballSha256": "8d2a5ee76a25b97692bbbf2815fdeef2a2afe0af5ccbe310ab367586cad87b71",
+      "tarballBytes": 2336418,
+      "contentDigest": "b43e5b673ecaf8a22a3f4b5aacf4a61fb2c02ef677b089246e47a2cf6f47f989",
+      "note": "2026-12-25 实测：正式 Release 页面 HTTP 200，SHA256SUMS.txt 与 tgz shasum 一致；解包 465 个文件，contentDigest 由 scripts/content-digest.mjs 实算。"
+    },
+    "dsh-purge-community@1.8.28": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.8.28/dsh-purge-community-1.8.28.tgz",
+      "tarballSha256": "c6ea451655dddaa575b5518af21eeb91e2814aaad2649cc8b9d9e33772aeed30",
+      "tarballBytes": 2598613,
+      "contentDigest": "414300b0f24d0a150bbae01497ca670338dd9e3d5d551c489b8db50268c1c040",
+      "note": "2026-12-26 实测：GitHub v1.8.28 release 资产页 HTTP 200；带版本名与别名 tgz 均通过官方 SHA256SUMS.txt，解包 472 个文件；contentDigest 由 scripts/content-digest.mjs 实算。"
+    },
+    "dsh-purge-community@1.9.0": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.0/dsh-purge-community-1.9.0.tgz",
+      "tarballSha256": "aa7bbed761668e79f02be958b8fabc2b46a6edea22a807f364ba3efde721b39c",
+      "tarballBytes": 2621168,
+      "contentDigest": "114f5d2a72f52f3fbeafdc5cdfbdfbf9d5183c3afdfd52c72a9ea8dd9b3962cb",
+      "note": "2026-12-26 实测：正式 Release API 标记 v1.9.0；API asset digest、本地 SHA256SUMS.txt 与 shasum 一致；解包 474 个文件；改动含状态页可靠性和报告脱敏。"
+    },
+    "dsh-purge-community@1.9.2": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.2/dsh-purge-community-1.9.2.tgz",
+      "tarballSha256": "9e0d93f196dfedf8e42a11e3d39688020b0623869b23375fce718e220d557477",
+      "tarballBytes": 2624051,
+      "contentDigest": "3a75f61af6bda4c33181169770029a205214e0e08394857ab267fdf46a1a0a3c",
+      "note": "2026-12-27 实测：正式 Release，官方 SHA256SUMS.txt 中版本名 tgz 与通用名 tgz 同一 SHA-256，本地 shasum 一致；解包 476 个文件，contentDigest 由 scripts/content-digest.mjs 实算；适配 DSH 0.4.0-rc.1。"
     }
   },
   "reference": {
@@ -209,6 +237,24 @@
       "tag": "v1.8.23",
       "commit": "e32fecb7dc496031530b05731cbeafa45040b0e2",
       "note": "2026-12-24 经 GitHub release API/官方 SHA256SUMS 与 annotated tag 核对；tag object d9ca110dbd22268d1b3e68279ea9b5f1d66ac5fe 解引用为 e32fecb7dc496031530b05731cbeafa45040b0e2；正式发布，非草稿非预发布。"
+    },
+    "community@v1.8.24": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.8.24",
+      "commit": "0c191da734c045d8c305fe909dc1b8127cba0073",
+      "note": "2026-12-25 经 git ls-remote、GitHub release 页面与官方 SHA256SUMS 核对；annotated tag object 892fc91b5a486e2de9684018d3956360d13e2340 解引用为 0c191da734c045d8c305fe909dc1b8127cba0073；正式发布，非草稿非预发布。"
+    },
+    "community@v1.9.0": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.0",
+      "commit": "2e18ee86b2319acab9ca31f47baefde80a12d704",
+      "note": "2026-12-26 经 release API 与 v1.9.0 tag commit 核对；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.2": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.2",
+      "commit": "",
+      "note": "2026-12-27 公开发行事实；commit 待 git ls-remote 核对。"
     }
   },
   "partialPorts": {

@@ -111,6 +111,10 @@
 
   function AttentionBadge(props) {
     const t = props && typeof props.t === "function" ? props.t : useT()
+    const runtime = props && props.runtime
+    const drafts = runtime === undefined ? legacyDrafts : runtime && runtime.drafts
+    const runtimeReady = runtime === undefined || !!(drafts && typeof drafts.hostSessions === "function" && typeof drafts.currentSessionId === "function" && typeof drafts.hostSetDraft === "function" && typeof runtime.allowed === "function" && typeof runtime.active === "function" && typeof runtime.onActiveChange === "function" && typeof runtime.onRevisionChange === "function")
+    const allowed = (sid) => { try { return runtime === undefined || runtimeReady && runtime.active() && runtime.allowed(sid) } catch { return false } }
     const [data, setData] = React.useState(null)
     const [open, setOpen] = React.useState(false)
     const [snoozeUntil, setSnoozeUntil] = React.useState(() => Number(attnReadPrefs().snoozeUntil) || 0)
@@ -120,38 +124,62 @@
     })
     const [msg, setMsg] = React.useState("")
     const [nowMs, setNowMs] = React.useState(() => Date.now())
+    const [runtimeRevision, setRuntimeRevision] = React.useState(0)
     const dragRef = React.useRef(null)
     const posRef = React.useRef(pos)
     const boxRef = React.useRef(null)
 
     React.useEffect(() => {
       let alive = true
+      let generation = 0
+      let timer = null
+      let beat = null
+      if (!runtimeReady) {
+        try { __purgeRecordError("attention runtime", new Error("runtime drafts unavailable")) } catch { /* keep overlay isolated */ }
+      }
       const readSession = () => {
-        try { return currentSessionId(host2 && host2.sessions) || "" } catch { return "" }
+        try { return drafts && drafts.currentSessionId(drafts.hostSessions()) || "" } catch { return "" }
       }
       const tick = () => {
         if (typeof document !== "undefined" && document.hidden) return
+        const session = readSession()
+        if (!allowed(session)) return
+        const requestId = ++generation
         /* 带 session：多会话并行时「我在等谁」按本会话绑定的靶标算，
            不带就会退到全局指针，把别人的等待算到自己头上。 */
-        attnApi({ op: "attention", session: readSession(), limit: 5 }).then((r) => {
-          if (!alive) return
+        attnApi({ op: "attention", session, limit: 5 }).then((r) => {
+          if (!alive || requestId !== generation || readSession() !== session || !allowed(session)) return
           /* 读取失败保留上一次结果：宁可显示一份旧队列，也不假装「没人等」。 */
           if (!r || r.ok === false) return
           setData(r)
         }, () => { /* 网络异常：等下一轮 */ })
       }
-      tick()
-      const timer = window.setInterval(tick, ATTN_POLL_MS)
-      const beat = window.setInterval(() => setNowMs(Date.now()), ATTN_POLL_MS)
-      const onVisible = () => { if (!document.hidden) tick() }
+      const stop = () => {
+        if (timer !== null) window.clearInterval(timer)
+        if (beat !== null) window.clearInterval(beat)
+        timer = null
+        beat = null
+        generation++
+      }
+      const start = () => {
+        if (!alive || !runtimeReady || !allowed(readSession()) || document.hidden || timer !== null) return
+        tick()
+        timer = window.setInterval(tick, ATTN_POLL_MS)
+        if (beat === null) beat = window.setInterval(() => setNowMs(Date.now()), ATTN_POLL_MS)
+      }
+      const onVisible = () => { if (document.hidden) stop(); else start() }
+      const unsubscribe = runtime !== undefined && runtimeReady ? runtime.onActiveChange((active) => { if (active) start(); else { setData(null); stop() } }) : null
+      const unsubscribeRevision = runtime !== undefined && runtimeReady ? runtime.onRevisionChange(() => { setData(null); setRuntimeRevision((value) => value + 1); stop(); start() }) : null
+      start()
       document.addEventListener("visibilitychange", onVisible)
       return () => {
         alive = false
-        window.clearInterval(timer)
-        window.clearInterval(beat)
+        stop()
+        unsubscribe && unsubscribe()
+        unsubscribeRevision && unsubscribeRevision()
         document.removeEventListener("visibilitychange", onVisible)
       }
-    }, [])
+    }, [runtime, runtimeReady, drafts])
 
     /* 点外面收起。用捕获阶段：面板内部大量 stopPropagation，冒泡阶段会收不到。 */
     React.useEffect(() => {
@@ -192,9 +220,10 @@
     const fillInput = async () => {
       const text = attnPromptText(items, pending, t)
       let sid = ""
-      try { sid = currentSessionId(host2 && host2.sessions) || "" } catch { sid = "" }
+      try { sid = drafts && drafts.currentSessionId(drafts.hostSessions()) || "" } catch { sid = "" }
+      if (!runtimeReady || !allowed(sid)) { setMsg(t("rt.attention.feedback.copyFailed")); return }
       let ok = false
-      try { ok = hostSetDraft(sid, text) } catch { ok = false }
+      try { ok = drafts.hostSetDraft(sid, text) } catch { ok = false }
       if (ok) {
         /* 提示只在卡片内部渲染，立刻 setOpen(false) 等于让用户永远看不到它。
            留 1.2s 再收起；期间点别处仍可手动关。 */

@@ -7,7 +7,7 @@
 让宿主状态可见，把重复确认收成一次设置；内置授权范围内的红队演练台。
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-%3E%3D0.3.0--rc.1%20%3C0.4.0--0-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.4.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#许可与署名)
 <br>
 [English](README.en.md)
@@ -73,7 +73,7 @@ dsh-purge-plus 做两件事：
 
 ## 安装前准备
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0`；已在 DSH 0.3.0-rc.4 与 0.3.0-rc.5 上完成真实宿主复验，上游 1.8.23 已适配 0.3.0-rc.5，0.4 及以上不在声明范围，其他版本以实际锚点和自检结果为准。
+1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`；已在 DSH 0.3.0-rc.4、0.3.0-rc.5 与 0.4.0-rc.1 上完成真实宿主复验。其他版本以实际锚点和自检结果为准。
 2. **如装过 `dsh-purge-community` 或 `dsh-purge-safe`**：先按下方「从社区版 / safe 迁移」顺序还原并卸载旧包，不要先删除旧包二进制。三个包会改写同一批宿主文件，备份基线会互相污染。
 3. **Node ≥ 22.5**（仅从源码构建需要）。命令行安装使用 `dsh plugin`，由 DSH 调用自带运行时与 pnpm，不需要全局 pnpm。
 
@@ -252,7 +252,7 @@ dsh plugin --profile <profile> remove dsh-purge-plus         # 移除依赖并�
 | redteam 模块 | MIT | 保留版权声明 |
 | 历史上游 dsh-purge 1.1.71 | MIT | 经 Community 的 NOTICE 继承 |
 
-完整的许可全文、NOTICE 和逐文件改动记录随发行包分发：`LICENSE-PLUS.txt`（Plus 原创部分，MIT）、`LICENSE`（Community 上游 MIT）、`LICENSE-SAFE-APACHE-2.0.txt`（Apache-2.0）、`NOTICE`、`NOTICE-PLUS.md`、`NOTICE-SAFE.txt`、`NOTICE.md`、`CONTRIBUTORS.md`。
+发行包内包含完整的许可全文、NOTICE 和逐文件改动记录（由 overlay/files 随包装配；仓库根只保留自身 LICENSE / NOTICE 与 CONTRIBUTORS）：`LICENSE-PLUS.txt`（Plus 原创部分，MIT）、`LICENSE`（Community 上游 MIT）、`LICENSE-SAFE-APACHE-2.0.txt`（Apache-2.0）、`NOTICE`、`NOTICE-PLUS.md`、`NOTICE-SAFE.txt`、`NOTICE.md`、`CONTRIBUTORS.md`。
 
 ## 致谢
 
