@@ -34,7 +34,7 @@ export function verifyTgzSha256(tgzPath, tgz, expectedName, expectedContent) {
     : { ok: false, error: `tgz SHA-256 不匹配：manifest ${tgz.sha256.slice(0, 16)}… / 实际 ${sha256.slice(0, 16)}…` };
 }
 
-/** manifest 放在 dist/build/ 下（与 package/ 同级）：构建开始时整个 BUILD 被删，凭据自然作废。 */
+/** 正式 manifest 与 package/ 同级；构建器先原子发布凭据，再以最终 TGZ rename 提交。 */
 export const MANIFEST_NAME = ".manifest.json";
 export const isAppleMetadataName = (name) => name === ".DS_Store" || name.startsWith("._");
 export function isAppleMetadataFile(entry) {
@@ -157,7 +157,7 @@ export function contentDigest(dir) {
   return hash.digest("hex");
 }
 
-/** 构建最后一步写凭据。只有走到这里，产物才算「完整」。 */
+/** 将完整凭据写入指定 staging 目录；正式路径由构建器原子发布。 */
 export function writeManifest(buildDir, pkgDir, meta = {}) {
   const doc = {
     _about: "构建完成凭据：只有锚点全部命中、注入全部完成、语法闸门通过、打包成功之后才会写出。",

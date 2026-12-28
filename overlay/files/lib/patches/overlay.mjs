@@ -1,12 +1,12 @@
 // [dsh-purge-plus] 本仓库自有补丁表。
 //
-// 设计约束（见 docs/PORT-MATRIX.md）：
+// 设计约束（来源逐条表见随包 NOTICE-PLUS.md；旧 PORT-MATRIX 是历史快照）：
 //   1. id 从 201 起，永不复用 1..96 —— 上游 community 与 safe 在那一段的语义冲突。
-//   2. 只放「上游 community 没有、且已在本机 0.2.2-rc.5 验证锚点存在」的补丁。
-//   3. 每条必须 optional + skipIfMarked，宿主升级后锚点消失只报 drifted，不阻断其余 88 条。
+//   2. 只放 Community 基座没有的补充改动；来源、改写和目标适用性以逐条记录与当前验收为准。
+//   3. 每条必须 optional + skipIfMarked；目标锚点缺失不得阻断其余补丁。
 //   4. marker 前缀统一 [dsh-purge-plus]，与两家的 [dsh-purge] / [dsh-purge-safe] 区分开。
 //
-// 来源标注：safe = CallMeGuLab/dsh-purge-safe v2.0.0（Apache-2.0），已按 NOTICE.md 保留署名。
+// 来源标注以 NOTICE-PLUS.md 为准；Safe 派生内容跨 v2.0.0、v2.0.1 与 main 等来源，且含裁剪/改写，不可统一标为 v2.0.0。
 
 export const OVERLAY_PATCHES = [
   // ── 201 产品埋点默认关闭 ────────────────────────────────────────────

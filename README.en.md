@@ -73,7 +73,7 @@ overview · assets · environment · proxy pool · agents · team board · sessi
 
 ## Before you install
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**, started at least once. `engines.dsh` declares `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`; live-verified on DSH 0.3.0-rc.4, 0.3.0-rc.5 and 0.4.0-rc.1. Other versions are judged by their actual anchor and self-check results.
+1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**, started at least once. `engines.dsh` declares the exact range `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`; it has been live-verified on DSH 0.3.0-rc.4 and 0.4.0-rc.1. DSH 0.3.0-rc.5 has only a historical test record and is outside the current supported range. Versions outside the declared range are unsupported.
 2. **If `dsh-purge-community` or `dsh-purge-safe` is installed:** follow "Migrating from community or safe" below to restore and remove the old package first; do not delete its binaries before restoring. All three packages patch the same host files and cannot coexist safely.
 3. **Node ≥ 22.5** for source builds only. Command-line installation uses `dsh plugin`, which runs DSH's bundled runtime and pnpm; a global pnpm is not required.
 
@@ -87,7 +87,7 @@ overview · assets · environment · proxy pool · agents · team board · sessi
 
 Everything happens in the DSH UI; no terminal is required.
 
-1. **Download** — open [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest) and download `dsh-purge-plus-<version>.tgz` from **Assets**.
+1. **Download** — open [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest) and download `dsh-purge-plus-<version>.tgz` from **Assets**. For checksum verification, also download `SHA256SUMS.txt` from the same release.
 2. **Copy the absolute path** — the DSH install box has no file picker and expects path text.
    - macOS: right-click the file in Finder → hold <kbd>Option</kbd> → **Copy "…" as Pathname**.
    - Windows: <kbd>Shift</kbd> + right-click the file → **Copy as path**.

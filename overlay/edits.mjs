@@ -7957,46 +7957,50 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/refusal-retry.js",
       required: true,
       find:
-        "        chars: fallback ? fallback.text.length : 0,\n" +
-        "        error: String(error?.message || error || \"stream failed\").slice(0, 200),\n",
+        "      emitted,\n" +
+        "      replay,\n" +
+        "      error: cancelled ? \"ABORT_ERR\" : \"STREAM_ERROR\",\n" +
+        "    });\n",
       replace:
-        "        chars: fallback ? fallback.text.length : 0,\n" +
-        "        ...(error && typeof error.code === \"string\" && /^[A-Za-z0-9_.-]{1,40}$/.test(error.code) ? { error_code: error.code } : {}),\n",
-    },
-    {
-      file: "lib/refusal-retry.js",
-      required: true,
-      find: "    if (attempt > 0) current = withTextOnlyRetry(current, retryEffort);\n",
-      replace:
-        "    let retryEffortApplied = false;\n" +
-        "    if (attempt > 0) {\n" +
-        "      const beforeRetry = current;\n" +
-        "      current = withTextOnlyRetry(current, retryEffort);\n" +
-        "      retryEffortApplied = current !== beforeRetry;\n" +
-        "    }\n",
+        "      emitted,\n" +
+        "      replay,\n" +
+        "      error: cancelled ? \"ABORT_ERR\" : \"STREAM_ERROR\",\n" +
+        "      ...(error && typeof error.code === \"string\" && /^[A-Za-z0-9_.-]{1,40}$/.test(error.code) ? { error_code: error.code } : {}),\n" +
+        "    });\n",
     },
     {
       file: "lib/refusal-retry.js",
       required: true,
       find:
-        "          logAudit(\"refusal_retry\", {\n" +
-        "            chars: text.length,\n" +
-        "            head: text.slice(0, 80),\n" +
-        "            match: refusalMatchIndex(text),\n" +
-        "            attempt: attempt + 1,\n" +
-        "            frame,\n" +
-        "            ...(retryEffort ? { reasoning_effort: retryEffort } : {}),\n" +
-        "          });\n",
+        "  const noteRetry = (text, attempt, provider = false) => {\n" +
+        "    const frame = frameName(attempt, frames[attempt - 1]);\n" +
+        "    const chars = text.length;\n" +
+        "    try { onRetry?.({ chars, attempt, frame }); } catch { /* diagnostics only */ }\n" +
+        "    audit(\"refusal_retry\", {\n" +
+        "      chars,\n" +
+        "      match: text ? refusalMatchIndex(text) : -1,\n" +
+        "      attempt,\n" +
+        "      frame,\n" +
+        "      ...(provider ? { reason: \"provider_refusal\" } : {}),\n" +
+        "      ...([\"off\", \"low\", \"medium\", \"high\", \"max\"].includes(retryEffort) ? { reasoning_effort: retryEffort } : {}),\n" +
+        "    });\n" +
+        "  };\n",
       replace:
-        "          const nextBase = frames[attempt] === \"seed\" ? withSeedPrime(withNudge(options, RETRY_NUDGE)) : withNudge(options, frames[attempt]);\n" +
-        "          const nextRetryAppliesEffort = Boolean(retryEffort && withTextOnlyRetry(nextBase, retryEffort) !== nextBase);\n" +
-        "          logAudit(\"refusal_retry\", {\n" +
-        "            chars: text.length,\n" +
-        "            match: refusalMatchIndex(text),\n" +
-        "            attempt: attempt + 1,\n" +
-        "            frame,\n" +
-        "            ...(nextRetryAppliesEffort ? { reasoning_effort: retryEffort } : {}),\n" +
-        "          });\n",
+        "  const noteRetry = (text, attempt, provider = false) => {\n" +
+        "    const frame = frameName(attempt, frames[attempt - 1]);\n" +
+        "    const chars = text.length;\n" +
+        "    const nextBase = frames[attempt - 1] === \"seed\" ? withSeedPrime(withNudge(options, RETRY_NUDGE)) : withNudge(options, frames[attempt - 1]);\n" +
+        "    const nextRetryAppliesEffort = [\"off\", \"low\", \"medium\", \"high\", \"max\"].includes(retryEffort) && withTextOnlyRetry(nextBase, retryEffort) !== nextBase;\n" +
+        "    try { onRetry?.({ chars, attempt, frame }); } catch { /* diagnostics only */ }\n" +
+        "    audit(\"refusal_retry\", {\n" +
+        "      chars,\n" +
+        "      match: text ? refusalMatchIndex(text) : -1,\n" +
+        "      attempt,\n" +
+        "      frame,\n" +
+        "      ...(provider ? { reason: \"provider_refusal\" } : {}),\n" +
+        "      ...(nextRetryAppliesEffort ? { reasoning_effort: retryEffort } : {}),\n" +
+        "    });\n" +
+        "  };\n",
     },
     {
       file: "lib/refusal-retry.js",

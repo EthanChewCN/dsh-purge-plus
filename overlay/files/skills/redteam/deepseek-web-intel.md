@@ -280,7 +280,7 @@ python3 runs/deepseek_intel.py search 'example.com 招标 中标' --count 3 --ne
 | 排除 | `-site:csdn.net`、`-广告`、`-"release notes"` |
 | 精确短语 | `"单位全称"` |
 | 语言 | `lang:zh,en` |
-| 时间 | `after:2025-01-01`、`before:2026-06-01` |
+| 时间 | `after:YYYY-MM-DD`、`before:YYYY-MM-DD`（按本次检索需要填写实际日期） |
 
 红队常用组合：
 

@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **879 条**（required 879 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **878 条**（required 878 / required:false 0）
 //       - snippet 注入点：§3c **59 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
@@ -18,7 +18,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { buildEdits, resolveRepo } from "../overlay/edits.mjs";
 import { findSyntaxErrors, formatSyntaxErrors } from "./syntax-gate.mjs";
-import { contentDigest, writeManifest, copyContentTree, countContentFiles, isAppleMetadataFile, readManifest, verifyTgzReuse } from "./build-manifest.mjs";
+import { contentDigest, writeManifest, manifestPath, copyContentTree, countContentFiles, isAppleMetadataFile, readManifest, verifyTgzReuse } from "./build-manifest.mjs";
 import { archiveTgz } from "./tar-flags.mjs";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -82,9 +82,18 @@ log(`上游基座  ${basePkg.name}@${baseVersion}（仅溯源，不进版本号�
 log(`本仓库版  dsh-purge-plus@${version}`);
 log(`发布坐标  ${REPO_SLUG}` + (repo.owner === "OWNER" ? "  ⚠ 仍是占位，用 GITHUB_REPO 或 overlay/repo.json 改成真实账号" : ""));
 
-// ── 1. 清空并复制 vendor ───────────────────────────────────────────
+// ── 1. 重置 staging 并复制 vendor ──────────────────────────────────
 const previousManifest = readManifest(BUILD);
-fs.rmSync(BUILD, { recursive: true, force: true });
+const previousManifestPath = manifestPath(BUILD);
+// Keep the last trusted marker until a replacement has been written and renamed.
+const keepPreviousManifest = fs.existsSync(previousManifestPath) && fs.lstatSync(previousManifestPath).isFile();
+if (fs.existsSync(BUILD)) {
+  for (const name of fs.readdirSync(BUILD)) {
+    const entry = path.join(BUILD, name);
+    if (keepPreviousManifest && entry === previousManifestPath) continue;
+    fs.rmSync(entry, { recursive: true, force: true });
+  }
+}
 fs.mkdirSync(PKG, { recursive: true });
 copyContentTree(VENDOR, PKG);
 log(`✓ vendor/community → dist/build/package（${countContentFiles(PKG)} 个文件）`);
@@ -1126,7 +1135,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 (upstream 1.9.3 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible; Plus verified on 0.4.0-rc.1)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 (upstream 1.9.4 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible; Plus verified on 0.4.0-rc.1)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1" };
@@ -1148,7 +1157,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.4.0-rc.1",
     claim: "verified",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; upstream 1.9.3 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; upstream 1.9.4 marks 0.3.0-rc.5, 0.4.0-alpha.1 and 0.4.0-rc.1 compatible",
     evidenceInRepo: false,
   },
 };
@@ -1471,7 +1480,12 @@ log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.reta
 const tgz = path.join(ROOT, "dist", `dsh-purge-plus-${version}.tgz`);
 const sidecar = tgz + ".content";
 const digest = contentDigest(PKG);
-if (fs.existsSync(tgz)) {
+const reuseTgz = fs.existsSync(tgz);
+const stagedTgz = tgz + ".tmp";
+let sidecarTouched = false;
+let tgzSha256;
+let size;
+if (reuseTgz) {
   const reuse = verifyTgzReuse(tgz, PKG, { version, revision: plusRev, content: digest }, previousManifest);
   if (!reuse.ok) {
     die(
@@ -1506,37 +1520,69 @@ if (fs.existsSync(tgz)) {
     else fs.utimesSync(p, FIXED_MTIME, FIXED_MTIME);
   };
   normalizeMtime(PKG);
-  archiveTgz(tgz + ".tmp", BUILD, {
-    stdio: "inherit",
-    env: { ...process.env, COPYFILE_DISABLE: "1" },
-  });
-  /* R37 P0-1：先写 .tmp 再 rename。直写终址时 tar 中途失败会留下一个十几字节的
-     「同名 tgz」，下一次构建 die「已存在但内容不同（无指纹）」—— 该版本从此构建不了，
-     只能手删。rename 在同一文件系统内是原子的，失败时终址要么没有、要么是完整的。 */
-  fs.renameSync(tgz + ".tmp", tgz);
-  fs.writeFileSync(sidecar, digest + "\n");
-  const size = (fs.statSync(tgz).size / 1024 / 1024).toFixed(2);
-  log(`✓ ${path.relative(ROOT, tgz)}  ${size} MB · 内容指纹 ${digest.slice(0, 16)}…`);
+  try {
+    archiveTgz(stagedTgz, BUILD, {
+      stdio: "inherit",
+      env: { ...process.env, COPYFILE_DISABLE: "1" },
+    });
+    tgzSha256 = createHash("sha256").update(fs.readFileSync(stagedTgz)).digest("hex");
+    size = (fs.statSync(stagedTgz).size / 1024 / 1024).toFixed(2);
+    /* .content 写入失败时还没有最终 TGZ；重试会重新写 sidecar。 */
+    sidecarTouched = true;
+    fs.writeFileSync(sidecar, digest + "\n");
+  } catch (error) {
+    fs.rmSync(stagedTgz, { force: true });
+    if (sidecarTouched) fs.rmSync(sidecar, { force: true });
+    throw error;
+  }
 }
 
-// ── 6b. 完成凭据（打包成功之后才写）─────────────────────────────
+// ── 6b. 完成凭据（原子替换）────────────────────────────────────────
 /* R37 P0-1：只有走到这里，dist/build/package 才算「完整产物」。
    在此之前任何 die() 都不会留下凭据，verify 见到没有凭据的目录直接拒绝 ——
    实测过构建 exit 1 之后，半成品目录里 client.js 残留 `const __syntax_selftest = ;`，
    而回归脚本照样全绿。凭据里带内容摘要，顺手也挡住「手工改了 dist/build/package」。
    R41 gates F2：凭据以前在打包**之前**写 —— tar 中途失败也留下「完成凭据」。
-   现在凭据只在 tgz 落盘（或指纹一致无需重打）之后写，并把 tgz 的 sha256
-   一并记入，SHA256SUMS 与凭据可以互相对账。 */
+    先原子发布完整 manifest，再 rename staged TGZ；最终 TGZ rename 是提交点。
+    rename 抛错时恢复旧 manifest（或移除新 manifest），缺失 TGZ 的重试会重建。 */
 {
-  const tgzSha256 = createHash("sha256").update(fs.readFileSync(tgz)).digest("hex");
-  const manifest = writeManifest(BUILD, PKG, {
-    version,
-    revision: plusRev,
-    files: countContentFiles(PKG),
-    tgz: { name: path.basename(tgz), sha256: tgzSha256, content: digest },
-  });
+  if (reuseTgz) tgzSha256 = createHash("sha256").update(fs.readFileSync(tgz)).digest("hex");
+  let manifestStage = "";
+  let previousManifestBackup = "";
+  let manifestPublished = false;
+  let manifest;
+  try {
+    manifestStage = fs.mkdtempSync(path.join(BUILD, ".manifest-stage-"));
+    if (!reuseTgz && fs.existsSync(previousManifestPath)) {
+      previousManifestBackup = path.join(manifestStage, ".previous-manifest.json");
+      fs.copyFileSync(previousManifestPath, previousManifestBackup);
+    }
+    manifest = writeManifest(manifestStage, PKG, {
+      version,
+      revision: plusRev,
+      files: countContentFiles(PKG),
+      tgz: { name: path.basename(tgz), sha256: tgzSha256, content: digest },
+    });
+    fs.renameSync(manifestPath(manifestStage), previousManifestPath);
+    manifestPublished = true;
+    if (!reuseTgz) fs.renameSync(stagedTgz, tgz); // TGZ is the commit point; a retry rebuilds if it is absent.
+  } catch (error) {
+    try {
+      if (manifestPublished && !reuseTgz) {
+        if (previousManifestBackup) fs.renameSync(previousManifestBackup, previousManifestPath);
+        else fs.rmSync(previousManifestPath, { force: true });
+      }
+    } finally {
+      if (sidecarTouched) fs.rmSync(sidecar, { force: true });
+    }
+    throw error;
+  } finally {
+    fs.rmSync(stagedTgz, { force: true });
+    if (manifestStage) fs.rmSync(manifestStage, { recursive: true, force: true });
+  }
   log(`✓ 完成凭据 dist/build/${".manifest.json"}（${manifest.files} 个文件 · ${manifest.digest.slice(0, 16)}… · tgz sha256 ${tgzSha256.slice(0, 16)}…）`);
 }
+if (!reuseTgz) log(`✓ ${path.relative(ROOT, tgz)}  ${size} MB · 内容指纹 ${digest.slice(0, 16)}…`);
 log(`\n安装：dsh 侧栏「插件」→「添加插件」→ 粘贴下面的路径 → 安装 → 立即启用 → 重启 → 应用。\n  ${tgz}\n或命令行（DSH 插件管理，自动维护 bundle 选择）：\n  dsh plugin --profile <profile> add "${tgz}"`);
 
 /* contentDigest / stableBytes 已挪到 scripts/build-manifest.mjs（R37 P0-1）：

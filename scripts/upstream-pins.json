@@ -134,6 +134,13 @@
       "tarballBytes": 2627423,
       "contentDigest": "21b6b4df2cbaf5aea13f0732dc5c5b4d1c4a8db734035df52855f6e5471e2ed8",
       "note": "2026-12-27 实测：正式 Release API 标 tag v1.9.3（published_at 2026-12-27T10:34:15Z）；官方 SHA256SUMS.txt 中带版本名 tgz 与通用名 tgz 同一 SHA-256，本地 shasum 与 API digest 一致；解包 477 个文件，contentDigest 由 scripts/content-digest.mjs 实算；修复共享 Cordis 可选 peer、pnpm 10→11 profile store 迁移与回滚/链接安装保护。"
+    },
+    "dsh-purge-community@1.9.4": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.4/dsh-purge-community-1.9.4.tgz",
+      "tarballSha256": "563ddeba7240d90bdc834f9c55b48c1d44bcea09380567249e7bdcf4516fa092",
+      "tarballBytes": 2631113,
+      "contentDigest": "9a66ddf8fd994c2f61b8a9322b45da2e85da101a47f26ef6f947df3fd5486cc1",
+      "note": "2026-12-28 实测：正式 Release API 标 tag v1.9.4（published_at 2026-12-27T23:59:01Z）；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 479 个文件，contentDigest 由 scripts/content-digest.mjs 实算；补拒绝重试覆盖与日志脱敏、热更新版本漂移保护、桌面 Web 预设保存、手机预设布局及备份/维护锁互斥。"
     }
   },
   "reference": {
@@ -268,6 +275,12 @@
       "tag": "v1.9.3",
       "commit": "ce5bd9b5ed7b17984c7da085d99dec350affd044",
       "note": "2026-12-27 经 GitHub release API 与 annotated tag 对象 7a22cdb3c… 解引用核对；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.4": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.4",
+      "commit": "74ba8a65b3db0e5109e8c7ecc3c6f79bbe677a3b",
+      "note": "2026-12-28 经 GitHub release API、官方 SHA256SUMS.txt 与 annotated tag 对象 744bd99c447c… 解引用核对；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {

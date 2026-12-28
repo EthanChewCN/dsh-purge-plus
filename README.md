@@ -73,7 +73,7 @@ dsh-purge-plus 做两件事：
 
 ## 安装前准备
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**，并且至少启动过一次。`engines.dsh` 声明 `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`；已在 DSH 0.3.0-rc.4、0.3.0-rc.5 与 0.4.0-rc.1 上完成真实宿主复验。其他版本以实际锚点和自检结果为准。
+1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**，并且至少启动过一次。`engines.dsh` 声明的精确范围是 `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`，已在 DSH 0.3.0-rc.4 和 0.4.0-rc.1 上完成真实宿主复验；0.3.0-rc.5 只有历史实测记录，不在当前支持范围。范围外版本不受支持。
 2. **如装过 `dsh-purge-community` 或 `dsh-purge-safe`**：先按下方「从社区版 / safe 迁移」顺序还原并卸载旧包，不要先删除旧包二进制。三个包会改写同一批宿主文件，备份基线会互相污染。
 3. **Node ≥ 22.5**（仅从源码构建需要）。命令行安装使用 `dsh plugin`，由 DSH 调用自带运行时与 pnpm，不需要全局 pnpm。
 
@@ -87,7 +87,7 @@ dsh-purge-plus 做两件事：
 
 全程在 DSH 界面里操作，不需要终端。
 
-1. **下载**：打开 [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest)，在 **Assets** 下载 `dsh-purge-plus-<版本>.tgz`。
+1. **下载**：打开 [Releases](https://github.com/EthanChewCN/dsh-purge-plus/releases/latest)，在 **Assets** 下载 `dsh-purge-plus-<版本>.tgz`；如要校验，还要下载同一发行版的 `SHA256SUMS.txt`。
 2. **复制绝对路径**：DSH 的安装框没有文件选择按钮，需要粘贴路径文本。
    - macOS：Finder 右键文件 → 按住 <kbd>Option</kbd> → **拷贝「…」为路径名**。
    - Windows：文件上 <kbd>Shift</kbd> + 右键 → **复制为路径**。
