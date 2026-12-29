@@ -2406,8 +2406,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       "file": "client.js",
       "required": true,
-      "find": "      { className: \"dshpp-switches\" },\n      flags && h(Switch, {\n        on: ctxOn,",
-      "replace": "      { className: \"dshpp-switches\" },\n      flags && h(Switch, {\n        on: permOn,\n        busy: busy === \"permissionPatches\",\n        label: t(\"sw.permission\"),\n        desc: t(\"sw.permission.desc\"),\n        hintTitle: t(\"sw.permission\"),\n        hint: t(\"sw.permission.hint\"),\n        chip: kind !== \"detail\" ? t(\"evidence.\" + kind) : permOn ? t(\"sw.chip.on\", {\n          n: permTotal,\n          written: permApplied,\n          pending: permPending\n        }) : t(\"sw.chip.off\", { n: permTotal }),\n        onToggle: () => toggle(\"permissionPatches\")\n      }),\n      flags && h(Switch, {\n        on: ctxOn,"
+      "find": "        onToggle: () => toggle(\"offStartRetry\")\n      }),\n      flags && h(Switch, {\n        on: ctxOn,",
+      "replace": "        onToggle: () => toggle(\"offStartRetry\")\n      }),\n      flags && h(Switch, {\n        on: permOn,\n        busy: busy === \"permissionPatches\",\n        label: t(\"sw.permission\"),\n        desc: t(\"sw.permission.desc\"),\n        hintTitle: t(\"sw.permission\"),\n        hint: t(\"sw.permission.hint\"),\n        chip: kind !== \"detail\" ? t(\"evidence.\" + kind) : permOn ? t(\"sw.chip.on\", {\n          n: permTotal,\n          written: permApplied,\n          pending: permPending\n        }) : t(\"sw.chip.off\", { n: permTotal }),\n        onToggle: () => toggle(\"permissionPatches\")\n      }),\n      flags && h(Switch, {\n        on: ctxOn,"
     },
     {
       file: "client.js",
@@ -2449,23 +2449,8 @@ export function buildEdits(repo = resolveRepo()) {
       replace:
         "  permissionPatches: true, // 14 条权限/沙箱/审批补丁（retained.mjs）的总闸：false 即全部回滚成宿主原样",
     },
-    // ── 1.8.16：新会话思考档读写认 YAML 行尾注释（本机 profile 为 agent-default-model # magpie）──
-    {
-      file: "lib/tuning.js",
-      required: true,
-      find:
-        '    const match = fs.readFileSync(file, "utf8").match(/^- id: agent-default-model\\n(?:  .*\\n)*?    reasoningEffort:\\s*([^\\s#]+)/m);',
-      replace:
-        '    const match = fs.readFileSync(file, "utf8").match(/^- id: agent-default-model(?:[ \\t]+#[^\\n]*)?[ \\t]*\\r?\\n(?:[ \\t]+.*\\r?\\n)*?[ \\t]+reasoningEffort:\\s*([^\\s#]+)/m);',
-    },
-    {
-      file: "lib/tuning.js",
-      required: true,
-      find:
-        '  const block = /^(- id: agent-default-model\\n(?:  .*\\n)*?    reasoningEffort:\\s*)([^\\s#]+)(.*)$/m;',
-      replace:
-        '  const block = /^(- id: agent-default-model(?:[ \\t]+#[^\\n]*)?[ \\t]*\\r?\\n(?:[ \\t]+.*\\r?\\n)*?[ \\t]+reasoningEffort:\\s*)([^\\s#]+)(.*)$/m;',
-    },
+    // 1.8.16 的 YAML 行尾注释与写入块两条编辑已退役：上游 1.9.6 用 YAML 解析器
+    // 重写了默认推理档读写（profile-scope.desktopEffort），旧正则锚点不再存在。
     // R2：docs/releases 与 docs/troubleshooting.md 已整体裁出产物（无运行期引用），
     // 原本修这三份文档的三条编辑随之失效 —— 文件不存在时 required 编辑会让构建中止。
     // ── 自检层缺了自有 8 条：宿主升级后 #207/#208 漂移会静默复发 ──────
@@ -7678,7 +7663,7 @@ export function buildEdits(repo = resolveRepo()) {
     {
       "file": "client.js",
       "required": true,
-      "count": 2,
+      "count": 1,
       "find": "      setFlags({\n        contextManagement: d.contextManagement === true",
       "replace": "      setFlags({\n        permissionPatches: d.permissionPatches !== false,\n        contextManagement: d.contextManagement === true"
     },
@@ -8103,26 +8088,8 @@ export function buildEdits(repo = resolveRepo()) {
       find: "    } else if (applied.phase === \"stamp-renewed\") {",
       replace: "    } else if (!applied.sha) {\n      hostPatches = \"legacy_unverified\";\n      note = \"应用记录缺少修订号，不能作为本次启动已核对的证据。\";\n    } else if (applied.sha && applied.phase === \"stamp-renewed\") {",
     },
-    // 思考档写入用独占随机临时文件 + 原子替换（保留 profile 软链目标）。
-    {
-      file: "lib/tuning.js",
-      required: true,
-      find:
-        "  if (previous !== value) {\n" +
-        "    const literal = value === \"off\" ? '\"off\"' : value;\n" +
-        "    const tmp = `${file}.dsh-purge-tmp-${process.pid}`;\n" +
-        "    fs.writeFileSync(tmp, before.replace(block, `$1${literal}$3`), { mode: fs.statSync(file).mode & 0o777 });\n" +
-        "    fs.renameSync(tmp, file);\n" +
-        "  }\n",
-      replace:
-        "  if (previous !== value) {\n" +
-        "    const literal = value === \"off\" ? '\"off\"' : value;\n" +
-        "    /* [dsh-purge-plus] 独占随机临时文件 + 原子替换；profile 本身是软链时写真实目标。 */\n" +
-        "    const target = fs.lstatSync(file).isSymbolicLink() ? fs.realpathSync(file) : file;\n" +
-        "    const mode = fs.statSync(target).mode & 0o777;\n" +
-        "    writeSettings(target, before.replace(block, `$1${literal}$3`), \"utf8\", { mode, durable: true });\n" +
-        "  }\n",
-    },
+    // 思考档写入的原子替换编辑已退役：上游 1.9.6 改用 atomicFiles + beforeRename
+    // 与冲突检查，并保留失败回滚；旧锚点所在的 writeThinkingEffort 实现已被替换。
     // ── R42 数据层审计高危修复（2026-12-19）──────────────────────────
     // D1：scoreReport 默认 LIMIT 500 截断总分；报告必须与面板共用全量命中。
     {
@@ -8572,41 +8539,26 @@ export function buildEdits(repo = resolveRepo()) {
         "    let hit = null;\n",
     },
     // ── 0.1.423 八条小修补 + Safe 2.0.2 §6.1 语义收口 (2026-12-19) ──
+    // 上游 1.9.6 已把默认推理档的读写改为 profile-scope.desktopEffort：
+    // YAML 解析、仅桌面实例、软链与标量范围检查都在上游实现里；旧的
+    // resolveProfile / 正则 / 原子写覆盖随之退役，只保留 Plus 的救援往返补丁。
     {
       file: "lib/tuning.js",
       required: true,
-      find: "import { findDshHome } from \"./core.js\";\nimport { atomicFiles } from \"./atomic-files.js\";",
-      replace: "import { findDshHome } from \"./core.js\";\nimport { resolveProfile } from \"./instance.js\";\nimport { atomicFiles } from \"./atomic-files.js\";",
+      find: "  return result instanceof Promise ? result.finally(release) : result;\n}\n\nconst writeSettings = atomicFiles(fs).atomicWriteSync;",
+      replace: "  return result instanceof Promise ? result.finally(release) : result;\n}\n\n/** [dsh-purge-plus] 0.1.423：Off 救援开关的往返恢复补丁（记录被它自动开启前的 refusalRetry）。 */\nexport function rescueTuningPatch(enabled, before = readTuning()) {\n  if (enabled === true) {\n    const patch = { refusalRetry: true, refusalRetryEffort: \"off\" };\n    if (before.refusalRetry !== true) patch.rescuePriorRefusalRetry = false;\n    return patch;\n  }\n  const patch = { refusalRetryEffort: \"\" };\n  if (before.rescuePriorRefusalRetry === false) patch.refusalRetry = false;\n  if (Object.prototype.hasOwnProperty.call(before, \"rescuePriorRefusalRetry\")) patch.rescuePriorRefusalRetry = undefined;\n  return patch;\n}\n\nconst writeSettings = atomicFiles(fs).atomicWriteSync;",
     },
     {
       file: "lib/tuning.js",
       required: true,
-      find: "export function readThinkingEffort(dshHome) {\n  const home = dshHome || findDshHome();\n  if (!home) return null;\n  const file = path.join(home, \"profiles\", \"desktop\", \"cordis.patch.yml\");\n  try {",
-      replace: "export function readThinkingEffort(dshHome, profileOptions) {\n  const home = dshHome || findDshHome();\n  if (!home) return null;\n  let file;\n  try { file = path.join(resolveProfile(home, profileOptions).directory, \"cordis.patch.yml\"); } catch { return null; }\n  try {",
-    },
-    {
-      file: "lib/tuning.js",
-      required: true,
-      find: "export function writeThinkingEffort(mode, dshHome) {",
-      replace: "export function writeThinkingEffort(mode, dshHome, profileOptions) {",
-    },
-    {
-      file: "lib/tuning.js",
-      required: true,
-      find: "  const file = path.join(home, \"profiles\", \"desktop\", \"cordis.patch.yml\");\n  if (!fs.existsSync(file)) throw Error(`未找到桌面 profile 配置：${file}`);",
-      replace: "  let profileDirectory;\n  try { profileDirectory = resolveProfile(home, profileOptions).directory; } catch (error) { throw Error(\"无法确定当前 profile：\" + (error && error.message ? error.message : error)); }\n  const file = path.join(profileDirectory, \"cordis.patch.yml\");\n  if (!fs.existsSync(file)) throw Error(`未找到当前 profile 配置：${file}`);",
-    },
-    {
-      file: "lib/tuning.js",
-      required: true,
-      find: "    if (warning) console.warn(\"[dsh-purge] tuning lock:\", warning);\n  }\n}\n\nconst writeSettings = atomicFiles(fs).atomicWriteSync;",
-      replace: "    if (warning) console.warn(\"[dsh-purge] tuning lock:\", warning);\n  }\n}\n\n/* [dsh-purge-plus] 0.1.423 rescue helper inserted above */\n/** [dsh-purge-plus] 0.1.423：Off 救援开关的往返恢复补丁（记录被它自动开启前的 refusalRetry）。 */\nexport function rescueTuningPatch(enabled, before = readTuning()) {\n  if (enabled === true) {\n    const patch = { refusalRetry: true, refusalRetryEffort: \"off\" };\n    if (before.refusalRetry !== true) patch.rescuePriorRefusalRetry = false;\n    return patch;\n  }\n  const patch = { refusalRetryEffort: \"\" };\n  if (before.rescuePriorRefusalRetry === false) patch.refusalRetry = false;\n  if (Object.prototype.hasOwnProperty.call(before, \"rescuePriorRefusalRetry\")) patch.rescuePriorRefusalRetry = undefined;\n  return patch;\n}\n\nconst writeSettings = atomicFiles(fs).atomicWriteSync;",
+      find: "export function readThinkingEffort(dshHome) {\n  try { return desktopEffort(dshHome || findDshHome()).value; }\n  catch { return null; } // Optional in the cross-platform CLI diagnostic.\n}",
+      replace: "export function readThinkingEffort(dshHome, options) {\n  try { return desktopEffort(dshHome || findDshHome(), options).value; }\n  catch { return null; } // Optional in the cross-platform CLI diagnostic.\n}",
     },
     {
       file: "lib/index.js",
       required: true,
-      find: "import { readThinkingEffort, readTuning, writeThinkingEffort, writeTuning } from \"./tuning.js\";",
-      replace: "import { readThinkingEffort, readTuning, rescueTuningPatch, writeThinkingEffort, writeTuning } from \"./tuning.js\";",
+      find: "import { offStartState, readTuning, setOffStartRetry, writeThinkingEffort, writeTuning } from \"./tuning.js?settings=664\";",
+      replace: "import { offStartState, readTuning, rescueTuningPatch, setOffStartRetry, writeThinkingEffort, writeTuning } from \"./tuning.js?settings=664\";",
     },
     {
       file: "lib/index.js",

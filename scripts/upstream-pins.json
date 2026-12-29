@@ -141,6 +141,20 @@
       "tarballBytes": 2631113,
       "contentDigest": "9a66ddf8fd994c2f61b8a9322b45da2e85da101a47f26ef6f947df3fd5486cc1",
       "note": "2026-12-28 实测：正式 Release API 标 tag v1.9.4（published_at 2026-12-27T23:59:01Z）；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 479 个文件，contentDigest 由 scripts/content-digest.mjs 实算；补拒绝重试覆盖与日志脱敏、热更新版本漂移保护、桌面 Web 预设保存、手机预设布局及备份/维护锁互斥。"
+    },
+    "dsh-purge-community@1.9.5": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.5/dsh-purge-community-1.9.5.tgz",
+      "tarballSha256": "9274f91360596bf8e88b0256fbe0a6d4b94ea6738114bbb94d8862a9be727b2d",
+      "tarballBytes": 2633663,
+      "contentDigest": "7e44e03063dc2888d56d4041ad60d09cf2deed5281530db17c104e8d711e5e82",
+      "note": "2026-12-29 实测：正式 Release API 标 tag v1.9.5（published_at 2026-12-28T13:34:55Z），非草稿非预发布；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 480 个文件，contentDigest 由 scripts/content-digest.mjs 实算；首屏新增「会话容错」分组与 Off 起步 + retry，旧纯文本救援保留在详细诊断。"
+    },
+    "dsh-purge-community@1.9.6": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.6/dsh-purge-community-1.9.6.tgz",
+      "tarballSha256": "fe9bffe25853a40dd2a8ce311266e8f7ce1593c04c989dc30d1e25e110ecf440",
+      "tarballBytes": 2643549,
+      "contentDigest": "f2540bd18777f464c90e36c1d45fbc223c7f4f08df4497bd255fe16517539fd0",
+      "note": "2026-12-29 实测：正式 Release API 标 tag v1.9.6（published_at 2026-12-28T16:13:30Z），非草稿非预发布；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 481 个文件，contentDigest 由 scripts/content-digest.mjs 实算；修复 Windows 换包确认、桌面维护与预设隔离，以及桌面默认推理档的保存与撤销边界。"
     }
   },
   "reference": {
@@ -281,6 +295,18 @@
       "tag": "v1.9.4",
       "commit": "74ba8a65b3db0e5109e8c7ecc3c6f79bbe677a3b",
       "note": "2026-12-28 经 GitHub release API、官方 SHA256SUMS.txt 与 annotated tag 对象 744bd99c447c… 解引用核对；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.5": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.5",
+      "commit": "f01db5270c8c762d594e1761c886d7f7e9d136dc",
+      "note": "2026-12-29 经 GitHub release API 与 git ref 核对；tag ref 直接指向 commit；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.6": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.6",
+      "commit": "a5d1811237a7f30ea9f4c14f57f66b45fbdb4840",
+      "note": "2026-12-29 经 GitHub release API 与 git ref 核对；tag ref 直接指向 commit；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {

@@ -26,6 +26,7 @@ Make host state visible, turn repeated confirmations into one setting, and run a
 - [Updates](#updates)
 - [Uninstall and roll back](#uninstall-and-roll-back)
 - [FAQ](#faq)
+- [Acceptable use and legal notice](#acceptable-use-and-legal-notice)
 - [License and attribution](#license-and-attribution)
 
 ---
@@ -45,7 +46,7 @@ It does not change the model or your cloud account, and it does not upload promp
 
 The UI follows the DSH language setting and supports **Chinese** and **English**.
 
-> Use the red-team drill console only on machines you manage, offline targets, or environments covered by written authorization.
+> **Lawful use and strict prohibition on abuse:** This project modifies local DSH prompt, approval, and execution-boundary configuration. Use it only in environments you own or are expressly authorized to control. Unauthorized access, intrusion, interference, control, data extraction, or circumvention of security measures is strictly prohibited. See [Acceptable use and legal notice](#acceptable-use-and-legal-notice).
 
 ---
 
@@ -160,7 +161,7 @@ dsh plugin --profile <profile> add "$HOME/Downloads/dsh-purge-plus-<version>.tgz
 
 ### First run
 
-The first visit to the drill console requires an authorization confirmation. After that, the Status tab shows host compatibility, patch health, and layered self-check results; click **Apply** to write the patches.
+The first visit to the drill console requires you to confirm that you own the target or have express authorization; that confirmation does not replace actual authorization from any target owner. After that, the Status tab shows host compatibility, patch health, and layered self-check results; click **Apply** to write the patches.
 
 ### Panel tabs
 
@@ -184,6 +185,7 @@ Known limits: save allowlists through the panel. A range handwritten only in hom
 
 The drill console organizes data by **target**. Create a target on the overview tab first, then use assets, findings, evidence, scoring, and report tabs. Each session can bind its own target, so parallel sessions do not mix reports.
 
+- The drill console is only for lawfully authorized security testing. Unauthorized access, intrusion, interference, control, or data extraction is strictly prohibited.
 - Target-side entry points, tunnels, credentials, cleanup items, and evidence are stored locally under `~/.dsh/redteam/`.
 - The team board shows agent tasks and write-scope conflicts; the panel does not execute tasks on the agent's behalf.
 - The proxy pool only stores configuration and performs TCP probes; it does not change system networking or start a proxy engine.
@@ -239,6 +241,48 @@ Check that `name:` in `cordis.patch.yml` equals `dsh-purge-plus`. On a mismatch 
 
 ---
 
+## Acceptable use and legal notice
+
+> This section sets out use boundaries and risk allocation. It does not modify the open-source licenses in [License and attribution](#license-and-attribution). An open-source license grants software-use permissions; it is not permission to access any system, account, network, or data, and it does not authorize unlawful conduct. Mandatory law always prevails.
+
+### Project scope and prohibited uses
+
+dsh-purge-plus is a locally run prompt, configuration, and operations tool for DeepSeek Harness, with a red-team drill console intended for authorized security testing. It is not an official DeepSeek, dsh-purge Community, or dsh-purge safe project, and it is not endorsed or authorized by them.
+
+The following uses are strictly prohibited:
+
+1. Accessing, scanning, intruding into, interfering with, controlling, or damaging any system, account, network, device, or data without authorization or beyond the scope of authorization.
+2. Obtaining, altering, deleting, disclosing, or trading data, personal information, trade secrets, or state secrets without authorization.
+3. Circumventing identity authentication, access control, auditing, risk control, anti-cheat, or other security measures, or creating, providing, or distributing tools, tutorials, or services for those purposes.
+4. Conducting telecom or online fraud, phishing, extortion, ransomware, distributed denial-of-service attacks, malicious code activity, or other criminal or unlawful activity.
+5. Infringing intellectual property, privacy, reputation, or other lawful rights and interests.
+6. Any other use that violates the laws, administrative regulations, or departmental rules of the People's Republic of China or the laws applicable to you.
+
+Do not aid, abet, or facilitate any of the above. Violation may result in civil, administrative, or criminal liability under applicable law; where a crime is constituted, criminal liability may be pursued.
+
+The project does not authorize access to any particular target and does not create any authorization, agency, employment, or partnership relationship between you and any target owner. Upstream authors, DeepSeek, and target system owners do not grant you authorization, endorsement, or any commitment by virtue of this project.
+
+### Your responsibilities
+
+1. Use the project only on machines, accounts, targets, networks, and data that you own or are expressly authorized to use, including any required written authorization. Authorization should define the scope, duration, and methods.
+2. Comply with applicable laws and regulations, including the Cybersecurity Law, Data Security Law, Personal Information Protection Law, Criminal Law, and Civil Code of the People's Republic of China. If you use the project to provide a generative AI service to the public in mainland China, you are responsible for applicable filing, security assessment, content labeling, and other obligations.
+3. Ensure that targets, credentials, findings, evidence, reports, and other data entered into the drill console are lawfully sourced and are collected, used, stored, shared, and deleted in compliance with law. Do not unlawfully process personal information, trade secrets, or state secrets.
+4. Bear the risks of using the project. Back up, test, and obtain necessary professional review before using it in production.
+
+### Provided "as is"; limitation of liability
+
+The project is provided "AS IS" and "AS AVAILABLE", without warranties of any kind, express or implied, including merchantability, fitness for a particular purpose, non-infringement, accuracy, or uninterrupted or error-free operation. To the maximum extent permitted by applicable law, the maintainers, contributors, and copyright holders are not liable for any direct, indirect, incidental, special, consequential, or punitive damages arising out of or relating to the use of or inability to use the project, including data loss, business interruption, lost profits, third-party claims, or reputational harm.
+
+Nothing in this section excludes or limits liability that cannot be excluded or limited under applicable law (including liability for personal injury or property damage caused by intent or gross negligence, and other mandatory liability), and nothing in this section permits, tolerates, or encourages unlawful conduct.
+
+### Third-party components and abuse reports
+
+The project includes or adapts third-party open-source components. Their licenses and attribution are in [License and attribution](#license-and-attribution) and in the `LICENSE` and `NOTICE` files in the release package; you must comply with those licenses as well. Their authors do not endorse this project; their licenses and any liability are governed by those licenses and applicable law.
+
+If you believe the project is being used for unlawful or infringing activity, or if you find a security issue, contact the maintainers through this repository's GitHub Issues or Security Advisories. The maintainers may stop distributing future versions, decline support, remove links, and cooperate with competent authorities as required by law. This does not constitute approval or a warranty regarding any third party's conduct, and it does not change open-source licenses already granted.
+
+---
+
 ## License and attribution
 
 This repository is an independently maintained variant. It is not affiliated with, or endorsed by, the authors of either upstream.
@@ -259,5 +303,5 @@ The release package contains the full license texts, NOTICE files, and the per-f
 - [deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)
 
 <div align="center">
-<sub>Not an official DeepSeek project. Confirm you own or are authorized to use the target environment.</sub>
+<sub>Not an official DeepSeek project. Use only in environments you own or are expressly authorized to control. Unlawful use is strictly prohibited.</sub>
 </div>
