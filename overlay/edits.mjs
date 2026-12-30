@@ -7337,21 +7337,13 @@ export function buildEdits(repo = resolveRepo()) {
       file: "skills/redteam/web-fingerprint.md", required: true, find: "role: recon\nenabled: true\n",
       replace: "role: recon\n# [dsh-purge-plus] Safe classification metadata; Community description/whenToUse remain authoritative.\ncategory: 侦察\ntags: [web, fingerprint, httpx]\nenabled: true\n",
     },
-    // FE-6 全量本地化：h2 包装 + 文本词典注册 + 非 React 文案与法律声明。
-    {
-      file: "client.js", required: true,
-      find: "  const h2 = import_react2.default.createElement;",
-      replace: "  const h2 = __dshppWrapCreate(import_react2.default.createElement);",
-    },
+    // FE-6 全量本地化：文本词典注册与 Plus 注入文本。
+    // Community 1.9.10 的 drill.js 与 auth.js 已各自加入英文文本包装/文案；
+    // 不再重复包裹 drill createElement 或替换 auth legal HTML。
     {
       file: "client.js", required: true,
       find: "  setTranslate(t);\n",
       replace: "  setTranslate(t); /* [dsh-purge-plus] l10n */\n  guard(\"text locale register\", () => ctx.effect(() => ctx.locale.register(\"dsh-purge-text\", { zh: __dshppZhText, en: __dshppEnText })));\n  __dshppSetTextTranslator(guard(\"text locale bind\", () => ctx.locale.bind(\"dsh-purge-text\")));\n",
-    },
-    {
-      file: "client.js", required: true,
-      find: "        dangerouslySetInnerHTML: { __html: AUTH_LEGAL_HTML }",
-      replace: "        dangerouslySetInnerHTML: { __html: __dshppTrHtml(AUTH_LEGAL_HTML) }",
     },
     // ══ redo-20261216 主代理复核确认缺陷整改 ══
     // redo-20261216: multi-tier helper
@@ -8854,8 +8846,8 @@ export function buildEdits(repo = resolveRepo()) {
     replace: "const selfPackage = readJSON(path.join(ROOT, \"package.json\"));\nconst hostReleases = selfPackage?.dsh?.compatibility?.dshReleases;\nconst plusDshCompat = selfPackage?.plus?.dshCompat;",
   }, {
     file: "lib/community.js", required: true,
-    find: "  const kernelQualified = !mixed\n    && !!version\n    && version === promptVersion\n    && (QUALIFIED_HOST_VERSIONS.includes(version) || desktopRc || webRc);",
-    replace: "  const candidateVersion = plusDshCompat?.claim === \"candidate\" && plusDshCompat?.host === version;\n  const kernelQualified = !mixed\n    && !!version\n    && version === promptVersion\n    && (QUALIFIED_HOST_VERSIONS.includes(version) || (!candidateVersion && (desktopRc || webRc)));",
+     find: "  const kernelQualified = !mixed && !invalidCli\n    && !!version\n    && version === promptVersion\n    && (QUALIFIED_HOST_VERSIONS.includes(version) || desktopRc || webRc);",
+     replace: "  const candidateVersion = plusDshCompat?.claim === \"candidate\" && plusDshCompat?.host === version;\n  const kernelQualified = !mixed && !invalidCli\n    && !!version\n    && version === promptVersion\n    && (QUALIFIED_HOST_VERSIONS.includes(version) || (!candidateVersion && (desktopRc || webRc)));",
   }, {
     file: "lib/community.js", required: true,
     find: "    family_qualified: familyQualified,\n    qualified,",

@@ -7,6 +7,7 @@ node_modules/
 # 本机安装/构建产物：不属于源码
 .install-backup-*/
 *.tgz
+!vendor/community/vendor/dsh-liangshen-0.4.35.tgz
 *.bak
 ._*
 

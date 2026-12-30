@@ -176,6 +176,13 @@
       "tarballBytes": 2653178,
       "contentDigest": "d52c8fa6c8d744f317b7944d59602569e882ae01c311df86c3b9380ad7076bd5",
       "note": "2026-12-30 实测：正式 Release API 标 tag v1.9.9（published_at 2026-12-30T02:52:41Z），非草稿非预发布；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 484 个文件，contentDigest 由 scripts/content-digest.mjs 实算；适配 DSH Desktop 0.4.0-rc.2（含官方 stable 签名原生模块与 Windows 运行时记录），并修复 splitOwnerMatches 仅核对首条替换规则导致 #55/#87/#88 升级误判。"
+    },
+    "dsh-purge-community@1.9.10": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.10/dsh-purge-community-1.9.10.tgz",
+      "tarballSha256": "b9f9ef819d44f7fcb7de99ebd6a6b4789c560250617e0e954ec8048371aedf62",
+      "tarballBytes": 2697823,
+      "contentDigest": "a6f5168625c4a24b563227b415263979a78ab77ba59a77653e66f9f4a8154097",
+      "note": "2026-12-30 实测：正式 Release API/tag v1.9.10 指向 a4bdb50976610931a71d2a498f7f917fc019b92e，非草稿非预发布；GitHub API digest、SHA256SUMS.txt 与本地归档 SHA-256 一致；485 个文件，contentDigest 由 scripts/content-digest.mjs 实算。源码差分 14 commits / 57 paths；含旧版升级后直接切 allowlist 的备份/owner 复核、桌面壳/CLI/内核版本一致性诊断、完整英文 UI，并记录 0.4.1-alpha.1 会话模式。Plus 的 DSH 范围仍由 build.mjs 单独覆盖。"
     }
   },
   "reference": {
@@ -346,6 +353,12 @@
       "tag": "v1.9.9",
       "commit": "a26cfecbac26fc91cf76607ff886cbc3efc2270e",
       "note": "2026-12-30 经 GitHub release API 与 git ls-remote 核对；annotated tag 对象 e89355dd082d4b17af5784c7e74c870b2d2a5c63 解引用为 a26cfecbac26fc91cf76607ff886cbc3efc2270e；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.10": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.10",
+      "commit": "a4bdb50976610931a71d2a498f7f917fc019b92e",
+      "note": "2026-12-30 经 GitHub Release、annotated tag API 与 master HEAD 核对；tag 对象 d9db188ef340649f8984380b2277d02a3270e059 解引用为当前正式发布 commit；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {
