@@ -31,6 +31,7 @@ import { installSandboxFollow } from "./sandbox-follow.js";
 import { installRegionGate } from "./net-scope-gate.js";
 import { ensureRedteamRuntime } from "./redteam/bootstrap-runtime.js";
 import { registerAnchor } from "./anchor.js";
+import { installSafe3Features } from "./safe3/features.js";
 
 /**
  * @param {object} ctx   cordis 上下文
@@ -140,6 +141,17 @@ export function installPlusCapabilities(ctx, cfg = {}) {
       ctx.effect(() => off);
     }
     return off;
+  });
+
+  /* ── 7. Safe 3.0 追平能力（reminder 在 prompt 段单独注册）─────────
+   * 会话自适应 / 出站转写 / 同轮拒答重抽 / 成品自动落盘。每项独立
+   * try/catch；宿主缺少对应事件时模块自己降级为 supported:false。 */
+  attempt("safe3", () => {
+    const safe3 = installSafe3Features(ctx, cfg);
+    if (safe3?.failed?.length) {
+      for (const item of safe3.failed) failed.push({ name: `safe3:${item.name}`, error: item.error });
+    }
+    return safe3;
   });
 
   if (failed.length) {

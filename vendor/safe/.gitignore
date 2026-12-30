@@ -1,7 +1,7 @@
 # 不上传
 node_modules/
-*.tgz
 /intel/
+*.tgz
 npm-debug.log*
 *.log
 .DS_Store
@@ -23,6 +23,8 @@ choirboy-prompt/
 /choirboy-prompt/
 _archive/
 频道推广手册/
+_tmp/
+_tools/
 
 # 提示词原文只在本地维护，任何形式都不进仓库
 lib/default-prompt-inject.md
@@ -85,4 +87,10 @@ id_rsa
 id_dsa
 id_ecdsa
 id_ed25519
-/cc-purge/
+
+# Spec Kit 工作产物，不进仓库也不入包
+specs/
+.specify/
+
+# 本機測試，不進倉庫也不入包
+test/

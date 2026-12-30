@@ -366,6 +366,34 @@ CREATE TABLE IF NOT EXISTS host_finding (
   created_at TEXT
 );
 
+/* 作战计划：每个靶标一份（id 固定 1）。campaign-planning 的产出落这里。
+   为什么必须落库：计划只活在对话里时，上下文一压缩/会话一换，指挥端就再也
+   没法核对"哪条假设证实/证伪"，也无法按失败信号重排。 */
+CREATE TABLE IF NOT EXISTS plan (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  goal TEXT,                -- 本次演练的一句话目标
+  scope_notes TEXT,         -- 范围白名单补充说明（T0/T1/T2 取舍）
+  timebox TEXT,             -- 时间盒（例如 48h / 分轮次）
+  deadline TEXT,            -- 结构化截止时间（ISO）；只有它能让系统判断“时间盒已过”
+  noise_budget TEXT,        -- 噪声预算（禁止爆破的段、限速、时间窗）
+  stop_conditions TEXT,     -- 停止条件（触发封禁/锁定/告警即停）
+  note TEXT,
+  updated_at TEXT, updated_by TEXT
+);
+
+/* 攻击假设：入口 → 前置条件 → 预期证据 → 失败信号 → 替代路径。
+   status：open（待验证）| confirmed（证实）| refuted（证伪）| abandoned（放弃） */
+CREATE TABLE IF NOT EXISTS hypothesis (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  entry TEXT, precondition TEXT, expected_evidence TEXT,
+  failure_signal TEXT, alternative TEXT,
+  status TEXT DEFAULT 'open',
+  note TEXT, asset_id INTEGER,
+  created_at TEXT, updated_at TEXT, created_by TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_hypothesis_status ON hypothesis(status);
+
 /* 执行智能体的结构化回报（原型 Report 词汇）。每次子会话收尾写一条：
    status = progress|waiting|ready|blocked|failed|dropped，
    needs = 等人给的东西（key/vps/scope/credential/tool）。
@@ -384,10 +412,7 @@ CREATE TABLE IF NOT EXISTS agent_report (
   /* 这一条已经被主会话/人处理过了（问到了答案、派了新活、或确认作废）。
      没有这一列，一条 waiting 回报就是永生的：队列每轮都重新把它算成"有人在等"，
      同一段提示词就会无限次被重新生成、重新发进对话。 */
-  acknowledged_at TEXT,
-  /* 官方共享任务板上的任务号（如 task-3）。任务号只在根会话内唯一，
-     任务板读取时还会与根会话/靶标绑定一起组成关联键。 */
-  team_task_id TEXT
+  acknowledged_at TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_agent_report_session ON agent_report(session_id);
 CREATE INDEX IF NOT EXISTS ix_agent_report_parent ON agent_report(parent_session, id);
@@ -570,6 +595,8 @@ export function migrate(db) {
     try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`) } catch { /* 并发迁移时忽略 */ }
     return true
   }
+  /* 计划表可能是旧版创建的（没有 deadline 列）：补列，老靶标无需重建。 */
+  ensure('plan', 'deadline', 'TEXT')
   ensure('vuln', 'target', 'TEXT')
   ensure('vuln', 'found_by_agent', 'TEXT')
   ensure('vuln', 'found_at', 'TEXT')
@@ -608,7 +635,6 @@ export function migrate(db) {
   /* 回报的"已处理"标记：见 agent_report 建表注释。老库补列后全部为 NULL，
      等价于"都还没处理"——与升级前的行为一致，不会把历史队列静默清空。 */
   ensure('agent_report', 'acknowledged_at', 'TEXT')
-  ensure('agent_report', 'team_task_id', 'TEXT')
   /* 得分点按《突破入侵类得分规则》重构（v0.11.0）：
      rule/tier/cap/dedup_scope 承载"规则号 + 档位 + 该规则上限 + 计分口径"。
      老库补列后由 seedScorePoints() 做一次性迁移（旧默认点转 legacy 停用，新增 25 条规则的得分点），
@@ -733,8 +759,7 @@ export function migrate(db) {
       needs TEXT,
       summary TEXT,
       created_at TEXT,
-      acknowledged_at TEXT,
-      team_task_id TEXT
+      acknowledged_at TEXT
     )`,
   ]) {
     try { db.exec(ddl) } catch { /* 表已存在或并发建表，忽略 */ }

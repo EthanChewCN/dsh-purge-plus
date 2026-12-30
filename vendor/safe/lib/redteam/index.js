@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readPresetDefinition } from './preset-composition.js'
 import { installTeamMode } from './team-mode.js'
-import { holdOwnedPresetAlive, scheduleOwnedSelectedDefaultSweep } from '../preset-default.js'
+import { clearOwnedSelectedDefault } from '../preset-default.js'
 
 /** Cordis 插件名。 */
 export const name = 'dsh-purge-safe-redteam'
@@ -24,6 +24,58 @@ export const inject = []
 /** 模式下拉里的预设 id（目录名 / registry id）。 */
 const REDTEAM_PRESET_ID = 'redteam'
 
+/**
+ * 执行角色的预设（`redteam-worker` 系列）。
+ *
+ * 为什么是独立预设：DSH 0.2.1 起 `dsh-tool-subagent` 不再接受 `persona` /
+ * `toolFilter`（写了会在 apply() 直接抛错），子会话的人设与工具集必须由一个
+ * 独立 Agent Preset 提供，再用主预设的 `tool-subagent.agentPreset` 选中。
+ *
+ * `id` 是注册进 registry 的 id，`profile` 是传给 `dsh-purge-safe/redteam/tools`
+ * 的裁剪开关（见 tools.js 的 PROFILE_EXCLUDES）。`profile: ''` = 不裁剪（全工具）。
+ *
+ * 顺序即 registry 里的注册顺序，也决定模式下拉里的展示顺序。
+ *
+ * `label` / `profile` 与 `desc` 是**权威副本**：`_tools/gen-workers.mjs` 的 `ROLES`
+ * 表也各持一份（那份是「提取上游时」用的）。两张表必须一致 —— 由
+ * `test/redteam-core.mjs` 断言渲染结果守住漂移，不靠 import 互相耦合
+ * （本模块刻意不引 `store-core.js`：那会经 `tools.js` 把 `node:sqlite` 拉进加载链）。
+ *
+ * `label` 的取值规则是 `ROLE_TITLES[profile] + '执行角色'`（基座特例为「执行角色」），
+ * 权威源是 `lib/redteam/store-core.js` 的 `ROLE_TITLES`。
+ */
+/* 执行角色预设表 —— 运行期的**唯一权威源**。
+   `order` 必须在这里：它被 `renderWorkerPreset` 写进 `preset.yml`，而
+   `preset-composition.js:376` 对 `order` 有硬校验（非 number 直接抛
+   `CompositionError`），所以缺字段会让整份预设注册失败。
+   顺序 90–96 与上游 `cordis.patch.yml` 的 7 个 `preset-*` 块一致；
+   `_tools/gen-workers.mjs` 的 ROLES 表是它的开发期对照副本，漂移由
+   test/redteam-core.mjs 守住。 */
+const WORKER_PRESETS = [
+  { id: 'redteam-worker', dir: 'worker', title: '红队执行角色', label: '执行角色', profile: '', order: 90,
+    desc: '红队主会话派活时自动选用的执行角色预设（信息收集 / 资产梳理 / 漏洞发现 / 漏洞利用 / 内网信息收集 / 内网渗透）。不含任何委派工具，请不要手动选择。' },
+  { id: 'redteam-worker-recon', dir: 'worker-recon', title: '红队执行角色 · 信息收集', label: '信息收集执行角色', profile: 'recon', order: 91,
+    desc: '红队主会话派活时自动选用的信息收集执行预设（按角色裁剪工具），请不要手动选择。' },
+  { id: 'redteam-worker-assess', dir: 'worker-assess', title: '红队执行角色 · 资产梳理', label: '资产梳理执行角色', profile: 'assess', order: 92,
+    desc: '红队主会话派活时自动选用的资产梳理执行预设（按角色裁剪工具），请不要手动选择。' },
+  { id: 'redteam-worker-vuln-scan', dir: 'worker-vuln-scan', title: '红队执行角色 · 漏洞发现', label: '漏洞发现执行角色', profile: 'vuln-scan', order: 93,
+    desc: '红队主会话派活时自动选用的漏洞发现执行预设（按角色裁剪工具），请不要手动选择。' },
+  { id: 'redteam-worker-exploit', dir: 'worker-exploit', title: '红队执行角色 · 漏洞利用', label: '漏洞利用执行角色', profile: 'exploit', order: 94,
+    desc: '红队主会话派活时自动选用的漏洞利用执行预设（按角色裁剪工具），请不要手动选择。' },
+  { id: 'redteam-worker-internal-recon', dir: 'worker-internal-recon', title: '红队执行角色 · 内网信息收集', label: '内网信息收集执行角色', profile: 'internal-recon', order: 95,
+    desc: '红队主会话派活时自动选用的内网信息收集执行预设（按角色裁剪工具），请不要手动选择。' },
+  { id: 'redteam-worker-internal', dir: 'worker-internal', title: '红队执行角色 · 内网渗透', label: '内网渗透执行角色', profile: 'internal', order: 96,
+    desc: '红队主会话派活时自动选用的内网渗透执行预设（按角色裁剪工具），请不要手动选择。' },
+]
+
+/* 模板里的整行占位标记（`presets/redteam/workers/_template/agent.cordis.yml`）。 */
+const WORKER_LABEL_MARK = '{{WORKER_LABEL}}'
+const WORKER_PROFILE_MARK = '{{WORKER_PROFILE_BLOCK}}'
+
+/* 导出给回归测试用：测试直接遍历运行期那张表，避免在测试里再抄一份。
+   表被改动而渲染逻辑没跟上时，测试会立刻报出。 */
+export { WORKER_PRESETS }
+
 /** 插件根目录（lib/redteam → 上两级）。 */
 export function packagePaths() {
   const root = fileURLToPath(new URL('../..', import.meta.url))
@@ -31,6 +83,8 @@ export function packagePaths() {
     root,
     presets: join(root, 'presets'),
     presetDir: join(root, 'presets', 'redteam'),
+    /* 执行角色预设源目录（每个子目录一份 agent.cordis.yml + preset.yml）。 */
+    workerPresetDir: join(root, 'presets', 'redteam', 'workers'),
     skills: join(root, 'skills', 'redteam'),
     setupScript: join(root, 'scripts', 'redteam-setup.sh'),
   }
@@ -658,6 +712,24 @@ function insertWorkflowPtcInGroup(text) {
   }
 }
 
+/** 清理旧版误写进 preset.yml 的 Cordis 工具行。preset.yml 只允许显示元数据。 */
+export function sanitizePresetMetadata(text) {
+  const src = String(text || '')
+  const lines = src.split(/\r?\n/)
+  const out = []
+  let changed = false
+  for (let i = 0; i < lines.length; i += 1) {
+    if (!/^\s*- id: tool-schedule\s*$/.test(lines[i])) {
+      out.push(lines[i])
+      continue
+    }
+    changed = true
+    while (out.length > 0 && (/^\s*$/.test(out.at(-1)) || /^\s*#.*(?:定时提醒|子会话调用)/.test(out.at(-1)))) out.pop()
+    while (i + 1 < lines.length && /^\s+/.test(lines[i + 1])) i += 1
+  }
+  return { text: out.join('\n').replace(/\s+$/, '') + '\n', changed }
+}
+
 /**
  * 红队要排程工具。宿主 web 层常驻 dsh-schedule 服务，模型侧四个工具行由预设挂载；
  * 官方 standard / cordis / ptc 预设都有，红队原来没有 —— 结果是"官方能排程、红队不能"。
@@ -789,24 +861,18 @@ function samePath(a, b) {
   return String(a || '').replace(/\\/g, '/').toLowerCase() === String(b || '').replace(/\\/g, '/').toLowerCase()
 }
 
-/** 只移除旧安装器误写的完整工具块，保留用户元数据和换行风格。 */
-function repairPresetMetadata(targetDir, log) {
-  const file = join(targetDir, 'preset.yml')
+function repairPresetMetadataFile(presetDir, log) {
+  const fp = join(presetDir, 'preset.yml')
   let text
-  try { text = readFileSync(file, 'utf8') } catch { return false }
-  let next = text
-  for (const nl of ['\r\n', '\n']) {
-    const block = (SCHEDULE_ROW_BLOCK + '\n').replace(/\n/g, nl)
-    next = next.split(block).join('')
-  }
-  if (next === text) return false
-  writeFileSync(file, next, 'utf8')
-  log(`${file}：已清理旧安装器误写的 tool-schedule 工具块（用户元数据保留）`)
+  try { text = readFileSync(fp, 'utf8') } catch { return false }
+  const repaired = sanitizePresetMetadata(text)
+  if (!repaired.changed) return false
+  writeFileSync(fp, repaired.text, 'utf8')
+  log(`${fp}：已移除误写进元数据文件的 tool-schedule 行`)
   return true
 }
 
 function repairExistingPresetFile(presetFile, log) {
-  const metadataChanged = repairPresetMetadata(dirname(presetFile), log)
   let text
   try {
     text = readFileSync(presetFile, 'utf8')
@@ -837,12 +903,12 @@ function repairExistingPresetFile(presetFile, log) {
     if (notes.length) log(`${presetFile}：${notes.join('；')}`)
   }
   const targetDir = dirname(presetFile)
+  const metadata = repairPresetMetadataFile(targetDir, log)
   const anchor = syncAnchorGate(targetDir)
   if (anchor === 'inserted') log(`已把锚点门补进现有预设 ${targetDir}（其余内容保留）`)
   else if (anchor === 'updated') log(`已更新锚点门脚本 ${targetDir}`)
   else if (anchor === 'config-updated') log(`已同步锚点门配置 ${targetDir}`)
   const repaired = [
-    metadataChanged ? 'metadata' : null,
     rendered.changed ? rendered.reason : null,
     tools.changed ? 'tools-package' : null,
     delegation.strippedToolFilter ? 'toolFilter' : null,
@@ -853,6 +919,7 @@ function repairExistingPresetFile(presetFile, log) {
     delegation.waitGuidanceFixed ? 'wait-guidance' : null,
     delegation.listAgentsDisabled ? 'list-agents' : null,
     delegation.delegationChanged ? 'delegation' : null,
+    metadata ? 'preset-metadata' : null,
     anchor === 'inserted' ? 'anchor-gate' : null,
     anchor === 'updated' ? 'anchor-script' : null,
     anchor === 'config-updated' ? 'anchor-config' : null,
@@ -864,14 +931,100 @@ function writePresetTemplate(target, log, skillCount, bundledPath) {
   const paths = packagePaths()
   mkdirSync(target, { recursive: true })
   for (const file of readdirSync(paths.presetDir)) {
+    if (file === 'workers') continue /* 子目录：执行角色预设，单独落地 */
     const text = readFileSync(join(paths.presetDir, file), 'utf8')
     let rendered = renderToolsPackage(renderSkillsDir(text).text).text
     if (file === 'agent.cordis.yml') rendered = repairDelegation(rendered).text
+    if (file === 'preset.yml') rendered = sanitizePresetMetadata(rendered).text
     rendered = rendered.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
     writeFileSync(join(target, file), rendered, 'utf8')
   }
   syncAnchorGate(target)
+  writeWorkerPresetTemplates(log, skillCount, bundledPath)
   log(`预设已安装到 ${target}（随包技能 ${skillCount} 个，目录 ${bundledPath}）`)
+}
+
+/**
+ * 由「唯一正文模板 + 角色表」渲染出一份执行角色预设。
+ *
+ * 7 个执行角色预设的正文**逐字相同**（实测两两真 diff 恰好 1 行：人设首行的角色标签；
+ * 除基座外的 6 份另带 `config:/profile:` 两行）。所以源目录只留一份模板
+ * （`workers/_template/agent.cordis.yml`），落盘时按角色注入这两处差异。
+ *
+ * 纯函数：不读不写 `$DSH_HOME`。这样测试可以直接渲染并与黄金参照逐字节比对，
+ * 不必真的落盘 —— FR-010 的「语义等价」因此可以用**字节相等**证明。
+ *
+ * @param role - `WORKER_PRESETS` 里的一项（用 `label` / `title` / `desc` / `profile` / `order`）。
+ * @param templateText - 模板原文。
+ * @returns `{ agent, preset }` 两份文件的内容。
+ */
+export function renderWorkerPreset(role, templateText) {
+  const profile = String(role.profile ?? '').trim()
+  /* `order` 缺了就产出字面量 `order: undefined`，而 preset-composition.js:376
+     对 `order` 有硬校验（非 number 抛 CompositionError）—— 整份预设会注册失败。
+     所以这里**拒绝**渲染，把缺陷停在源头而不是写进用户目录。 */
+  if (!Number.isFinite(role.order)) {
+    throw new Error(`worker preset ${role.id ?? role.dir}: order 必须是有限数字，收到 ${String(role.order)}`)
+  }
+  const rows = []
+  for (const line of templateText.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n')) {
+    if (line.includes(WORKER_LABEL_MARK)) {
+      rows.push(line.split(WORKER_LABEL_MARK).join(role.label))
+      continue
+    }
+    if (line.trim() === WORKER_PROFILE_MARK) {
+      /* 空 profile = 基座，不裁剪：整块**移除**，不能留 `profile: ` 空值
+         （空串会被当成一个叫空名的档，与「缺省 all」语义不同）。 */
+      if (!profile) continue
+      const indent = /^(\s*)/.exec(line)[1]
+      rows.push(indent + 'config:', indent + '  profile: ' + profile)
+      continue
+    }
+    rows.push(line)
+  }
+  const agent = rows.join('\n')
+  const preset = 'name: ' + role.title + '\ndescription: ' + role.desc + '\norder: ' + role.order + '\n'
+  return { agent, preset }
+}
+
+/**
+ * 落地执行角色预设（`redteam-worker` 系列）。
+ *
+ * 每个预设一个独立目录：`$DSH_HOME/.agent-presets/<id>/`，里面有
+ * `agent.cordis.yml` + `preset.yml`。宿主按目录发现，插件再按 id 注册进 registry。
+ *
+ * 与主预设一样，只做渲染（技能目录 / 工具包名），不整份覆盖用户已改的副本：
+ * 已存在且内容一致 → 不动；内容不同 → 只在「源模板比副本新」时覆盖。
+ * 但 worker 预设是插件的内部件（用户不该手改），所以这里采取「源为准」：
+ * 只要和源渲染结果不同就覆盖，保证随包升级后角色工具集跟着更新。
+ *
+ * 缺 `workers/` 源目录时不报错也不阻塞 —— 老包 / 打包裁剪过的包可能没有它，
+ * 那就只是没有按角色裁剪的预设，主预设仍能跑（子会话继承父预设）。
+ */
+function writeWorkerPresetTemplates(log, skillCount, bundledPath) {
+  const paths = packagePaths()
+  const templatePath = join(paths.workerPresetDir, '_template', 'agent.cordis.yml')
+  if (!existsSync(templatePath)) return { action: 'missing', written: 0 }
+  const template = readFileSync(templatePath, 'utf8')
+  const root = userPresetRoot()
+  let written = 0
+  for (const preset of WORKER_PRESETS) {
+    const { agent, preset: meta } = renderWorkerPreset(preset, template)
+    const target = join(root, preset.id)
+    mkdirSync(target, { recursive: true })
+    for (const [file, text] of [['agent.cordis.yml', agent], ['preset.yml', meta]]) {
+      const rendered = renderToolsPackage(renderSkillsDir(text).text).text
+        .replace(/\r\n/g, '\n').replace(/\r/g, '\n')
+      const dest = join(target, file)
+      let same = false
+      try { same = readFileSync(dest, 'utf8') === rendered } catch { same = false }
+      if (same) continue
+      writeFileSync(dest, rendered, 'utf8')
+      written += 1
+    }
+  }
+  if (written > 0) log(`执行角色预设已安装（${WORKER_PRESETS.length} 个，技能 ${skillCount} 个，目录 ${bundledPath}）`)
+  return { action: written > 0 ? 'updated' : 'kept', written }
 }
 
 /**
@@ -945,6 +1098,9 @@ function installPresetBody(options = {}) {
       }
     }
     log(`已存在用户自己的预设 ${primaryDir}，保留不动（要覆盖：REDTEAM_PRESET_REFRESH=1 启动一次）`)
+    /* 主预设保留用户副本，但执行角色预设是插件内部件（用户不该手改），
+       每轮都要落地，否则随包升级后角色工具集会停在旧版。 */
+    writeWorkerPresetTemplates(log, skillCount, bundled.path)
     return { action: 'kept', dir: primaryDir, skillsDir: bundled.path, skills: skillCount }
   }
 
@@ -1001,6 +1157,8 @@ export function apply(ctx) {
   writeStatus({ ok: false, phase: 'apply-start', skillsDir: result.skillsDir, presetDir: result.dir })
 
   let releaseDeclared
+  /** 执行角色预设的 dispose 句柄（与主预设分开存，便于单独清理）。 */
+  const workerDeclared = []
   let closed = false
   const softRegistry = () => {
     try {
@@ -1015,6 +1173,13 @@ export function apply(ctx) {
   const undeclare = async () => {
     const dispose = releaseDeclared
     releaseDeclared = undefined
+    /* 执行角色预设一并撤下：先撤 worker 再撤主预设，避免主预设还引用着已注销的 id。 */
+    while (workerDeclared.length > 0) {
+      const one = workerDeclared.pop()
+      try { await one() } catch (error) {
+        ctx.logger?.warn?.('redteam-mode: undeclare worker preset failed: %s', error?.message || String(error))
+      }
+    }
     if (!dispose) return
     try { await dispose() } catch (error) {
       ctx.logger?.warn?.('redteam-mode: undeclare failed: %s', error?.message || String(error))
@@ -1029,6 +1194,17 @@ export function apply(ctx) {
       ? join(userPresetRoot(), 'redteam')
       : paths.presetDir
     return readPresetDefinition(REDTEAM_PRESET_ID, readyDir)
+  }
+  /**
+   * 执行角色预设的声明。主预设 `tool-subagent.agentPreset` 会引用它们，
+   * 没注册就等于 `mount()` 抛 `agent-preset/not-found`，子智能体一个都派不出去。
+   * 读不到源目录时返回 null —— 缺预设只影响「按角色裁剪工具」，不挡主预设。
+   */
+  const buildWorkerDefinition = (preset) => {
+    const fromDisk = join(userPresetRoot(), preset.id)
+    const readyDir = existsSync(join(fromDisk, 'agent.cordis.yml')) ? fromDisk : null
+    if (readyDir === null) return null
+    return readPresetDefinition(preset.id, readyDir)
   }
   const registerOnce = (registry) => {
     let definition
@@ -1074,6 +1250,33 @@ export function apply(ctx) {
         })
         if (broken) ctx.logger?.warn?.('redteam-mode: declared but broken: %s', broken)
         else ctx.logger?.info?.('redteam-mode: declared for mode dropdown: %s', current.name || REDTEAM_PRESET_ID)
+        /* 主预设注册完再注册执行角色预设。worker 出问题不该把主预设一起拖垮：
+           单独 try/catch，缺一个就少一个裁剪档，主预设照常可用。 */
+        const workerBroken = []
+        for (const preset of WORKER_PRESETS) {
+          let def = null
+          try {
+            def = buildWorkerDefinition(preset)
+          } catch (error) {
+            workerBroken.push(`${preset.id}: read ${error?.message || String(error)}`)
+            continue
+          }
+          if (def === null) continue
+          try {
+            const dispose = await registry.register(def)
+            workerDeclared.push(dispose)
+          } catch (error) {
+            workerBroken.push(`${preset.id}: ${error?.message || String(error)}`)
+          }
+        }
+        writeStatus({
+          workerPresets: WORKER_PRESETS.length,
+          workerRegistered: workerDeclared.length,
+          ...(workerBroken.length ? { workerBroken: workerBroken.join(' / ') } : {}),
+        })
+        if (workerBroken.length) {
+          ctx.logger?.warn?.('redteam-mode: 执行角色预设未全部注册：%s', workerBroken.join(' / '))
+        }
       })
       .catch((error) => {
         writeStatus({ ok: false, phase: 'register-failed', error: error?.message || String(error) })
@@ -1082,9 +1285,6 @@ export function apply(ctx) {
   }
 
   ctx.effect(() => {
-    // 登记"本进程里还有一个实例活着"。热重载会先 dispose 再 apply，
-    // 只有真停用（没有新的 apply 补上）时计数才会归零。
-    const releaseHold = holdOwnedPresetAlive('redteam')
     let tries = 0
     const tick = () => {
       if (closed) return true
@@ -1122,10 +1322,7 @@ export function apply(ctx) {
       if (timer) clearInterval(timer)
       if (stop) clearTimeout(stop)
       void undeclare()
-      releaseHold()
-      // 回收期只排延迟复查：热重载（patchReload: live）也会走到这里，
-      // 当场清 selectedDefault 会把用户选的「红队模式」默认值改回 standard。
-      try { scheduleOwnedSelectedDefaultSweep({ ctx }) } catch { /* 清默认失败不挡停用 */ }
+      try { clearOwnedSelectedDefault({ ctx }) } catch { /* 清默认失败不挡停用 */ }
     }
   }, 'dsh-purge-safe-redteam: declare agent preset')
 

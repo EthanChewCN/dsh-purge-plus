@@ -5,5 +5,6 @@
   "repo": "dsh-purge-plus",
   "assetPrefix": "dsh-purge-plus",
   "packageName": "dsh-purge-plus",
-  "revision": 470
+  "revision": 475,
+  "version": "0.2.4"
 }

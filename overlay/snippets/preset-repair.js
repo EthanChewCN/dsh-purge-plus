@@ -122,6 +122,78 @@ function disableSubagentModelSelection(text) {
   return { text: next, changed }
 }
 
+/* [dsh-purge-plus] Safe 3.0 的 worker 预设：旧主预设没有 agentPreset/allowedAgentPresets，
+   子会话会继承主预设并继续看见委派工具。这里只给 spawn 的 subagent 块补默认 worker
+   与 7 个允许项；已有任一项的用户配置不覆盖。 */
+const WORKER_PRESET_IDS = [
+  "redteam-worker",
+  "redteam-worker-recon",
+  "redteam-worker-assess",
+  "redteam-worker-vuln-scan",
+  "redteam-worker-exploit",
+  "redteam-worker-internal-recon",
+  "redteam-worker-internal",
+]
+
+function enableWorkerPresetSelection(text) {
+  const src = String(text || "")
+  const idLine = "- id: tool-subagent"
+  let next = src
+  let changed = false
+  let from = 0
+  while (from < next.length) {
+    const at = next.indexOf(idLine, from)
+    if (at < 0) break
+    const endId = at + idLine.length
+    const ch = next[endId] || "\n"
+    if (ch !== "\n" && ch !== "\r" && ch !== " " && ch !== "\t") {
+      from = endId
+      continue
+    }
+    const rest = next.slice(endId)
+    const endRel = rest.search(/\n[ \t]*- id: /)
+    const block = endRel < 0 ? rest : rest.slice(0, endRel)
+    if (!/toolName:\s*(?:subagent\b|['"]subagent['"])/.test(block)) {
+      from = endId + block.length
+      continue
+    }
+    if (/^[ \t]*agentPreset\s*:/m.test(block) || /^[ \t]*allowedAgentPresets\s*:/m.test(block)) {
+      from = endId + block.length
+      continue
+    }
+    const anchor = block.match(/^([ \t]+)(?:modelSelectionSettings|backgroundMode|toolName)\s*:[^\n]*/m)
+    if (!anchor) {
+      from = endId + block.length
+      continue
+    }
+    const indent = anchor[1]
+    const additions = [
+      `${indent}agentPreset: redteam-worker`,
+      `${indent}allowedAgentPresets:`,
+      ...WORKER_PRESET_IDS.map((id) => `${indent}  - ${id}`),
+    ].join("\n")
+    const patched = block.replace(anchor[0], `${anchor[0]}\n${additions}`)
+    next = next.slice(0, endId) + patched + next.slice(endId + block.length)
+    changed = true
+    from = endId + patched.length
+  }
+  return { text: next, changed }
+}
+
+const WORKER_GUIDANCE_MARK = "传 \\`agent_preset\\`"
+const WORKER_GUIDANCE_LINE = "- 派活时在 \\`subagent\\` 里传 \\`agent_preset\\` 选择按角色裁剪工具的 worker 预设：\\`recon\\`→\\`redteam-worker-recon\\`、\\`assess\\`→\\`redteam-worker-assess\\`、\\`vuln-scan\\`→\\`redteam-worker-vuln-scan\\`、\\`exploit\\`→\\`redteam-worker-exploit\\`、\\`internal-recon\\`→\\`redteam-worker-internal-recon\\`、\\`internal\\`→\\`redteam-worker-internal\\`；不传则用默认 \\`redteam-worker\\`（全部执行工具，仍无委派工具）。"
+
+function insertWorkerPresetGuidance(text) {
+  const src = String(text || "")
+  if (src.includes(WORKER_GUIDANCE_MARK)) return { text: src, changed: false }
+  const lines = src.split(/\r?\n/)
+  const at = lines.findIndex((line) => line.includes("redteamRole: <code>") && line.includes("subagent"))
+  if (at < 0) return { text: src, changed: false }
+  const indent = (lines[at].match(/^([ \t]*)/) || ["", ""])[1]
+  lines.splice(at + 1, 0, indent + WORKER_GUIDANCE_LINE)
+  return { text: lines.join("\n"), changed: true }
+}
+
 /**
  * 红队指挥提示词里"团队任务板 / 等待"这两段。它们跟 Team 开关和 tool-schedule
  * 成对出现：没有共享任务板就别让模型去找 `team_task_*`（工具缺席会踩空），
@@ -469,6 +541,12 @@ function repairDelegation(text) {
   const locked = disableSubagentModelSelection(next)
   if (locked.changed) { next = locked.text; changed = true }
 
+  const workers = enableWorkerPresetSelection(next)
+  if (workers.changed) { next = workers.text; changed = true }
+
+  const workerGuidance = insertWorkerPresetGuidance(next)
+  if (workerGuidance.changed) { next = workerGuidance.text; changed = true }
+
   /* 组合修复要读宿主实际装了哪些包，所以依赖 workflowCapCtx（installPreset 传入）。 */
   const composition = repairComposition(next)
   if (composition.changed) { next = composition.text; changed = true }
@@ -490,6 +568,8 @@ function repairDelegation(text) {
     delegationChanged: core.changed,
     strippedToolFilter: stripped.changed,
     lockedModelSelection: locked.changed,
+    workerPresetSelectionAdded: workers.changed,
+    workerGuidanceInserted: workerGuidance.changed,
     compositionChanged: composition.workflowChanged === true,
     scheduleInserted: composition.scheduleInserted === true,
     teamBoardInserted: teamBoard.changed,

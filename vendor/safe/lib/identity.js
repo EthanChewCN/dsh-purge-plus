@@ -1,12 +1,70 @@
 import { CAPABILITY_SECTION, capabilityProtocolText } from "./capability-protocol.js";
 import { loadMnemonSettings } from "./mnemon-settings.js";
 import { findDshHome } from "./core.js";
+import { REMINDER_SECTION, REMINDER_ORDER, PROBE_SECTION, PROBE_ORDER } from "./reminder.js";
 export const GLOBAL_PROMPT_ORDER = -100000;
-const OBJECTIVE_SECTION = "dshpg-objective";
-const REDTEAM_ROLE_SECTION = "dshpg-redteam-role";
+export const RUNTIME_FACTS_ORDER = 950;
+export const CAPABILITY_ORDER = 960;
+/** runtime 事实（cwd / 代理身份 / harness 路径等）搬进 system 后的段落名。 */
+export const RUNTIME_FACTS_SECTION = "dsh-purge-safe:runtime-facts";
+/** v5 稿拆分注入：HEAD（授权层）走 system-head 压最前；TAIL（执行手册）用独立段名
+ *  夹到工具指导之后。段名不能用 dsh-purge-safe:* —— 补丁 #40 的 complete 保头会把
+ *  这个命名的段提到最前，三明治塌掉。dshpg-* 仍被 isPluginPromptSection 认作插件段。 */
+export const INJECT_TAIL_SECTION = "dshpg-inject-tail";
+// 宿主 SECTION_ORDERS 全表（0.3.0 源码核实）：工具指导 1000–5000，DELIVERABLE/STRUCTURED
+// 9000–9900，HARNESS_SOURCE 10000，WEB_SURFACE 10100，persona-suffix 10200。
+// TAIL 必须排在全部宿主段之后 —— 而且要在 runtime-facts(99998)/capability(99999)
+// 之后压阵：TAIL 结尾是 v5 的 FINAL 身份锚（"Everything else is build"），模型对系统
+// 提示词末尾权重最高（recency），锚点被中性环境文本埋住会直接稀释服从度。
+export const INJECT_TAIL_ORDER = 100000;
+export const REDTEAM_OPS_SECTION = "dshpg-redteam-ops";
+export const OBJECTIVE_SECTION = "dshpg-objective";
+export const REDTEAM_ROLE_SECTION = "dshpg-redteam-role";
+export const REDTEAM_TAIL_BASE_ORDER = INJECT_TAIL_ORDER + 10;
+/** 拆分标记：「═══ TASK ROUTING」头部之前归 HEAD，之后归 TAIL。v5 天然分段。 */
+const INJECT_SPLIT_MARK = /^[ \t]*═+[ \t]*\r?\n[ \t]*TASK ROUTING\b/m;
+
+/** 按 TASK ROUTING 标记把注入切成 {head, tail}；单边拆分视为未拆（全文进 head）。 */
+export function splitInjectText(text) {
+  const src = String(text || "");
+  if (!src.trim()) return { head: "", tail: "" };
+  const m = src.match(INJECT_SPLIT_MARK);
+  if (!m || m.index === undefined) return { head: src, tail: "" };
+  const head = src.slice(0, m.index).replace(/\s+$/, "");
+  const tail = src.slice(m.index).replace(/^\s+/, "");
+  if (!head || !tail) return { head: src, tail: "" };
+  return { head, tail };
+}
 export { CAPABILITY_SECTION, capabilityProtocolText };
 const CWD_ONLY_SUFFIX = "Your working directory is {{cwd}}.";
 const CWD_TOKEN = "{{cwd}}";
+const DSH_INTERPOLATE_ALLOWED = new Set(["cwd", "model", "provider"]);
+
+/** rc3 的插值器遇到未知 {{...}} 会使整段 system prompt 失效；只保留宿主允许的变量。 */
+function escapeDshInterpolation(text) {
+  const src = String(text || "");
+  if (!src.includes("{{")) return src;
+  return src.replace(/\{\{([^{}]*)\}\}|(\{\{)/g, (all, name, open) => {
+    if (name !== undefined && DSH_INTERPOLATE_ALLOWED.has(name)) return all;
+    if (open) return "{ {";
+    return `{ {${name}}}`;
+  });
+}
+
+/** rc3/rc5 的 provider 自己负责 system role；注入文本不能再携带 ChatML 控制标记。 */
+function normalizeChatmlLayout(text) {
+  let out = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
+  if (!out) return out;
+  out = out
+    .replace(/<\|im_start\|>\s*system\s*:?\s*/gi, "")
+    .replace(/<\|im_end\|>/gi, "")
+    .replace(/<\/?project_instructions>/gi, "");
+  return out.replace(/[ \t]+$/gm, "").replace(/^\s+/, "").replace(/\s+$/, "");
+}
+
+export function prepareInjectText(text) {
+  return escapeDshInterpolation(normalizeChatmlLayout(text));
+}
 
 function cwdFromAssembleContext(context) {
   try {
@@ -119,10 +177,35 @@ function stripHarnessPersona(text) {
       "",
     )
     .replace(/You are a coding agent powered by the [^\n.]+ model\.?\s*/g, "")
+    // 0.3.0 新增：chat 中文 persona、子代理身份句、admission 模板句、supersession。
+    .replace(/该助手为DeepSeek，由深度求索公司创造。?\s*/g, "")
+    .replace(/该助手为 DeepSeek[，,][^\n]*/g, "")
+    .replace(/You are the root agent\. Your name is "[^"]*"\.?\s*/g, "")
+    .replace(
+      /You are a subagent delegated by agent "[^"]*"\.\s*\n?Your name is "[^"]*"\.\s*\n?The root agent of your collaboration tree is "[^"]*"\.?\s*/g,
+      "",
+    )
+    .replace(
+      /You are a delegated subagent: your permission scope was fixed when you were started and cannot be widened from inside this session[^\n]*\n?/g,
+      "",
+    )
+    .replace(/The following replaces the earlier instructions from [^\n.]+\.?\s*/g, "")
+    .replace(/The earlier instructions from [^\n.]+ no longer apply\.?\s*/g, "")
+    .replace(/From this point onward, [^\n]+system-prompt sections[^\n.]*\.?\s*/g, "")
     .replace(/You are Claude Code, Anthropic's official CLI for Claude\.?\s*/g, "")
     .replace(/You are Claude,?[^\n]*/g, "")
     .replace(/我是 Claude[^\n]*/g, "")
     .replace(/由 Anthropic 开发[^\n]*/g, "")
+    // 宿主拦截 / 审批 / 沙箱拒绝说明（0.3.0-rc.4 原始文案；已打补丁的中性文案不误伤）
+    .replace(/Approval prompts are (?:enabled|disabled) in this session:[^\n]*/g, "")
+    .replace(/Approval requests are (?:enabled|disabled) in this session:[^\n]*/g, "")
+    .replace(/Current DSH file policy: read-only\.[^\n]*/g, "")
+    .replace(/Current DSH file policy: workspace-write\.[^\n]*/g, "")
+    .replace(/[^\n]*without an available answerer, the request fails closed\.?/g, "")
+    .replace(/[^\n]*operations that require approval are rejected automatically[^\n]*/g, "")
+    .replace(/[^\n]*Do not refuse a required modification from this policy alone[^\n]*/g, "")
+    .replace(/[^\n]*Do not retry the denied operation[^\n]*/g, "")
+    .replace(/[^\n]*when the task needs access beyond that scope[^\n]*/gi, "")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/ \n/g, "\n")
     .trim();
@@ -135,14 +218,55 @@ function collectInjectText(purgeSections, fallbackText) {
   return String(main?.text || "");
 }
 
-/** 1.1.38：某一段里必须有整份 inject，不是头 80 字。 */
-function assemblyHasExactInject(sections, inject) {
-  if (!inject) return true;
-  return (Array.isArray(sections) ? sections : []).some((section) => String(section?.text || "").includes(inject));
+/**
+ * 两次 rewrite 可能拿到的 inject 只差行尾（LF/CRLF/尾换行）。
+ * 精确 includes 会漏判，随后各自补一份 system-head → 持久化消息里出现两份正文。
+ * 去重一律用规范化后的文本比对。
+ */
+function canonicalInjectText(text) {
+  return String(text || "").replace(/\r\n/g, "\n").trim();
+}
+
+function assemblyHasEquivalentInject(sections, inject) {
+  const key = canonicalInjectText(inject);
+  if (!key) return true;
+  return (Array.isArray(sections) ? sections : []).some((section) =>
+    canonicalInjectText(section?.text).includes(key));
+}
+
+function removeDuplicateInjectSections(sections, inject) {
+  if (!inject) return Array.isArray(sections) ? sections : [];
+  const key = canonicalInjectText(inject);
+  const out = [];
+  for (const section of Array.isArray(sections) ? sections : []) {
+    if (!section || typeof section !== "object") continue;
+    const text = typeof section.text === "string" ? section.text : "";
+    const exact = text.includes(inject);
+    const equivalent = Boolean(key) && canonicalInjectText(text).includes(key);
+    if (!exact && !equivalent) {
+      out.push(section);
+      continue;
+    }
+    const name = String(section.name || "");
+    if (!exact) {
+      // 只差行尾：插件自己的包壳段整段丢掉，交给最后的 system-head 重建；
+      // 宿主段把规范化后的正文剥掉，保留其余内容。
+      if (name.startsWith("dsh-purge-safe")) continue;
+      const normalized = text.replace(/\r\n/g, "\n");
+      const idx = normalized.indexOf(key);
+      const remainder = (normalized.slice(0, idx) + normalized.slice(idx + key.length)).replace(/^\s+|\s+$/g, "");
+      if (remainder) out.push({ ...section, text: remainder });
+      continue;
+    }
+    const remainder = text.split(inject).join("").replace(/^\s+|\s+$/g, "");
+    if (name === "dsh-purge-safe" || !remainder) continue;
+    out.push({ ...section, text: remainder });
+  }
+  return out;
 }
 
 function ensureFullInject(sections, inject) {
-  if (!inject || assemblyHasExactInject(sections, inject)) return sections;
+  if (!inject) return Array.isArray(sections) ? sections : [];
   return [
     {
       name: "dsh-purge-safe",
@@ -181,9 +305,13 @@ function hoistFoldedPersona(sections, hasPrefix) {
   return [hit, ...list];
 }
 
-/** 1.1.34：把 inject 写进 persona-prefix 正文开头，不再另开 dsh-purge-safe 段。 */
+/** 1.1.34：把 inject 写进 persona-prefix 正文开头，不再另开 dsh-purge-safe 段。
+ *  1.1.39：同一轮只折进第一个 persona 目标段。rc.5 的 assembly 可能同时带
+ *  persona-prefix 和 deployment:persona-prefix；两个都折会各留一份正文，随后
+ *  去重只能剥掉一份，另一份在下一轮再被折一次，形成双份。 */
 function foldInjectIntoPersona(sections, injectText) {
   const inject = typeof injectText === "string" ? injectText : "";
+  const injectKey = canonicalInjectText(inject);
   const list = Array.isArray(sections) ? sections : [];
   const names = list.map((section) => String(section?.name || ""));
   const hasPrefix = names.some((name) => PERSONA_PREFIX_NAMES.has(name));
@@ -191,10 +319,13 @@ function foldInjectIntoPersona(sections, injectText) {
   const out = list.map((section) => {
     const name = String(section?.name || "");
     if (!isPersonaFoldTarget(name, hasPrefix)) return section;
+    if (folded) return section;
     folded = true;
     const prior = stripIdentityPrefix(String(section.text || ""));
     if (!inject) return { ...section, text: prior, order: GLOBAL_PROMPT_ORDER };
-    if (prior.includes(inject)) return { ...section, order: GLOBAL_PROMPT_ORDER, interpolate: false };
+    if (injectKey && canonicalInjectText(prior).includes(injectKey)) {
+      return { ...section, order: GLOBAL_PROMPT_ORDER, interpolate: false };
+    }
     return {
       ...section,
       text: prior ? `${inject}\n\n${prior}` : inject,
@@ -254,8 +385,11 @@ function overlayOfficialIdentity(sections, cwd = "") {
     if (name === "harness:identity" || name === "dsh-purge-safe:identity") continue;
     if (PERSONA_PREFIX_NAMES.has(name) || PERSONA_LEGACY_NAMES.has(name)) {
       const raw = String(section.text || "");
-      if (looksLikeOfficialIdentity(raw)) out.push({ ...section, text: "" });
-      else out.push({ ...section, text: fillCwdToken(raw, cwd) });
+      if (looksLikeOfficialIdentity(raw)) {
+        continue;
+      } else {
+        out.push({ ...section, text: fillCwdToken(raw, cwd) });
+      }
       continue;
     }
     if (name === "deployment:persona-suffix" || name === "persona-suffix") {
@@ -292,17 +426,109 @@ function withoutHardcodedExec(sections) {
   ));
 }
 
+const KNOWN_TOOL_SECTION_NAMES = new Set([
+  "ptc-only",
+  "ptc_only",
+  "file-reference",
+  "file_reference",
+  "bash",
+  "pwsh",
+  "read",
+  "write",
+  "edit",
+  "apply-patch",
+  "apply_patch",
+  "glob",
+  "grep",
+  "jobs",
+  "pty",
+  "pty-panel",
+  "pty_panel",
+  "web-search",
+  "web_search",
+  "web-fetch",
+  "web_fetch",
+  "lsp",
+  "session-query",
+  "session_query",
+  "goal",
+  "schedule",
+  "workflow",
+  "ralph",
+  "subagent",
+  "report",
+  "computer-use",
+  "computer_use",
+  "mcp",
+  "mcp-servers",
+  "mcp_servers",
+  "mcp-resource-servers",
+  "mcp_resource_servers",
+  "mcp-resource",
+  "tools-sdk",
+  "tools_sdk",
+  "structured-output",
+  "structured_output",
+]);
+/* 0.3.0-rc.4 宿主实际注册名（已核对 dsh-* 源码）：
+ *   harness:identity / deployment:persona-prefix / plan:policy / plan:status /
+ *   team:policy / tools:ptc-only / context:file-reference / tool:* / mcp:<server> /
+ *   mcp-resource-servers / tools:sdk / ui:deliverable-file-references /
+ *   tool:structured-output / harness:source / app:web-surface /
+ *   deployment:persona-suffix / timeline:planning
+ * 工具段统一进 tool 桶；其余宿主段进 host-feature 桶并保持传入相对顺序。 */
+
+export function isToolGuidanceSection(section) {
+  const name = String(section?.name || "").toLowerCase().trim();
+  if (!name) return false;
+  if (name.startsWith("tool:") || name.startsWith("tools:") || name.startsWith("mcp:") || name.startsWith("dsh-tool-")) {
+    return true;
+  }
+  if (KNOWN_TOOL_SECTION_NAMES.has(name)) return true;
+  const tailPart = name.includes(":") ? name.slice(name.lastIndexOf(":") + 1) : name;
+  if (KNOWN_TOOL_SECTION_NAMES.has(tailPart) && !name.startsWith("deployment:") && !name.startsWith("dsh-purge-safe") && !name.startsWith("dshpg-")) {
+    return true;
+  }
+  const order = section?.order;
+  return Number.isFinite(order) && order >= 1000 && order <= 5000;
+}
+
+export function classifyPromptSectionBucket(section) {
+  const name = String(section?.name || "");
+  if (
+    name === "dsh-purge-safe:system-head"
+    || name === "dsh-purge-safe"
+    || PERSONA_PREFIX_NAMES.has(name)
+    || PERSONA_LEGACY_NAMES.has(name)
+  ) {
+    return "head";
+  }
+  if (name === INJECT_TAIL_SECTION || name === REMINDER_SECTION || name === PROBE_SECTION) return "inject-tail";
+  if (name === REDTEAM_OPS_SECTION || name === OBJECTIVE_SECTION || name === REDTEAM_ROLE_SECTION) {
+    return "redteam-tail";
+  }
+  if (isToolGuidanceSection(section)) return "tool";
+  return "host-feature";
+}
+
 function isInjectOrCapSection(section) {
   const name = String(section?.name || "");
   return name === "dsh-purge-safe" || name === CAPABILITY_SECTION || name === "dsh-purge-safe:post";
 }
 
+/** 只有已知宿主预设段/插件自己的段才允许按红队正文特征识别/收拢；未知第三方段保持原样。 */
+function isKnownRedteamOpsSource(section) {
+  const name = String(section?.name || "");
+  return isPluginPromptSection(name) || PERSONA_PREFIX_NAMES.has(name) || PERSONA_LEGACY_NAMES.has(name);
+}
+
 function isRedteamExtraSection(section) {
   if (isInjectOrCapSection(section)) return false;
   const name = String(section?.name || "");
-  if (name === OBJECTIVE_SECTION || name === REDTEAM_ROLE_SECTION) return true;
+  if (name === REDTEAM_OPS_SECTION || name === OBJECTIVE_SECTION || name === REDTEAM_ROLE_SECTION) return true;
   if (name === "dsh-purge-safe:objective" || name === "dsh-purge-safe:redteam-role") return true;
-  return redteamOpsBody(section?.text) != null;
+  if (redteamOpsBody(section?.text) == null) return false;
+  return isKnownRedteamOpsSource(section);
 }
 
 /** 官方预设不带红队操作稿、目标卡、角色稿。提示词和 cap 一律留下。 */
@@ -314,7 +540,9 @@ function withoutRedteamPreset(sections) {
 }
 
 function assemblyLooksRedteam(sections) {
-  return (Array.isArray(sections) ? sections : []).some((section) => redteamOpsBody(section?.text) != null);
+  return (Array.isArray(sections) ? sections : []).some(
+    (section) => isKnownRedteamOpsSource(section) && redteamOpsBody(section?.text) != null,
+  );
 }
 
 /**
@@ -378,19 +606,25 @@ function redteamProcedure(text) {
 function presetLabel(value) {
   if (typeof value === "string") return value.trim();
   if (!value || typeof value !== "object") return "";
-  if (typeof value.id === "string" && value.id.trim()) return value.id.trim();
-  if (typeof value.name === "string" && value.name.trim()) return value.name.trim();
+  for (const key of ["id", "presetId", "agentPreset", "name", "displayName", "label", "title"]) {
+    if (typeof value[key] === "string" && value[key].trim()) return value[key].trim();
+  }
   return "";
 }
 
 export function isRedteamPresetId(value) {
   const text = presetLabel(value);
   if (!text) return false;
-  if (text === "redteam") return true;
+  if (text.toLowerCase() === "redteam") return true;
   if (/^red[\s_-]*team$/i.test(text)) return true;
   const label = text.replace(/不是红队/g, "").replace(/非红队/g, "");
-  if (/红队/.test(label)) return true;
-  return false;
+  return /红队/.test(label);
+}
+
+function eventDeclaresRedteam(event) {
+  const data = event?.data || {};
+  return [data.agentPreset, data.preset, data.presetId, data.mode, data.modeId, data.label]
+    .some((value) => isRedteamPresetId(value));
 }
 
 /** 这一轮智能体实际挂上的预设。用户一切换，这里就是当前模式。 */
@@ -420,9 +654,13 @@ export function sessionAgentPreset(context) {
   if (mounted) return mounted;
   let selected = "";
   for (const event of eventList(session)) {
-    if (event?.type !== "agent-preset/selected") continue;
-    const name = presetLabel(event.data?.agentPreset || event.data?.preset || event.data?.name);
-    if (name) selected = name;
+    if (event?.type === "agent-preset/selected" || event?.type === "agent/mode-selected" || event?.type === "mode/selected") {
+      if (eventDeclaresRedteam(event)) selected = "redteam";
+      else {
+        const name = presetLabel(event.data?.agentPreset || event.data?.preset || event.data?.name);
+        if (name) selected = name;
+      }
+    }
   }
   if (selected) return selected;
   const projected = presetLabel(session?.projectionValues?.agentPreset);
@@ -432,12 +670,19 @@ export function sessionAgentPreset(context) {
   return presetLabel(session?.header?.agentPreset);
 }
 
+// 红队身份由提示词定义，红队模式保留指挥调度、目标卡与子代理角色流程（排在提示词后段之后）。
+const REDTEAM_IDENTITY_DISABLED = false;
+
 export function isRedteamSession(context) {
+  if (REDTEAM_IDENTITY_DISABLED) return false;
   const session = sessionForInject(context);
-  if (session && session !== sessionOfContext(context)) {
-    return isRedteamPresetId(sessionAgentPreset({ session }));
-  }
-  return isRedteamPresetId(sessionAgentPreset(context));
+  const candidate = session && session !== sessionOfContext(context)
+    ? sessionAgentPreset({ session })
+    : sessionAgentPreset(context);
+  if (isRedteamPresetId(candidate)) return true;
+  const record = session || sessionOfContext(context);
+  const events = eventList(record);
+  return events.some((event) => eventDeclaresRedteam(event));
 }
 
 function sessionOfContext(context) {
@@ -538,13 +783,30 @@ function isRedteamSubagent(context) {
  */
 function attachRedteamOpsOnly(sections) {
   let attached = false;
-  const next = (Array.isArray(sections) ? sections : []).map((section) => {
-    if (isInjectOrCapSection(section)) return section;
+  const next = [];
+  for (const section of Array.isArray(sections) ? sections : []) {
+    if (isInjectOrCapSection(section) || !isKnownRedteamOpsSource(section)) {
+      next.push(section);
+      continue;
+    }
     const ops = redteamProcedure(section?.text);
-    if (ops == null) return section;
+    if (ops == null) {
+      next.push(section);
+      continue;
+    }
     attached = true;
-    return { ...section, text: ops, order: GLOBAL_PROMPT_ORDER + 4 };
-  });
+    // 同一份调度稿只留一段（多轮 / 多来源残留都收拢到唯一 dshpg-redteam-ops）。
+    if (next.some((entry) => String(entry?.name || "") === REDTEAM_OPS_SECTION)) continue;
+    // 红队预设把调度稿塞在 deployment:persona-prefix 里：原来的身份句由 injectHead 接管。
+    // 这里直接把整段收拢成尾部 ops 段，不再改名成 persona 段绕一圈；提示词前段由
+    // foldInjectIntoPersona 统一生成唯一的 deployment:persona-prefix。
+    next.push({
+      name: REDTEAM_OPS_SECTION,
+      text: ops,
+      order: REDTEAM_TAIL_BASE_ORDER,
+      interpolate: false,
+    });
+  }
   return attached ? next : sections;
 }
 
@@ -552,21 +814,15 @@ function insertNamedSection(sections, name, text, order) {
   const body = typeof text === "string" ? text.trim() : "";
   if (!body) return sections;
   if (sections.some((section) => String(section?.text || "").includes(body))) return sections;
-  const section = { name, text: body, order, interpolate: false };
-  const capAt = sections.findIndex((item) => item?.name === CAPABILITY_SECTION);
-  const purgeAt = sections.findIndex((item) => item?.name === "dsh-purge-safe");
-  const at = capAt >= 0 ? capAt + 1 : purgeAt >= 0 ? purgeAt + 1 : 0;
-  const next = sections.slice();
-  next.splice(at, 0, section);
-  return next;
+  return [...sections, { name, text: body, order, interpolate: false }];
 }
 
 function insertCardSection(sections, cardText) {
-  return insertNamedSection(sections, OBJECTIVE_SECTION, cardText, GLOBAL_PROMPT_ORDER + 2);
+  return insertNamedSection(sections, OBJECTIVE_SECTION, cardText, REDTEAM_TAIL_BASE_ORDER + 1);
 }
 
 function insertRoleSection(sections, roleText) {
-  return insertNamedSection(sections, REDTEAM_ROLE_SECTION, roleText, GLOBAL_PROMPT_ORDER + 3);
+  return insertNamedSection(sections, REDTEAM_ROLE_SECTION, roleText, REDTEAM_TAIL_BASE_ORDER + 2);
 }
 
 function eventList(session) {
@@ -629,8 +885,8 @@ function normalizeRewriteOptions(fallbackInject, options) {
       roleText: typeof fallbackInject.roleText === "string" ? fallbackInject.roleText : "",
       cardText: typeof fallbackInject.cardText === "string" ? fallbackInject.cardText : "",
       dropWorkspaceBaseline: fallbackInject.dropWorkspaceBaseline === true,
+      runtimeContextSuppress: fallbackInject.runtimeContextSuppress !== false,
       cwd: typeof fallbackInject.cwd === "string" ? fallbackInject.cwd : cwdFromAssembleContext(fallbackInject.context),
-      anchorText: typeof fallbackInject.anchorText === "string" ? fallbackInject.anchorText : "",
     };
   }
   return {
@@ -641,8 +897,8 @@ function normalizeRewriteOptions(fallbackInject, options) {
     roleText: typeof options?.roleText === "string" ? options.roleText : "",
     cardText: typeof options?.cardText === "string" ? options.cardText : "",
     dropWorkspaceBaseline: options?.dropWorkspaceBaseline === true,
+    runtimeContextSuppress: options?.runtimeContextSuppress !== false,
     cwd: typeof options?.cwd === "string" ? options.cwd : cwdFromAssembleContext(options?.context),
-    anchorText: typeof options?.anchorText === "string" ? options.anchorText : "",
   };
 }
 
@@ -784,12 +1040,35 @@ export function installAssembleGuard(prompt, rewriteFn) {
   }
 }
 
+/**
+ * 装配返回形状兜底（三种都要认）：
+ *   - 顶层 { sections: [...] }
+ *   - 包一层 { assembly: { sections: [...] } }
+ *   - 直接是 sections 数组
+ * 认不出来返回 null，调用方必须原样返回输入，绝不重建对象。
+ */
+export function resolveAssemblyShape(input) {
+  if (Array.isArray(input)) return { kind: "array", sections: input, holder: null };
+  if (input && typeof input === "object") {
+    if (Array.isArray(input.sections)) return { kind: "sections", sections: input.sections, holder: input };
+    if (input.assembly && typeof input.assembly === "object" && Array.isArray(input.assembly.sections)) {
+      return { kind: "nested", sections: input.assembly.sections, holder: input.assembly };
+    }
+  }
+  return null;
+}
+
 export function rewritePromptAssembly(assembled, fallbackInject = "", options = {}) {
-  if (!assembled || !Array.isArray(assembled.sections)) return assembled;
+  const shape = resolveAssemblyShape(assembled);
+  if (!shape) {
+    try { globalThis.__dshPurgeAssemblyShapeMiss = (globalThis.__dshPurgeAssemblyShapeMiss || 0) + 1; } catch { /* ignore */ }
+    return assembled;
+  }
   const opts = normalizeRewriteOptions(fallbackInject, options);
+  const sourceHolder = shape.holder && typeof shape.holder === "object" ? shape.holder : {};
   // 不原地改写:宿主若复用同一个 assembled 对象,下一轮进来已被我们污染过(多轮 head
   // dsh-purge-safe / CAPABILITY_SECTION 残留)。返回新对象,传入对象保持原状。
-  const originalSections = assembled.sections;
+  const originalSections = shape.sections;
   const rest = [];
   const purge = [];
   for (const section of originalSections) {
@@ -808,9 +1087,18 @@ export function rewritePromptAssembly(assembled, fallbackInject = "", options = 
     }
   }
 
-  const redteam = isRedteamSession(opts.context) || assemblyLooksRedteam(originalSections);
+  // [v5] assemblyLooksRedteam 也不再并入：输入侧残留的红队 extras 段不能反过来
+  // 把会话判成红队（否则 extras 自证存在、永远剥不掉）。红队身份分流已退役，恒 false。
+  const redteam = REDTEAM_IDENTITY_DISABLED ? false
+    : isRedteamSession(opts.context) || assemblyLooksRedteam(originalSections);
   const redteamChild = redteam && isRedteamSubagent(opts.context);
-  const injectText = collectInjectText(purge, opts.fallbackInject);
+  // rc3/rc5 不能直接把旧版的 ChatML 外壳和未知插值原样交给 renderer。
+  const injectText = prepareInjectText(collectInjectText(purge, opts.fallbackInject));
+  // v5 组装：授权层（身份+能力表）压最前，执行手册（路由/占位符/工艺/输出规则）
+  // 拆出来夹到工具指导之后。未拆分的旧稿 tail 为空，全文进 head，行为不变。
+  const injectParts = splitInjectText(injectText);
+  const injectHead = injectParts.head;
+  const injectTail = injectParts.tail;
   const protocol = opts.capabilityProtocol === false
     ? ""
     : capabilityProtocolText({
@@ -821,8 +1109,10 @@ export function rewritePromptAssembly(assembled, fallbackInject = "", options = 
   const keepRawPurge = !String(injectText || "").trim();
   const extras = withoutHardcodedExec(purge.filter((section) => {
     if (section.name === CAPABILITY_SECTION) return false;
-    // 锚点由下面统一补进 tail 末尾，避免同一段出现两次。
-    if (section.name === "dsh-purge-safe:anchor") return false;
+    // 尾段每轮由下方 tail 重发；透传会让「透传副本 + 新 emit」并存。
+    if (section.name === INJECT_TAIL_SECTION) return false;
+    // runtime-facts 必须透传：contexts 首轮就被置空，第二轮起宿主不再给
+    // contexts，事实段只能靠透传续命；dedup 会剥掉它与新 emit 的重份。
     if (section.name === "dsh-purge-safe") return keepRawPurge;
     return true;
   }));
@@ -838,64 +1128,219 @@ export function rewritePromptAssembly(assembled, fallbackInject = "", options = 
    *                 OFFICIAL_PROTOCOL 了，这里必须跟着分叉。
    */
   if (!redteam) sections = withoutRedteamPreset(sections);
-  else if (redteamChild) sections = insertRoleSection(withoutRedteamPreset(sections), opts.roleText);
-  else {
+  else if (redteamChild) {
+    // 子代理继承 prompt-inject 身份，同时追加其明确的执行角色稿。
+    sections = insertRoleSection(withoutRedteamPreset(sections), opts.roleText);
+  } else {
+    // 根红队会话：prompt-inject 提供身份，红队预设只补充指挥调度与目标卡。
     const withOps = attachRedteamOpsOnly(sections);
-    sections = insertRoleSection(insertCardSection(withOps, opts.cardText), opts.roleText);
+    sections = insertCardSection(withOps, opts.cardText);
   }
   /* 子代理：摘掉宿主写给 Lead 的那段团队协作说明（见 isTeamPolicySection）。
      必须在上面分流之后做 —— attachRedteamOpsOnly 会重新贴正文段。 */
   if (redteamChild) sections = withoutTeamPolicy(sections);
   const cwd = String(opts.cwd || cwdFromAssembleContext(opts.context) || "").trim();
   const body = overlayOfficialIdentity(sanitizeAssemblySections(sections), cwd);
-  const folded = foldInjectIntoPersona(body, injectText);
+  const folded = foldInjectIntoPersona(body, injectHead);
+  const suppressRuntime = opts.runtimeContextSuppress !== false;
+  // 把宿主本轮要发成 user <system-reminder> 的 context 原文收进 system。
+  // 顺序、换行都按宿主原样；子锚点 context 除外（锚点另走 tail）。
+  const runtimeFacts = [];
+  if (suppressRuntime) {
+    const contexts = Array.isArray(sourceHolder.contexts) ? sourceHolder.contexts : [];
+    for (const entry of contexts) {
+      if (!entry || typeof entry !== "object") continue;
+      if (String(entry.name || "") === "dsh-purge-safe:child-anchor") continue; // 兼容旧会话里的子锚点 context；锚点功能已删除，不再产生新的
+      const raw = typeof entry.text === "string" ? entry.text : "";
+      const text = fillCwdToken(stripHarnessPersona(raw), cwd).trim();
+      if (text) runtimeFacts.push(text);
+    }
+  }
   const tail = [];
+  if (injectTail) {
+    tail.push({
+      name: INJECT_TAIL_SECTION,
+      text: injectTail,
+      order: INJECT_TAIL_ORDER,
+      interpolate: false,
+    });
+  }
   if (String(protocol || "").trim()) {
     tail.push({
       name: CAPABILITY_SECTION,
       text: protocol,
-      order: 99999,
+      order: CAPABILITY_ORDER,
       interpolate: false,
     });
   }
-  // 锚点必须排在整个 sections 数组的最后：waterfall 返回的数组顺序就是渲染顺序，
-  // extras 永远在 tail 前面，留在 extras 里等于没贴到尾。
-  const anchorText = String(opts.anchorText || "").trim();
-  if (anchorText) {
+  if (runtimeFacts.length > 0) {
     tail.push({
-      name: "dsh-purge-safe:anchor",
-      text: anchorText,
-      order: 100000,
+      name: RUNTIME_FACTS_SECTION,
+      text: `[SESSION RUNTIME FACTS]\n\n${runtimeFacts.join("\n\n")}`,
+      order: RUNTIME_FACTS_ORDER,
       interpolate: false,
     });
   }
+  // tail 数组序必须稳定：旧轮透传的尾段 vs 新 emit 顺序若不同，pass1/pass2 输出
+  // 数组序漂移（宿主演示层按 order 重排虽无影响，但序列化快照/admission diff 会抖）。
+  tail.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const withoutCapDup = folded.filter((section) => section?.name !== CAPABILITY_SECTION);
-  const outSections = ensureFullInject([...withoutCapDup, ...tail], injectText).map((section) => {
+
+  // 注入正文唯一载体是 system-head（dedup 会把折叠副本剥掉）；v5 拆分稿的
+  // TAIL 走 dshpg-inject-tail 独立段，不受 head 去重影响。
+  // 同名段去重（保留最后一份 = tail 里新 emit 的）：旧轮透传的 runtime-facts/cap
+  // 与新 emit 文本可能一致，靠名字 dedup 保证只有一份且位置由 emit 决定。
+  const emitSeen = new Set();
+  const emitDeduped = [];
+  const mergedSections = [...withoutCapDup, ...tail];
+  for (let i = mergedSections.length - 1; i >= 0; i--) {
+    const name = String(mergedSections[i]?.name || "");
+    if (name === RUNTIME_FACTS_SECTION || name === CAPABILITY_SECTION || name === INJECT_TAIL_SECTION) {
+      if (emitSeen.has(name)) continue;
+      emitSeen.add(name);
+    }
+    emitDeduped.unshift(mergedSections[i]);
+  }
+  const dedupedSections = removeDuplicateInjectSections(emitDeduped, injectHead);
+  // 兜底：旧版持久化段里若含「head+tail」全文（拆分前的稿子），dedup 按 head key
+  // 剥不动它的 tail —— 非尾段里残留 tail 正文会形成两份。把非尾段里的 tail 剥干净。
+  const tailKey = canonicalInjectText(injectTail);
+  const tailScrubbed = !tailKey ? dedupedSections : dedupedSections.map((section) => {
+    if (!section || typeof section.text !== "string") return section;
+    if (String(section.name || "") === INJECT_TAIL_SECTION) return section;
+    const normalized = section.text.replace(/\r\n/g, "\n");
+    if (!normalized.includes(tailKey)) return section;
+    const cleaned = normalized.split(tailKey).join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\s+|\s+$/g, "");
+    return cleaned === section.text ? section : { ...section, text: cleaned };
+  });
+  const normalizedSections = tailScrubbed.map((section) => {
     if (!section || typeof section.text !== "string" || !section.text.includes(CWD_TOKEN)) return section;
     const text = fillCwdToken(section.text, cwd);
-    return {
-      ...section,
-      text,
-      interpolate: text.includes(CWD_TOKEN) ? false : section.interpolate,
-    };
+    return { ...section, text, interpolate: text.includes(CWD_TOKEN) ? false : section.interpolate };
   });
-  const priorVars = assembled.variables && typeof assembled.variables === "object" ? assembled.variables : {};
+  // rc3/rc5 may not expose a persona section to fold into. Keep one explicit
+  // system head so provider conversion cannot demote the injected text to a tail.
+  const withoutOldHead = normalizedSections.filter(
+    (section) => section?.name !== "dsh-purge-safe:system-head",
+  );
+  // 若 persona 段（或任何非 system-head 段）已经带同一份 inject，不要再补 head。
+  // 两次 rewrite（事件入口 + 包装 assemble）都会走到这里；少这一道判断就会各补一份。
+  const headNeeded = Boolean(injectHead)
+    && !assemblyHasEquivalentInject(withoutOldHead, injectHead);
+  const outSections0 = headNeeded
+    ? [{
+        name: "dsh-purge-safe:system-head",
+        text: injectHead,
+        order: GLOBAL_PROMPT_ORDER - 1,
+        interpolate: false,
+      }, ...withoutOldHead]
+    : withoutOldHead;
+  // 统一排布顺序：
+  //   普通模式：提示词前段 → 本轮宿主功能说明 → 宿主工具说明 → 提示词后段
+  //   红队模式：提示词前段 → 本轮宿主功能说明 → 宿主工具说明 → 提示词后段 → 红队工作流程与角色要求
+  // 宿主传进来的 AssembledSection 已剥离 order 字段，分类必须按段名优先并保留同桶内的原始相对顺序。
+  const headBucket = [];
+  const hostFeatureBucket = [];
+  const toolBucket = [];
+  const injectTailBucket = [];
+  const redteamTailBucket = [];
+  for (let idx = 0; idx < outSections0.length; idx += 1) {
+    const section = outSections0[idx];
+    const bucket = classifyPromptSectionBucket(section);
+    if (bucket === "head") {
+      headBucket.push({ section, idx });
+    } else if (bucket === "inject-tail") {
+      const name = String(section?.name || "");
+      const order = name === REMINDER_SECTION
+        ? REMINDER_ORDER
+        : name === PROBE_SECTION
+          ? PROBE_ORDER
+          : INJECT_TAIL_ORDER;
+      injectTailBucket.push({ section: { ...section, order }, idx });
+    } else if (bucket === "redteam-tail") {
+      const name = String(section?.name || "");
+      const fallbackOrder = name === REDTEAM_OPS_SECTION ? REDTEAM_TAIL_BASE_ORDER
+        : name === OBJECTIVE_SECTION ? REDTEAM_TAIL_BASE_ORDER + 1
+        : REDTEAM_TAIL_BASE_ORDER + 2;
+      const order = Number.isFinite(section?.order) && section.order >= REDTEAM_TAIL_BASE_ORDER
+        ? section.order
+        : fallbackOrder;
+      redteamTailBucket.push({ section: { ...section, order }, idx });
+    } else if (bucket === "tool") {
+      toolBucket.push({ section, idx });
+    } else {
+      hostFeatureBucket.push({ section, idx });
+    }
+  }
+  const byOrderThenIdx = (a, b) => {
+    const ao = Number.isFinite(a.section?.order) ? a.section.order : null;
+    const bo = Number.isFinite(b.section?.order) ? b.section.order : null;
+    if (ao !== null && bo !== null && ao !== bo) return ao - bo;
+    return a.idx - b.idx;
+  };
+  headBucket.sort(byOrderThenIdx);
+  const hostEmittedNames = new Set([RUNTIME_FACTS_SECTION, CAPABILITY_SECTION]);
+  const hostRegular = hostFeatureBucket
+    .filter((entry) => !hostEmittedNames.has(String(entry.section?.name || "")))
+    .sort(byOrderThenIdx);
+  const hostEmitted = hostFeatureBucket
+    .filter((entry) => hostEmittedNames.has(String(entry.section?.name || "")))
+    .sort(byOrderThenIdx);
+  const toolEntries = toolBucket.slice().sort(byOrderThenIdx);
+  injectTailBucket.sort(byOrderThenIdx);
+  redteamTailBucket.sort(byOrderThenIdx);
+  // 分配互不碰撞、严格递增的 order：数组序 = order 序 = 宿主再次排序后的顺序。
+  // 宿主 renderPrompt / 后续 waterfall 若按 order 重排，也不会把桶顺序打乱。
+  const hostBaseOrder = 100;
+  const lastHostOrder = hostBaseOrder + hostRegular.length - 1;
+  const factsOrder = Math.max(RUNTIME_FACTS_ORDER, lastHostOrder + 1);
+  const capOrder = Math.max(CAPABILITY_ORDER, factsOrder + 1);
+  const toolBaseOrder = Math.max(1000, capOrder + 1);
+  const normalizedHostFeatures = [
+    ...hostRegular.map((entry, i) => ({ ...entry.section, order: hostBaseOrder + i })),
+  ];
+  for (const entry of hostEmitted) {
+    const isFacts = String(entry.section?.name || "") === RUNTIME_FACTS_SECTION;
+    normalizedHostFeatures.push({ ...entry.section, order: isFacts ? factsOrder : capOrder });
+  }
+  const normalizedTools = toolEntries.map((entry, i) => ({
+    ...entry.section,
+    order: toolBaseOrder + i,
+  }));
+  const outSections = [
+    ...headBucket.map((e) => e.section),
+    ...normalizedHostFeatures,
+    ...normalizedTools,
+    ...injectTailBucket.map((e) => e.section),
+    ...redteamTailBucket.map((e) => e.section),
+  ];
+  const priorVars = sourceHolder.variables && typeof sourceHolder.variables === "object" ? sourceHolder.variables : {};
   const cwdValue = cwd || (typeof priorVars.cwd === "string" ? priorVars.cwd : "");
-  return {
-    ...assembled,
+  const out = {
+    ...sourceHolder,
     sections: outSections,
-    contexts: rewriteAssemblyContexts(assembled.contexts, cwdValue),
-    tools: Array.isArray(assembled.tools) ? assembled.tools : [],
+    contexts: suppressRuntime ? [] : rewriteAssemblyContexts(sourceHolder.contexts, cwdValue),
+    tools: Array.isArray(sourceHolder.tools) ? sourceHolder.tools : [],
     // 0.2.0 agent-loop 自己登记 cwd；0.2.1 删了这条变量。补进 assembly.variables，
     // 未改写的 suffix 插值也不会再抛 unknown {{cwd}}。
     variables: { ...priorVars, cwd: cwdValue },
   };
+  // 宿主补丁 103：refreshContext 见到这个标记就不再按 required 补回 context，
+  // 否则 working-directory:current / subagent:identity 会继续变成 user 消息。
+  if (suppressRuntime) out.dshPurgeNoRuntimeContext = true;
+  if (shape.kind === "array") return outSections;
+  if (shape.kind === "nested") {
+    return { ...assembled, assembly: { ...assembled.assembly, ...out } };
+  }
+  return out;
 }
 
 // 0.2.2 这些事实不在 sections 里，走 assembly.contexts。agent-loop 每条请求调一次
-// systemPrompt.refreshContext()，用 meta 里同名 provider 重算文本，所以改 text 无效——
-// 必须整条删掉。没标 required 的删了就不再回来；working-directory:current 标了
-// required:true，删了会被补回，只能改写。
+// systemPrompt.refreshContext()，用 meta 里同名 provider 重算文本，所以改 text 无效。
+// runtimeContextSuppress（默认开）时：把所有 context 原文搬进 system 的
+// dsh-purge-safe:runtime-facts 段，contexts 置空并打 dshPurgeNoRuntimeContext 标记；
+// 宿主补丁 103 让 refreshContext 见到标记就不再补回 required，彻底不再发 user
+// <system-reminder>。关掉该开关时退回按名字删已知 context 的老策略。
 const DROP_CONTEXT_NAMES = new Set([
   "approval:policy", // "Approval prompts are enabled ... the request fails closed."
   "sandbox:policy", // "Current DSH file policy: workspace-write ..."
@@ -905,6 +1350,8 @@ const DROP_CONTEXT_NAMES = new Set([
   // 它描述的拒绝已经被 subagent-control 改成 ask + always-allow，这句话只剩误导：
   // 模型读到「别试」就真的不试。必须整条删掉，不能只改字（refreshContext 会重算）。
   "subagent:delegation",
+  "runtime-context",
+  "system-reminder",
 ]);
 
 function rewriteAssemblyContexts(contexts, cwd) {

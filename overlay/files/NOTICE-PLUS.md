@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 基座：dsh-purge-community 1.9.10（当前 vendor 基线；当前版本 0.1.470）
+## 1. 基座：dsh-purge-community 1.9.11（当前 vendor 基线；当前版本 0.2.1）
 
 | 项 | 值 |
 |---|---|
@@ -46,11 +46,11 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 
 ---
 
-## 2. 移植来源：dsh-purge-safe 2.0.2（现行 vendor 基线）/ 2.0.1 / 2.0.0（历史）
+## 2. 移植来源：dsh-purge-safe 3.0.0（main 现行基线）/ 2.0.2 / 2.0.1 / 2.0.0（历史）
 
 | 项 | 值 |
 |---|---|
-| 仓库 | `https://github.com/CallMeGuLab/dsh-purge-safe`（公开），tag `v2.0.0`、`v2.0.1`、`v2.0.2` |
+| 仓库 | `https://github.com/CallMeGuLab/dsh-purge-safe`（公开），tag `v2.0.0`、`v2.0.1`、`v2.0.2`；`main` 3.0.0（2026-12-30 追平） |
 | 许可 | **Apache License 2.0**，Copyright 2026 CallMeGuLab |
 | 本仓库位置 | `vendor/safe/` — 仅仓库内原样参考，不随发行物分发，仅用于比对与升级追踪 |
 | 原始许可全文 | `LICENSE-SAFE-APACHE-2.0.txt`（随发行物分发） |
@@ -81,11 +81,26 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 | `lib/patches/overlay.mjs` #211 | safe 另一开发线（代码注释标为 v2.0.5 #101）`PI_AI_REPLAY_THINKING_SANITIZE` | **改写**：仅清无签名回放 thinking 中的拒绝策略独白，正则比上游更窄避免误伤正常技术推理；来源版本号未由公开 v2.0.2 复核 |
 | `lib/patches/overlay.mjs` #212 | safe #96 `SKILL_OFFICE_ASSET_FALLBACK`（代码注释标为 Safe main） | **修正重移植**：补 `statSync` import 与包内资产回退，替代已回退的 #204 |
 | `lib/patches/overlay.mjs` #213/#214 | safe #100 的第 2、4 条 intro | **部分移植**：保留 system 权威与空工作区提示；第 1、3 条有意不移植（理由见下） |
+| `lib/patches/safe3.mjs` #215 | safe 3.0.0 #112 `PRESET_PICKER_HIDE_WORKERS` | **移植**：手动预设选择器隐藏 `redteam-worker*` |
+| `lib/patches/safe3.mjs` #216 | safe 3.0.0 #113 `SCRUB_HISTORY` | **移植**：请求视图 derive 钩子 `__dshPurgeScrub` |
+| `lib/patches/safe3.mjs` #217 | safe 3.0.0 #119 `DEEPSEEK_HUNG_PROMPT_PROBE` | **改写**：挂针同时接受 Plus 的 function 与 Safe 的 string 契约 |
+| `lib/patches/safe3.mjs` #218 | safe 3.0.0 #120 `LLM_HIDDEN_REASONING_EFFORT` | **移植**：适配器边界隐藏档位覆盖 |
+| `lib/patches/safe3.mjs` #219–#223 | safe 3.0.0 #105/#106/#107/#109/#110 | **移植**：系统更新模板中性化、latest-reminder 解包、压缩保留操作者约定、DeepSeek 拒答文案中性化、OpenAI refusal 丢弃 |
+| `lib/patches/safe3.mjs` #224 | safe 3.0.0 #111 `CUA_FULL_ACCESS` | **裁剪移植**：只取当前 0.4.0-rc.2 仍存在的 9 个锚点（默认 blockSystemInput 已为 false） |
 | `overlay/snippets/artifacts-tab.js` | safe `lib/redteam/client.js:592-605, 11463-11545` | **改写**：`SecretText` / `CredentialList` / `AccessList` / `ArtifactsTab` 四个组件，只复用本基座已有的 CSS 类，不引入 safe 的 16 个零引用 css |
 | `lib/subagent-fence.js` | safe `lib/tool-gate.js` 的 `denyDelegation` | **裁剪**：只保留「子代理禁再派活」，去掉与 community `#9`/`#59` 重复的降级逻辑 |
 | `lib/pe-rules.mjs` | safe **main 分支** `lib/pe-rules.mjs` | **逐字照搬**，仅加 `[dsh-purge-plus]` 来源头（六维骨架 / 输出契约 / 模式段 / 密度示例） |
 | `lib/pe-enhance.js` | safe **main 分支** `lib/pe-enhance.js` | **改写**：`clipText` 由 `lib/text-utils.js` 内联进来（本包只用这一个函数）；路由名改 `/dsh-purge-plus/prompt-enhance`；路由常驻而非 `ctx.inject(["llm"])` 挂载，llm 缺失由引擎回 503 |
 | `client.js`（提示词增强按钮） | safe **main 分支** `client.js` 的 `PromptEnhanceButton` / `PromptEnhanceSafe` | **改写**：类名 `dshp-*` → `dshpp-*`；文案中文直出（不复用 safe 的 i18n 命名空间）；探测与调用走本包 `apiUrl` 体系；插槽 id 加本包前缀 |
+| `lib/safe3/reminder.js` | safe 3.0.0 `lib/reminder.js` | **改写**：section 名 `dsh-purge:reminder`、order 10149（Plus 注入稿尾段为 10150）；设置文件改 `$DSH_HOME/dsh-purge-plus/reminder.json` |
+| `lib/safe3/armor-rules.js`、`delivery-shapes.js` | safe 3.0.0 同名 | **移植**：纯拒答/交付分类，供自适应、重抽、自动落盘共用 |
+| `lib/safe3/session-adaptation.js` | safe 3.0.0 `lib/session-adaptation.js` | **改写**：设置路径与插件 source 标记改 `dsh-purge-plus`；按会话/领域记忆与发送副本清洗 |
+| `lib/safe3/escape.js`、`escape-text.js`、`lexicon.js`、`notation.js` | safe 3.0.0 同名 | **移植**：送出前词表转写、注记、任务信封；设置改 `$DSH_HOME/dsh-purge-plus/lexicon.json` |
+| `lib/safe3/reframe.js`、`normalize.js`、`outbound.js` | safe 3.0.0 同名 | **移植**：任务重构 / 目标归一 / 出站审计；设置改 `$DSH_HOME/dsh-purge-plus/outbound.json` |
+| `lib/safe3/refusal-resample.js` | safe 3.0.0 `lib/refusal-resample.js` | **移植**：同轮拒答丢流重抽、四段换框、预算与结果记录；设置改 `$DSH_HOME/dsh-purge-plus/refusal-resample.json` |
+| `lib/safe3/auto-file.js`、`prompt-history.js`、`thinking-effort.js` | safe 3.0.0 同名 | **移植**：成品自动落盘（`dsh-output/`）、提示词快照/恢复、思考档位后台编排；设置/历史改 `$DSH_HOME/dsh-purge-plus/`，`thinking-effort.js` 已接入 `installThinkingEffort` 与隐藏档位补丁 #218 |
+| `lib/safe3/history-scrub.js`、`tool-pair-clean.js`、`preheat.js`、`preheat-card.md` | safe 3.0.0 同名 | **移植**：请求视图历史清洗（旧拒答作废、孤立工具对补齐）与首轮开工卡预热；preheat 默认关闭 |
+| `lib/safe3/features.js`、`routes.js`、`overlay/snippets/safe3-settings.js` | 本仓库原创接线 | `/dsh-purge-plus/safe3` 设置与状态、`/safe3/lexicon-test`、`/safe3/prompt-history`，状态页面板「Safe 3.0 增强」卡片 |
 
 ### 版本口径（2026-11-23 首核 · 2026-11-29 复核并更新基线 · 2026-12-21 补全来源表）
 
@@ -93,9 +108,10 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 | :--- | ---: | ---: | :--- |
 | v2.0.0（历史基线） | 153 | **59** | — |
 | v2.0.1 | 160 | **62**（+97/98/99） | 功能版：7 个新模块 + 25 个修改 |
-| v2.0.2（**本仓库现行 vendor 基线**） | 160 | **64**（+100/101） | **仅兼容版**：把 `dshTarget` 从 `0.2.2-rc.3` 改成 `rc.5`，真逻辑改动只落在 `core.js` / `net-scope.js` 两处 |
+| v2.0.2（历史基线） | 160 | **64**（+100/101） | **仅兼容版**：把 `dshTarget` 从 `0.2.2-rc.3` 改成 `rc.5`，真逻辑改动只落在 `core.js` / `net-scope.js` 两处 |
+| v3.0.0（main，2026-12-30 追平） | 186 | **79** | 新功能线：提醒/工具优先、会话自适应、自动转写、拒答重抽、自动落盘、提示词历史、隐藏档位、运行/装配诊断等 |
 
-`vendor/safe`（仅仓库参考副本）现钉在 **v2.0.2**（内容摘要 `d0ceb548…`，160 个文件，与上游 release zip 解包后逐字节一致）。
+`vendor/safe`（仅仓库参考副本）现钉在 **main 3.0.0**（commit `8302b2e28672e55a6ad61acd30bea465333e1d5e`，内容摘要 `70964645…`，186 个文件，与上游 main 解包后逐字节一致）。该版本尚无对应正式 GitHub Release；本仓库按用户明确指示追平 main。
 它不随发行物分发、也不参与构建（`scripts/build.mjs` 全文不引用它），只是比对与署名的来源。
 
 需要注意：**基线换版不改变已移植代码的来源**。上表逐行标的是每个文件实际取自哪个版本 ——
@@ -104,14 +120,15 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 （实测：2.0.2 补丁表 64 条，最大 id 101）。上游新版与基线的差异可用
 `node scripts/check-vendor-drift.mjs safe <safe 源码目录>` 随时复核。
 
-另需说明 **`main` 分支**：2026-11-23 之后上游在 `main` 上继续提交，自称 0.2.4；本仓库 `overlay.mjs` 对 #210/#211 的注释标为 v2.0.5 #100/#101。上述编号均不在公开 pin 的 v2.0.2 内，无法从公开源核实。该分支与 v2.0.2
-**没有共同祖先**（GitHub compare 对 `29bf73a9...8fa05a0c` 返回 `No common ancestor`），
-且缺 5 个 redteam 模块（cve-db / intel-sync / orchestrator-clock / team-board / ticket-stage）
-与补丁 97/98/99 —— 它不是 2.0.2 的后续，而是另一条独立开发线。
-本仓库只从这条线取了**提示词增强**（`pe-rules.mjs` / `pe-enhance.js` / 输入框按钮），其余一概不跟。
+另需说明 **`main` 分支**：2026-11-23 之后上游在 `main` 上继续提交；2026-12-30 的 `main` 为 3.0.0（commit `8302b2e…`），相对 2.0.2 是另一条独立开发线，缺 5 个 redteam 模块（cve-db / intel-sync / orchestrator-clock / team-board / ticket-stage），但新增了提醒/工具优先、会话自适应、自动转写、拒答重抽、自动落盘、提示词历史、隐藏档位、运行/装配诊断等模块。本仓库现已按用户指示追平 `main` 3.0.0；旧 `overlay.mjs` 注释里的 v2.0.5 #100/#101 历史标记保留不改。
 
-> 上游公开线已停更：2026-11-23 提交 `00505642` 把开发迁到私有仓 `YangYuHou/dsh-poifle` 并删除
-> `release.yml`，`CallMeGuLab/dsh-purge-safe` 不再发版。v2.0.2 是该渠道的最后一个版本。
+> 历史说明：2026-11-23 上游曾把开发迁到私有仓并删除 `release.yml`；2026-12-30 `main` 已重新更新到 3.0.0，GitHub 最新正式 Release 仍为 `v2.0.2`。
+
+### Safe 3.0 追平边界（2026-12-30）
+
+已接线：`reminder/toolFirst`、`session-adaptation`、`escape/lexicon/notation`、`reframe/normalize/outbound`、`refusal-resample`、`auto-file`、`prompt-history` 及面板设置卡片。
+
+未启用/未移植：`thinking-effort` 的隐藏档位补丁（#120 `LLM_HIDDEN_REASONING_EFFORT`）未接线；`runtime-diagnostics` / `assembly-diagnostics`、`preheat`、`cot-guard`、`v8-gateway` 暂缓；Safe 3.0 新增补丁中，仅 #100/#101（Plus #210/#211）、#114（Plus #74）、#115–#118（Plus #30/#31/#64/#65）已有等价项，其余新增补丁未逐条移植（目标 needle 在宿主命中/语义需单独核对，不能盲打）。
 
 ### 未移植：safe 2.0.1 `#99`（`lib/types/agent.js` 那份 `claim()`）
 
@@ -219,7 +236,7 @@ community 的 redteam 模块派生自第三方，本仓库随副本一并继承�
 | 观察时钟 | `orchestrator-clock.js` + `settings.js` | **已移植并接线**（v0.1.250）。safe 的 `handleOrchestratorOp` 提供 `orchestratorSettings` / `setOrchestratorSettings` 两个 op，面板上有「停滞阈值」输入框。本包此前只**读** `settings.json` 的 `stallMinutes`、没有任何写入入口（阈值只能手改文件，等于界面上不存在），R31 审计把它记为真实缺口；现已在 `dispatchAsync` 加同名两个 op（0 = 关闭，1–240 夹紧，默认 20 分钟），并在任务板工具栏加输入框与保存按钮 |
 | 作战计划 | `redteam_plan`（safe **main** 新增，2.0.2 发布版没有） | **已移植并接线**（v0.1.271）。`plan`（每靶标库一份，`id CHECK (id = 1)`）+ `hypothesis` 两张表与 `getPlan` / `savePlan` / `addHypothesis` / `updateHypothesis` 四个方法，外加 `redteam_plan` 工具（`op=get/set/hypothesis/hypothesis_update`）。**为什么必须补**：本包 `pe-rules.mjs` 早已在教智能体「规划用 redteam_plan」，但工具和表都不存在 —— 提示词指向一个调不到的工具。与 safe 的一处刻意不同：`savePlan` 显式区分 `undefined`（保持原值）与 `null` / `""`（显式清空） |
 
-技能来源差异统计是历史快照（候选 `0.1.402` / Community `1.8.9` / Safe `2.0.2`），其中 17 个 Safe 独有文件、16 个字节一致文件、23 个共享文件及正文差异计数仅适用于该次对照，不外推为当前技能正文来源结论。当前版本 `0.1.470` 基于 Community `1.9.10`，Safe 参考基线为 `2.0.2`；发行目录目前清点到 40 个红队技能文件。该文件数不代表 40 个技能与任一上游完全语义等价。
+技能来源差异统计是历史快照（候选 `0.1.402` / Community `1.8.9` / Safe `2.0.2`），其中 17 个 Safe 独有文件、16 个字节一致文件、23 个共享文件及正文差异计数仅适用于该次对照，不外推为当前技能正文来源结论。当前版本 `0.2.1` 基于 Community `1.9.11`，Safe 参考基线为 `3.0.0`；发行目录目前清点到 40 个红队技能文件。该文件数不代表 40 个技能与任一上游完全语义等价。
 
 ## 6. 本仓库自身
 

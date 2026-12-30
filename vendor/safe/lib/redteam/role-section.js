@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import { isChildAgentContext, isRedteamSession } from '../identity.js'
 import { redteamRoot } from './platform-config.js'
 
-const ROLE_TAG = /^[ \t]*redteamRole:[ \t]*(recon|assess|vuln-scan|exploit|internal)[ \t]*$/im
+const ROLE_TAG = /^[ \t]*redteamRole:[ \t]*(recon|assess|vuln-scan|exploit|internal-recon|internal)[ \t]*$/im
 
 const roleBySession = new Map()
 // 模块级 Map,跨 install/dispose 都不清,长开进程 session id 持续堆积。

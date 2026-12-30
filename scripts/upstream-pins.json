@@ -183,6 +183,13 @@
       "tarballBytes": 2697823,
       "contentDigest": "a6f5168625c4a24b563227b415263979a78ab77ba59a77653e66f9f4a8154097",
       "note": "2026-12-30 实测：正式 Release API/tag v1.9.10 指向 a4bdb50976610931a71d2a498f7f917fc019b92e，非草稿非预发布；GitHub API digest、SHA256SUMS.txt 与本地归档 SHA-256 一致；485 个文件，contentDigest 由 scripts/content-digest.mjs 实算。源码差分 14 commits / 57 paths；含旧版升级后直接切 allowlist 的备份/owner 复核、桌面壳/CLI/内核版本一致性诊断、完整英文 UI，并记录 0.4.1-alpha.1 会话模式。Plus 的 DSH 范围仍由 build.mjs 单独覆盖。"
+    },
+    "dsh-purge-community@1.9.11": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.11/dsh-purge-community-1.9.11.tgz",
+      "tarballSha256": "d6a5d4921aeeb42cf54499d83c6cf1f27503360f4ece36ea5e0675d3a3689b45",
+      "tarballBytes": 2704477,
+      "contentDigest": "3497ae30270629aaca8ee3892ff4250a5dec64b6ddf4938f1115142407d819aa",
+      "note": "2026-12-30 实测：正式 Release API 标 tag v1.9.11（published_at 2026-12-30T12:11:23Z），非草稿非预发布；GitHub API digest、SHA256SUMS.txt 与本地 shasum 一致；486 个文件，contentDigest 由 scripts/content-digest.mjs 实算；修复技能保存保留配套附件与原子替换、鸿蒙内嵌核心就地回滚、Windows windowsHide 可见性，并同步英文诊断词条。"
     }
   },
   "reference": {
@@ -197,7 +204,13 @@
       "contentDigest": "d0ceb54874d345fdcb2bba86d80a417ab415cc11189bd7638fcd1ccd3324c2ed",
       "fileCount": 160,
       "zipSha256": "8f83ea6be91e258ed9d69875a1087d10c1fa6dc86f46839b65400eaac95208c1",
-      "note": "vendor/safe 现行基线（160 个文件）。2026-11-29 实测：解包后内容摘要与 2026-11-23 记录的一致。这是公开渠道的最后一个版本 —— 上游 2026-11-23 提交 00505642 迁到私有仓 YangYuHou/dsh-poifle 并删除 release.yml，公开线不再发版。"
+      "note": "历史基线（160 个文件）。2026-11-29 实测：解包后内容摘要与 2026-11-23 记录的一致。2026-12-30 起由 main 3.0.0 取代。"
+    },
+    "dsh-purge-safe@3.0.0": {
+      "source": "https://github.com/CallMeGuLab/dsh-purge-safe/archive/8302b2e28672e55a6ad61acd30bea465333e1d5e.tar.gz",
+      "contentDigest": "70964645dfd602f71033ad393765cb7dc6b24706b60e497dbae2cf2ed6ee46b0",
+      "fileCount": 186,
+      "note": "vendor/safe 现行基线（186 个文件）。2026-12-30 按用户指示追平上游 main（package.json 3.0.0，commit 8302b2e28672e55a6ad61acd30bea465333e1d5e；GitHub 最新正式 Release 仍为 v2.0.2）。新增提醒/工具优先、会话自适应、出站转写、拒答重抽、自动落盘、提示词历史、隐藏档位与诊断等模块。"
     }
   },
   "auditBaselines": {
@@ -221,6 +234,13 @@
       "repo": "CallMeGuLab/dsh-purge-safe",
       "tag": "v2.0.2",
       "commit": "29bf73a96289"
+    },
+    "safe@main-3.0.0": {
+      "repo": "CallMeGuLab/dsh-purge-safe",
+      "ref": "main",
+      "version": "3.0.0",
+      "commit": "8302b2e28672e55a6ad61acd30bea465333e1d5e",
+      "note": "2026-12-30 用户指示追平 main；git ls-remote main 与本地 clone 均为该 commit；package.json version 3.0.0，尚无对应正式 GitHub Release。"
     },
     "community@v1.7.24": {
       "repo": "kingcharleslzy-ai/dsh-purge",
@@ -359,6 +379,12 @@
       "tag": "v1.9.10",
       "commit": "a4bdb50976610931a71d2a498f7f917fc019b92e",
       "note": "2026-12-30 经 GitHub Release、annotated tag API 与 master HEAD 核对；tag 对象 d9db188ef340649f8984380b2277d02a3270e059 解引用为当前正式发布 commit；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.11": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.11",
+      "commit": "ebe53f9fc05f99ffa7b28057f86523ce20c41c4f",
+      "note": "2026-12-30 经 GitHub Release API 与 git ls-remote 核对；annotated tag 对象 9b6fa3031fda1041f5f4e84bd69939aeffd4cdc0 解引用为 ebe53f9fc05f99ffa7b28057f86523ce20c41c4f；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {

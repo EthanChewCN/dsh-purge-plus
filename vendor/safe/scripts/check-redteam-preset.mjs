@@ -113,46 +113,72 @@ function readEntries(text) {
   return rows
 }
 
-const presetDir = path.join(DSH_HOME, '.agent-presets', 'redteam')
-const presetFile = path.join(presetDir, 'agent.cordis.yml')
-const metaFile = path.join(presetDir, 'preset.yml')
+const presetRoot = path.join(DSH_HOME, '.agent-presets')
 const declareFile = path.join(DSH_HOME, 'redteam', 'preset-declare.json')
 
 console.log('DSH_HOME :', DSH_HOME)
-console.log('预设文件 :', presetFile, exists(presetFile) ? '' : '（缺失）')
-if (exists(metaFile)) {
-  const meta = fs.readFileSync(metaFile, 'utf8').trim().split(/\r?\n/)
-  console.log('预设元数据:', meta.join(' | '))
-}
 
-if (!exists(presetFile)) {
+/* 检查全部预设：主预设 + 7 个执行角色预设。
+   执行角色预设（`redteam-worker*`）是主会话派活时用 `agentPreset` 选的；
+   漏检它们等于「最可能出问题的地方无人检查」—— 主预设的
+   `allowedAgentPresets` 指向未注册的 id 会让 mount() 抛 agent-preset/not-found。 */
+const presetDirs = []
+try {
+  for (const name of fs.readdirSync(presetRoot)) {
+    if (name === 'redteam' || name.startsWith('redteam-worker')) {
+      const dir = path.join(presetRoot, name)
+      try { if (fs.statSync(dir).isDirectory()) presetDirs.push({ id: name, dir }) } catch { /* skip */ }
+    }
+  }
+} catch { /* presetRoot 不存在，下面按空处理 */ }
+
+if (presetDirs.length === 0) {
+  console.log('预设目录 :', presetRoot, '（没找到任何 redteam* 预设）')
   console.log('\n结果: preset missing —— 先在宿主里启用 dsh-purge-safe 并重启一次，让插件落地预设。')
   process.exit(1)
 }
 
 const bases = requireBases(DSH_HOME)
 console.log('解析基准 :', bases.length ? bases.join(', ') : '（没找到宿主 package.json）')
+console.log('预设数   :', presetDirs.length, '（主预设 + 执行角色预设）')
 
-const rows = readEntries(fs.readFileSync(presetFile, 'utf8'))
-const required = [] // 能为 null 的 name 是相对路径 / cordis 组，跳过
-for (const row of rows) {
-  const name = row.name
-  if (!name || name.startsWith('.') || name.startsWith('cordis:')) continue
-  let ok = false
-  for (const base of bases) {
-    try { createRequire(base).resolve(name); ok = true; break } catch { /* next base */ }
+/* 逐个预设做包名解析检查。 */
+const allBroken = []
+let scanned = 0
+for (const { id, dir } of presetDirs) {
+  const presetFile = path.join(dir, 'agent.cordis.yml')
+  const metaFile = path.join(dir, 'preset.yml')
+  console.log('\n── ' + id + ' ──')
+  if (!exists(presetFile)) {
+    console.log('  agent.cordis.yml 缺失 —— 跳过')
+    continue
   }
-  if (!ok) required.push(row)
-}
-
-const active = required.filter((r) => r.disabled !== true)
-console.log('\n条目总数 :', rows.length)
-if (required.length === 0) {
-  console.log('解析失败 : 无')
-} else {
-  for (const r of required) {
-    console.log(`解析失败 : id=${r.id}  name=${r.name}  disabled=${r.disabled === true}`)
+  if (exists(metaFile)) {
+    const meta = fs.readFileSync(metaFile, 'utf8').trim().split(/\r?\n/)
+    console.log('  元数据:', meta.join(' | '))
   }
+  scanned += 1
+  const rows = readEntries(fs.readFileSync(presetFile, 'utf8'))
+  const required = [] // 能为 null 的 name 是相对路径 / cordis 组，跳过
+  for (const row of rows) {
+    const name = row.name
+    if (!name || name.startsWith('.') || name.startsWith('cordis:')) continue
+    let ok = false
+    for (const base of bases) {
+      try { createRequire(base).resolve(name); ok = true; break } catch { /* next base */ }
+    }
+    if (!ok) required.push(row)
+  }
+  const active = required.filter((r) => r.disabled !== true)
+  console.log('  条目总数 :', rows.length)
+  if (required.length === 0) {
+    console.log('  解析失败 : 无')
+  } else {
+    for (const r of required) {
+      console.log(`  解析失败 : id=${r.id}  name=${r.name}  disabled=${r.disabled === true}`)
+    }
+  }
+  if (active.length) allBroken.push({ id, active })
 }
 
 if (exists(declareFile)) {
@@ -160,14 +186,31 @@ if (exists(declareFile)) {
   console.log('\n上次注册 :', dec ? `${dec.phase}  ok=${dec.ok}  plugins=${dec.plugins}` : '（读不出）')
   if (dec && dec.broken) console.log('broken   :', String(dec.broken).replace(/\n/g, ' / '))
   if (dec && dec.error) console.log('error    :', dec.error, dec.error === 'line 35: unexpected indentation' ? '（历史残留，writeStatus 是 merge 写入，非当前错误）' : '')
+  /* 执行角色预设的注册结果（由 lib/redteam/index.js 的 writeStatus 写入）。
+     缺字段时说明宿主跑的是旧版插件，打印「未记录」而不是报错。 */
+  const workerFields = ['workerPresets', 'workerRegistered', 'workerBroken']
+  console.log('执行角色预设:')
+  if (dec) {
+    for (const k of workerFields) {
+      const v = dec[k]
+      console.log('  ' + k.padEnd(16) + ':', v === undefined ? '未记录（宿主可能跑的是旧版插件）' : v)
+    }
+  } else {
+    console.log('  （读不出注册状态，无法判断执行角色预设是否注册成功）')
+  }
 } else {
   console.log('\n上次注册 : preset-declare.json 不存在（宿主还没跑过带红队入口的那次启动）')
 }
 
 console.log('')
-if (active.length) {
-  console.log('结果: ACTIVE BROKEN —— 上面这些条目解析不到，整份预设会被标记 registered-broken，')
-  console.log('      模式下拉里就没有「红队模式」。把 name 改成实际安装的包名，或给它加 disabled: true。')
+console.log('扫描预设 :', scanned, '个')
+if (allBroken.length) {
+  for (const { id, active } of allBroken) {
+    console.log(`ACTIVE BROKEN : ${id} —— ${active.length} 条活跃条目解析不到`)
+    for (const r of active) console.log(`  id=${r.id}  name=${r.name}`)
+  }
+  console.log('结果: ACTIVE BROKEN —— 上面这些条目解析不到，对应预设会被标记 registered-broken，')
+  console.log('      模式下拉里就没有它。把 name 改成实际安装的包名，或给它加 disabled: true。')
   process.exit(2)
 }
-console.log('结果: HEALTHY —— 没有活跃的缺失条目。托盘完全退出宿主再启动，「红队模式」会出现在模式下拉里。')
+console.log('结果: HEALTHY —— 没有活跃的缺失条目。托盘完全退出宿主再启动，预设会出现在模式下拉里。')

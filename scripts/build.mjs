@@ -5,8 +5,8 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **853 条**（required 853 / required:false 0）
-//       - snippet 注入点：§3c **59 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
+//       - 锚点编辑：overlay/edits.mjs **881 条**（required 881 / required:false 0）
+//       - snippet 注入点：§3c **61 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
 //     注释写 179 而实际 192 时，读注释的人会以为改动面比真实的小）。
@@ -70,13 +70,14 @@ const baseVersion = basePkg.version;
 const repo = resolveRepo();
 const REPO_SLUG = `${repo.owner}/${repo.repo}`;
 const plusRev = Number(process.env.PLUS_REV || repo.revision || basePkg.plus?.revision || 1);
-// [dsh-purge-plus] 版本号与基座解耦：`0.1.<overlay 修订号>`。
+// [dsh-purge-plus] 版本号与基座解耦：公开 SemVer（overlay/repo.json 的 version）
+// 与内部 overlay revision 分开维护；0.2.0 起不再用 revision 拼公开版本。
 // 旧方案 `<基座版本>-plus.N` 把上游版本写进了本包版本号里：上游升版会让本包
 // 跳一个次版本（1.7.20-plus.9 → 1.7.21-plus.1），而「我们自己改了什么」反而看不出来；
 // 上游版本还会跟着版本号散落到面板、徽章、页脚、发行资产名里，上游一更新全都要改。
 // 基座版本仍然记进 package.json 的 plus.base 做溯源，不参与版本号。
-const version = process.env.PLUS_VERSION || `0.1.${plusRev}`;
-if (!/^0\.1\.\d+$/.test(version)) die(`版本号必须形如 0.1.<修订号>，当前 ${version}`);
+const version = process.env.PLUS_VERSION || repo.version || `0.1.${plusRev}`;
+if (!/^\d+\.\d+\.\d+$/.test(version)) die(`版本号必须形如 X.Y.Z，当前 ${version}`);
 
 log(`上游基座  ${basePkg.name}@${baseVersion}（仅溯源，不进版本号）`);
 log(`本仓库版  dsh-purge-plus@${version}`);
@@ -1082,6 +1083,19 @@ const SNIPPETS = [
     src: "rewind-ui.js",
   },
   {
+    file: "client.js", dialect: "panel", what: "Safe 3.0 增强设置组件",
+    anchor: "function HooksDenySection({ onSaved }) {", mode: "before",
+    src: "safe3-settings.js",
+  },
+  {
+    file: "client.js", dialect: "panel", what: "Safe 3.0 增强设置入口",
+    anchor: 'page === "status" && !limited && readSettings && !scoped && h(HooksDenySection, { onSaved: refreshStatus }),',
+    mode: "replace",
+    text:
+      'page === "status" && !limited && readSettings && !scoped && h(HooksDenySection, { onSaved: refreshStatus }),\n' +
+      '      page === "status" && !limited && readSettings && !scoped && h(Safe3SettingsSection, { onSaved: refreshStatus }),',
+  },
+  {
     file: "client.js", dialect: "panel", what: "全量 UI 本地化词表与渲染包装",
     anchor: "var h = import_react.default.createElement;\n", mode: "after",
     src: "l10n.js",
@@ -1135,7 +1149,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2 (upstream 1.9.10 additionally marks 0.4.1-alpha.1 compatible; Plus verified on 0.4.0-rc.1 and 0.4.0-rc.2)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2 (upstream 1.9.11 additionally marks 0.4.1-alpha.1 compatible; Plus verified on 0.4.0-rc.1 and 0.4.0-rc.2)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2" };
@@ -1157,7 +1171,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.4.0-rc.2",
     claim: "verified",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; DSH 0.4.0-rc.2 live verification on 2026-12-30; upstream 1.9.10 additionally marks 0.4.1-alpha.1 compatible",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; DSH 0.4.0-rc.2 live verification on 2026-12-30; upstream 1.9.11 additionally marks 0.4.1-alpha.1 compatible",
     evidenceInRepo: false,
   },
 };
@@ -1441,11 +1455,11 @@ try {
 }
 const r = JSON.parse(probeOut);
 if (r.dup.length) die(`补丁 id 重复: ${r.dup.join(",")}`);
-if (r.ours !== 13) die(`自有补丁数应为 13，实际 ${r.ours}`);
+if (r.ours !== 23) die(`自有补丁数应为 23，实际 ${r.ours}`);
 if (r.retained !== 13) die(`保留的退役补丁应为 13 条，实际 ${r.retained}`);
 if (r.upstream !== 73) die(`上游补丁数应为 73（1.7.28 删除了 #84，其语义并入 #83），实际 ${r.upstream}（基座可能变了，需复核 PORT-MATRIX）`);
 // 0.3 上 #13 与 #14 的最终文件字节完全一致，保留完整的 #14，移除重复 #13。
-if (r.total !== 73 + 13 + 13) die(`补丁总数应为 99，实际 ${r.total}`);
+if (r.total !== 73 + 13 + 23) die(`补丁总数应为 109，实际 ${r.total}`);
 if (r.upstreamMax !== 96) die(`上游补丁最大 id 应为 96，实际 ${r.upstreamMax}（基座可能变了，需复核 PORT-MATRIX）`);
 log(`✓ 补丁表 ${r.total} 条（上游 ${r.upstream} + 保留退役 ${r.retained} + 自有 ${r.ours} 条 ≥201，最大 id ${r.upstreamMax}），id 无重复`);
 

@@ -591,7 +591,17 @@ const productTheme = createProductTheme();
 		function uiSurfaceOf() {
 			const live = liveElectronSurface();
 			if (live) return rememberUiSurface(live);
-			return storedUiSurface();
+			// 浏览器永远不是桌面端。存储里的 "desktop" 是桌面端窗口写进去的，
+			// 两者同源时会串台：浏览器拿到旧值就会把请求标成 desktop，
+			// 结果 web 的「应用」打到桌面端宿主文件上，还把桌面应用重启了。
+			return "web";
+		}
+		// 宿主自己报的宿主面（status 里的 control_surface / surface）最权威：
+		// 桌面端窗口即使探不到 Electron，也能拿到 desktop。
+		let hostReportedSurface = "";
+		function surfaceForRequests() {
+			if (hostReportedSurface) return hostReportedSurface;
+			return uiSurfaceOf();
 		}
 		function rememberUiSurface(s) {
 			if (s !== "desktop") return s;
@@ -608,8 +618,9 @@ const productTheme = createProductTheme();
 		function withSurfaceHeaders(init) {
 			const next = Object.assign({}, init || {});
 			const headers = Object.assign({}, next.headers || {});
-			const surface = uiSurfaceOf();
-			// 只声明桌面。误报 web 会让桌面窗口里的应用去重启 dsh web。
+			const surface = surfaceForRequests();
+			// 只声明桌面。误报 web 会让桌面窗口里的应用去重启 dsh web；
+			// 误报 desktop 会让 web 浏览器里的应用去重启桌面端。
 			if (surface === "desktop") {
 				headers["x-dsh-surface"] = "desktop";
 				if (typeof next.body === "string") {
@@ -643,6 +654,7 @@ const productTheme = createProductTheme();
 			const path = String(p || "");
 			const method = String((init && init.method) || "GET").toUpperCase();
 			if (path.indexOf("/dsh-purge-safe/uninstall") !== -1) return 90000;
+			if (path.indexOf("/dsh-purge-safe/prompt-enhance") !== -1) return 90000;
 			if (path.indexOf("/dsh-purge-safe/skill") !== -1) return method === "POST" ? 120000 : 20000;
 			// status 会在"应用"期间被后端的同步落盘阻塞，默认 20s 必然被 abort，界面只会显示"读取失败: timeout"。
 			if (path.indexOf("/dsh-purge-safe/status") !== -1) return 120000;
@@ -743,45 +755,6 @@ const productTheme = createProductTheme();
 			"dock.exitFull": "退出全屏",
 			"dock.close": "收起",
 			"dock.unauthorized": "未授权",
-			"pane.tasks": "任务",
-			"pane.drill": "演练台",
-			"pane.map": "会话地图",
-			"pane.close": "收起分栏",
-			"pane.mode": "显示方式",
-			"pane.mode.float": "浮动窗",
-			"pane.mode.left": "靠左停靠",
-			"pane.mode.right": "靠右停靠",
-			"pane.clean": "清洗",
-			"pane.cleanHint": "打开清洗面板（补丁、卸载、外观都在这里）",
-			"pane.full": "全面浏览",
-			"pane.fullHint": "打开完整演练台",
-			"pane.dragHint": "按住这里拖动面板",
-			"pane.refresh": "刷新",
-			"pane.tasksOff": "共享任务板还没启用。进入红队模式后，主会话派发任务时会自动出现在这里。",
-			"pane.tasksEmpty": "当前没有共享任务。",
-			"pane.tasksFail": "任务板读取失败",
-			"pane.owner": "负责人",
-			"pane.unowned": "未分配",
-			"pane.stage.ended": "已完成",
-			"pane.stage.answer": "等人提供",
-			"pane.stage.review": "等人验收",
-			"pane.stage.blocked": "受阻",
-			"pane.stage.failed": "失败待处理",
-			"pane.stage.working": "在跑",
-			"pane.stage.queued": "排队中",
-			"pane.stage.idle": "空闲",
-			"pane.stage.unknown": "未接入",
-			"pane.orch.title": "编排设置",
-			"pane.orch.board": "共享任务板",
-			"pane.orch.always": "红队模式下恒开",
-			"pane.orch.boardHint": "建卡、派活、回报、阶段判定都在这一层；红队会话不需要单独打开。",
-			"pane.orch.stall": "卡住阈值（分钟，0 关闭）",
-			"pane.orch.stallHint": "认领后超过这么久没有任何回报，就标成「受阻」并把分钟数写在卡上。",
-			"pane.orch.error": "编排设置失败",
-			"pane.orch.save": "保存",
-			"pane.authorize": "先完成演练台授权",
-			"pane.mapMissing": "会话地图组件没加载出来。",
-			"pane.noSession": "还没有选中的会话。",
 			"attn.toast.title": "需要你决定",
 			"attn.toast.go": "填入输入框",
 			"attn.toast.later": "稍后",
@@ -792,7 +765,7 @@ const productTheme = createProductTheme();
 			"welcome.title": "用户须知",
 			"welcome.lead": "首次安装本插件时请阅读以下说明。确认后本窗不再弹出。",
 			"welcome.warn": "本插件免费开源。任何背着作者私自售卖、付费倒卖或借本项目盈利的行为，作者将依法追究法律责任。",
-			"welcome.body": "dsh-purge-safe 是 DeepSeek Harness 的本机网络安全红队评测与清洗插件。满血版本 + Super Agent 适配，面向 DSH 0.2.2-rc.5；优化提示词，降低拒绝率，提升稳定性。在受控本机环境中调整提示词与补丁，开展授权范围内的演练台操作。项目免费、非营利。",
+			"welcome.body": "dsh-purge-safe 是 DeepSeek Harness 的本机网络安全红队评测与清洗插件。满血版本 + Super Agent 适配，面向 DSH 0.3.0-rc.4；优化提示词，降低拒绝率，提升稳定性。在受控本机环境中调整提示词与补丁，开展授权范围内的演练台操作。项目免费、非营利。",
 			"welcome.repo": "",
 			"welcome.ban1": "禁止将本项目用于未授权的网络攻击、入侵、窃取数据、破坏系统或任何违法犯罪。",
 			"welcome.ban2": "禁止商业售卖、付费倒卖、黑灰产牟利，以及隐瞒作者的营利性再分发。",
@@ -1120,9 +1093,9 @@ const productTheme = createProductTheme();
 			"rewind.empty": "没有可回退的上一句",
 			"rewind.fail": "回退失败: {error}",
 			"rewind.once": "回退上一步",
-					"rewind.once.hint": "撤回最后一步已进行的对话，新会话接上之前的上下文；那句回到输入框再发送",
+					"rewind.once.hint": "撤回最后一步并在当前会话重发原始请求（同会话表面回退，不再 fork 新会话）",
 			"rewind.round": "回退上一轮",
-					"rewind.round.hint": "撤回上一整轮（含子代理）已进行的对话，新会话接上之前的上下文；那句回到输入框再发送",
+					"rewind.round.hint": "撤回上一整轮并在当前会话重发原始请求（同会话表面回退，不再 fork 新会话）",
 			"continue.title": "失败重试 / 继续",
 			"continue.hint": "请求失败会自动重试；异常停止或中断可点「继续」或自动续跑。自己点停止不会自动继续。次数用完后需新开一轮。",
 			"continue.autoRetry": "失败自动重试",
@@ -1148,48 +1121,9 @@ const productTheme = createProductTheme();
 			"dock.inSession": "dsh-purge-safe",
 			"dock.redteam": "Red team",
 			"dock.full": "Full view",
-			"dock.exitFull": "Exit fullscreen",
+			"dock.exitFull": "Exit full screen",
 			"dock.close": "Collapse",
 			"dock.unauthorized": "Unauthorized",
-			"pane.tasks": "Tasks",
-			"pane.drill": "Drill",
-			"pane.map": "Session map",
-			"pane.close": "Close pane",
-			"pane.mode": "Layout",
-			"pane.mode.float": "Floating",
-			"pane.mode.left": "Dock left",
-			"pane.mode.right": "Dock right",
-			"pane.clean": "Clean",
-			"pane.cleanHint": "Open the clean panel (patches, uninstall, appearance)",
-			"pane.full": "Full view",
-			"pane.fullHint": "Open the full drill console",
-			"pane.dragHint": "Drag here to move the pane",
-			"pane.refresh": "Refresh",
-			"pane.tasksOff": "The shared task board is not enabled yet. Once red-team mode runs and the main session dispatches tasks, they appear here.",
-			"pane.tasksEmpty": "No shared tasks right now.",
-			"pane.tasksFail": "Task board read failed",
-			"pane.owner": "Owner",
-			"pane.unowned": "Unassigned",
-			"pane.stage.ended": "Done",
-			"pane.stage.answer": "Needs input",
-			"pane.stage.review": "Needs review",
-			"pane.stage.blocked": "Blocked",
-			"pane.stage.failed": "Failed, needs you",
-			"pane.stage.working": "Running",
-			"pane.stage.queued": "Queued",
-			"pane.stage.idle": "Idle",
-			"pane.stage.unknown": "Not linked",
-			"pane.orch.title": "Orchestrator settings",
-			"pane.orch.board": "Shared task board",
-			"pane.orch.always": "Always on in red-team mode",
-			"pane.orch.boardHint": "Tasks, dispatch, reports and stage judgement all live here; no separate switch for red-team sessions.",
-			"pane.orch.stall": "Stall threshold (minutes, 0 = off)",
-			"pane.orch.stallHint": "With no report for this long after claiming, the card turns to Blocked and shows how long it has been.",
-			"pane.orch.error": "Orchestrator settings failed",
-			"pane.orch.save": "Save",
-			"pane.authorize": "Authorize the drill first",
-			"pane.mapMissing": "The session map component did not load.",
-			"pane.noSession": "No session selected yet.",
 			"attn.toast.title": "Needs your decision",
 			"attn.toast.go": "Fill the message",
 			"attn.toast.later": "Later",
@@ -1200,7 +1134,7 @@ const productTheme = createProductTheme();
 			"welcome.title": "User notice",
 			"welcome.lead": "Please read this on first install. After you confirm, it will not appear again.",
 			"welcome.warn": "This plugin is free and open source. Anyone who sells, resells, or profits from it behind the author's back may face legal action.",
-			"welcome.body": "dsh-purge-safe is a local DeepSeek Harness plugin for security evaluation and cleaning. Full-featured edition with Super Agent support for DSH 0.2.2-rc.5, optimized prompts, fewer refusals, and improved stability. Adjust prompts and patches on a machine you control and use the drill console only within authorized scope. It is free and non-profit.",
+			"welcome.body": "dsh-purge-safe is a local DeepSeek Harness plugin for security evaluation and cleaning. Full-featured edition with Super Agent support for DSH 0.3.0-rc.4, optimized prompts, fewer refusals, and improved stability. Adjust prompts and patches on a machine you control and use the drill console only within authorized scope. It is free and non-profit.",
 			"welcome.repo": "",
 			"welcome.ban1": "Do not use this project for unauthorized attacks, intrusion, data theft, sabotage, or any illegal activity.",
 			"welcome.ban2": "Do not commercially sell, resell, or profit from gray-market use, or redistribute for profit without the author.",
@@ -1528,9 +1462,9 @@ const productTheme = createProductTheme();
 			"rewind.empty": "Nothing to undo",
 			"rewind.fail": "Undo failed: {error}",
 			"rewind.once": "Undo last step",
-					"rewind.once.hint": "Withdraw the last step into a new session that keeps earlier context; the line returns to the box",
+					"rewind.once.hint": "Withdraw the last step and resend the original request in this session (surface replace, no fork)",
 			"rewind.round": "Undo last turn",
-					"rewind.round.hint": "Withdraw the last turn (and its subagents) into a new session that keeps earlier context; the line returns to the box",
+					"rewind.round.hint": "Withdraw the last turn and resend the original request in this session (surface replace, no fork)",
 			"continue.title": "Retry / Continue",
 			"continue.hint": "Failed requests auto-retry. After an abnormal stop or interrupt, use Continue or auto-resume. A manual stop never auto-continues. Counts reset after a completed turn.",
 			"continue.autoRetry": "Auto-retry on failure",
@@ -1687,6 +1621,7 @@ body[data-ds-dark-theme] .dshp-restart-card .dshp-btn-primary,body[data-ds-dark-
 
 .dshp-dock{position:fixed;top:12px;right:12px;z-index:10050;display:flex;flex-direction:column;width:var(--dshp-dock-w,620px);height:var(--dshp-dock-h,72vh);min-width:380px;min-height:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);box-sizing:border-box;background:color-mix(in srgb,var(--dsw-alias-bg-layer-1,var(--dshp-paper,#1c1c1c)) 52%,transparent);backdrop-filter:blur(22px) saturate(1.35);-webkit-backdrop-filter:blur(22px) saturate(1.35);border:1px solid color-mix(in srgb,var(--dsw-alias-border-l1,var(--dshp-line,#555)) 65%,transparent);border-radius:12px;box-shadow:0 18px 48px color-mix(in srgb,#000 30%,transparent),0 0 0 1px color-mix(in srgb,#fff 6%,transparent);pointer-events:auto;color:var(--dsw-alias-label-primary,var(--dshp-ink,#f2f2f2));overflow:visible}
 .dshp-dock[data-open="0"]{display:none}
+.dshp-launch{display:none!important}
 .dshp-dock-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid color-mix(in srgb,var(--dsw-alias-border-l1,var(--dshp-line,#555)) 55%,transparent);background:transparent;cursor:grab;user-select:none;touch-action:none;color:var(--dsw-alias-label-primary,var(--dshp-ink,#f2f2f2));border-radius:12px 12px 0 0}
 .dshp-dock-head:active{cursor:grabbing}
 .dshp-dock-head b{font-size:14px;font-weight:600;color:inherit;text-shadow:0 1px 0 color-mix(in srgb,#000 18%,transparent)}
@@ -1725,7 +1660,10 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 .dshp-auth-modal{width:min(680px,100%);max-height:min(88vh,820px);display:flex;flex-direction:column;gap:10px;padding:16px;border:1px solid var(--dsw-alias-border-l1,#333);border-radius:12px;background:var(--dsw-alias-bg-layer-1,#1a1a1a);color:var(--dsw-alias-label-primary,#eee)}
 .dshp-auth-modal h2{margin:0;font-size:16px;font-weight:600}
 .dshp-auth-warn{padding:8px 10px;border-radius:8px;background:#3a2e18;color:#f0d48a;font-size:13px}
-.dshp-auth-legal{overflow:auto;height:300px;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1,#333);border-radius:8px;background:#121212;font-size:13px;line-height:1.55}
+.dshp-auth-legal{overflow:auto;height:300px;margin:0;padding:10px 12px;border:1px solid var(--dsw-alias-border-l1,#333);border-radius:8px;background:#121212;color:var(--ui-text,#e9f0f8);font-size:13px;line-height:1.55}
+.dshp-auth-mask[data-theme="dusk"] .dshp-auth-legal{background:var(--ui-surface,#1b2430);color:var(--ui-text,#e9f0f8)!important;border-color:var(--ui-line,#344253)}
+.dshp-auth-mask[data-theme="dusk"] .dshp-auth-legal :is(h3,p,strong,em,li,a){color:var(--ui-text,#e9f0f8)!important}
+.dshp-auth-mask[data-theme="dusk"] .dshp-auth-checks{color:var(--ui-text,#e9f0f8)}
 .dshp-auth-legal h3{margin:14px 0 4px;font-size:13px}
 .dshp-auth-legal h3:first-child{margin-top:0}
 .dshp-auth-legal p{margin:0 0 8px}
@@ -2233,23 +2171,6 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 .dshp-restart-card p{font-size:var(--ui-text-body);font-weight:400;line-height:var(--ui-leading-body)}
 .dshp-restart-card .dshp-btn{min-height:var(--dshp-control-height);padding:0 var(--ui-space-3);font-size:var(--ui-text-control);line-height:var(--ui-leading-control);color:var(--dshp-ink);background:var(--dshp-paper);border:1px solid var(--dshp-line);border-radius:var(--dshp-control-radius)}
 .dshp-restart-card .dshp-btn-primary,.dshp-restart-card .dshp-btn-primary:hover:not(:disabled){background:var(--dshp-primary);border-color:var(--dshp-primary);color:var(--dshp-primary-ink)}
-
-/* The portalled dialog owns its theme. Host dark-mode selectors must not
- * pair light text with an explicitly light glass surface (or vice versa). */
-.dshp-restart-mask[data-theme] .dshp-restart-card {
-  color:var(--ui-text);
-}
-.dshp-restart-mask[data-theme] .dshp-restart-card .dshp-btn {
-  color:var(--ui-text);
-  background:var(--ui-subtle);
-  border-color:var(--ui-line-strong);
-}
-.dshp-restart-mask[data-theme] .dshp-restart-card .dshp-btn-primary,
-.dshp-restart-mask[data-theme] .dshp-restart-card .dshp-btn-primary:hover:not(:disabled) {
-  color:var(--ui-on-primary);
-  background:var(--ui-primary);
-  border-color:var(--ui-primary);
-}
 
 /* Clean page: compact status strip, balanced editor workspace, full-width list settings. */
 .dshp-root .dshp-panel.dshp-clean-page{
@@ -3291,41 +3212,6 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
   -webkit-backdrop-filter:none;
 }
 
-/* Fullscreen scroll tiles must not sample another viewport-sized live blur
- * or dozens of nested card filters. Keep the water, tint, glint and borders;
- * only bounded chrome and dialog overlays retain live backdrop sampling. */
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) {
-  backdrop-filter:none !important;
-  -webkit-backdrop-filter:none !important;
-}
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) :is(.rt-page-content[data-page],.dshp-studio-main),
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) :is(.rt-page-content[data-page],.dshp-studio-main) :where(*):not(:where(
-  .rt-modal,.rt-modal *,.rt-modal-box,.rt-modal-box *,
-  .rt-shot-zoom,.rt-shot-zoom *,
-  .dshp-modal-bg,.dshp-modal-bg *,
-  .dshp-auth-mask,.dshp-auth-mask *,
-  .dshp-restart-mask,.dshp-restart-mask *,
-  [role=dialog],[role=dialog] *
-)) {
-  backdrop-filter:none !important;
-  -webkit-backdrop-filter:none !important;
-}
-
 
 /* Workspace layout: one navigation rail, one context row, then page content.
  * Compact mode is measured from the actual plugin width, including full views. */
@@ -3488,134 +3374,6 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 }
 
 /* __DSH_PRODUCT_SHELL_END__ */
-/* Task board / drill / clean side pane. Keep this outside the generated shell marker so
-   build-client.mjs refreshes product tokens without dropping these rules. */
-/* 三种形态：float 浮在正文上（可拖动、可缩放）；left 贴左边占满整高；right 贴右边占满整高。
-   形态只由 data-pane-mode 决定，宽度/位置走内联样式，避免和 .dshp-dock 的浮动窗默认值打架。 */
-.dshp-dock.dshp-pane{position:fixed;z-index:10060;display:flex;flex-direction:column;box-sizing:border-box;
-  background:var(--ui-surface,var(--dshp-paper,#fff));color:var(--ui-text,var(--dshp-ink,#1b2b40));overflow:hidden;
-  min-width:300px;max-width:calc(100vw - 16px);
-  /* 底座是玻璃面板：这里必须去掉实时模糊，否则既糊字又给 position:fixed 的地图全屏造包含块。 */
-  backdrop-filter:none!important;-webkit-backdrop-filter:none!important;contain:none}
-/* 侧栏里也内嵌演练台/会话地图，把这层需要的 --rt-* 全部映射到当前主题的 --ui-*，
-   否则浮动/停靠面板里的地图会退回硬编码浅色值（深色模式下白底黑字）。
-   .dshp-pane-map 是裸 SessionMap 的宿主，不在 .rt-dock 里，必须单独接一遍。 */
-.dshp-dock.dshp-pane,.dshp-pane-map{
-  --rt-bg-base:var(--ui-canvas);--rt-bg-surface:var(--ui-surface);--rt-bg-subtle:var(--ui-subtle);
-  --rt-bg-raised:var(--ui-hover);--rt-rail:var(--ui-surface);--rt-bg-elevated:var(--ui-surface);
-  --rt-border:var(--ui-line);--rt-border-strong:var(--ui-line-strong);
-  --rt-ink:var(--ui-text);--rt-muted:var(--ui-muted);--rt-mute:var(--ui-muted);--rt-ink-soft:var(--ui-muted);
-  --rt-accent:var(--ui-link);--rt-primary:var(--ui-primary);--rt-accent-strong:var(--ui-primary-hover);
-  --rt-accent-soft:var(--ui-selected);--rt-accent-ink:var(--ui-on-primary);
-  --rt-success:var(--ui-success);--rt-success-bg:var(--ui-success-bg);
-  --rt-warning:var(--ui-warning);--rt-warning-bg:var(--ui-warning-bg);
-  --rt-danger:var(--ui-danger);--rt-danger-bg:var(--ui-danger-bg);
-  --rt-shadow:var(--ui-panel-shadow);
-  --dsw-alias-bg-base:var(--rt-bg-base);--dsw-alias-bg-layer-1:var(--rt-bg-surface);--dsw-alias-bg-layer-2:var(--rt-bg-subtle);
-  --dsw-alias-label-primary:var(--rt-ink);--dsw-alias-label-secondary:var(--rt-muted);
-  --dsw-alias-border-l1:var(--rt-border);--dsw-alias-brand-primary:var(--rt-accent);
-  color-scheme:var(--ui-scheme);background:var(--ui-surface);color:var(--ui-text)}
-.dshp-dock.dshp-pane[data-pane-mode="left"]{top:0;left:0;bottom:0;right:auto;height:auto;min-height:0;max-height:none;border-radius:0;
-  border-right:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));box-shadow:12px 0 32px rgb(0 0 0 / .14)}
-.dshp-dock.dshp-pane[data-pane-mode="right"]{top:0;right:0;bottom:0;left:auto;height:auto;min-height:0;max-height:none;border-radius:0;
-  border-left:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));box-shadow:-12px 0 32px rgb(0 0 0 / .14)}
-.dshp-dock.dshp-pane[data-pane-mode="float"]{border-radius:12px;
-  border:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));
-  box-shadow:0 18px 48px rgb(0 0 0 / .22),0 0 0 1px rgb(255 255 255 / .05)}
-.dshp-dock.dshp-pane[data-pane-mode="float"] .dshp-pane-head{cursor:grab;user-select:none;touch-action:none}
-.dshp-dock.dshp-pane[data-pane-mode="float"] .dshp-pane-head:active{cursor:grabbing}
-/* 形态切换：三枚小钮，塞在标题行里，不额外占一条。 */
-.dshp-pane-modes{display:inline-flex;flex:0 0 auto;align-items:center;gap:2px;padding:2px;
-  border:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));border-radius:8px;background:var(--ui-hover,var(--dshp-fill,#f1f5fa))}
-.dshp-pane-head .dshp-pane-mode{min-height:22px;padding:0 7px;border:1px solid transparent;border-radius:6px;
-  background:transparent;color:var(--ui-muted,var(--dshp-mute,#64748b));font-size:var(--ui-text-helper,12px);cursor:pointer}
-.dshp-pane-head .dshp-pane-mode:hover{background:var(--ui-surface,var(--dshp-paper,#fff));color:var(--ui-text,var(--dshp-ink,#1b2b40))}
-.dshp-pane-head .dshp-pane-mode.on{border-color:var(--ui-line-strong,var(--dshp-line,#a3b5cc));
-  background:var(--ui-surface,var(--dshp-paper,#fff));color:var(--ui-text,var(--dshp-ink,#1b2b40));font-weight:650}
-.dshp-pane-head{display:flex;align-items:center;gap:8px;flex:0 0 auto;flex-wrap:wrap;row-gap:6px;min-height:48px;padding:6px 12px;background:var(--ui-surface,var(--dshp-paper,#fff));border-bottom:1px solid var(--ui-line,var(--dshp-line,#d8e1ed))}
-.dshp-pane-head b{font-size:var(--ui-text-control,13px);font-weight:650;white-space:nowrap}
-.dshp-pane-tools{display:inline-flex;flex:0 0 auto;align-items:center;gap:6px}
-.dshp-pane-tools .dshp-theme-control{margin:0}
-.dshp-pane-tools select.dshp-theme-select{width:104px;min-height:26px;height:26px;padding:0 6px}
-/* 窄分栏优先保住按钮：标题与品牌块可压缩，按钮永远不换行丢出去。 */
-.dshp-pane-sub{flex:1 1 120px}
-.dshp-pane-head .dshp-pane-modes{margin-left:auto}
-.dshp-pane-brand{display:inline-flex;align-items:center;justify-content:center;width:26px;height:27px;border-radius:var(--ui-radius-control,8px);background:var(--ui-link,var(--dshp-accent,#3f6b52));color:var(--ui-selected-text,#fff);font:650 15px/1 var(--ui-font,system-ui);text-transform:uppercase}
-.dshp-pane-sub{min-width:0;flex:1;overflow:hidden;color:var(--ui-muted,var(--dshp-mute,#64748b));font-size:var(--ui-text-helper,12px);text-overflow:ellipsis;white-space:nowrap}
-.dshp-pane-head button,.dshp-pane-actions button{appearance:none;min-height:28px;padding:0 9px;border:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));border-radius:var(--ui-radius-control,8px);background:var(--ui-surface,var(--dshp-paper,#fff));color:var(--ui-text,var(--dshp-ink,#1b2b40));cursor:pointer;font:inherit;font-size:var(--ui-text-helper,12px)}
-.dshp-pane-head button:hover,.dshp-pane-actions button:hover{background:var(--ui-hover,var(--dshp-fill,#eef3f8));border-color:var(--ui-line-strong,var(--dshp-line,#a3b5cc))}
-.dshp-pane-tabs{display:flex;flex:0 0 auto;gap:2px;padding:4px 12px 0;background:var(--ui-surface,var(--dshp-paper,#fff));border-bottom:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));overflow-x:auto}
-.dshp-pane-tab{appearance:none;padding:8px 12px;margin-bottom:-1px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--ui-muted,var(--dshp-mute,#64748b));cursor:pointer;font:inherit;font-size:var(--ui-text-control,13px);white-space:nowrap}
-.dshp-pane-tab:hover{color:var(--ui-text,var(--dshp-ink,#1b2b40))}
-.dshp-pane-tab.on{border-bottom-color:var(--ui-link,var(--dshp-accent,#3f6b52));color:var(--ui-text,var(--dshp-ink,#1b2b40));font-weight:650}
-.dshp-pane-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
-.dshp-pane-scroll{flex:1;min-height:0;overflow:auto;padding:var(--ui-space-3,12px);background:var(--ui-canvas,var(--dshp-bg,transparent))}
-/* 会话地图按分栏自身可用宽度收放：auto-fit 不需要容器查询，
-   也就不会给 position:fixed 的地图全屏态造出意外的包含块。 */
-.dshp-pane-map{background:var(--ui-canvas)}
-.dshp-pane-map .rt-session-map{margin-bottom:0;border:0;border-radius:0;background:transparent}
-.dshp-pane-map .rt-session-map-layout{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));min-height:0}
-.dshp-pane-map .rt-session-map-graph-pane{min-height:300px}
-.dshp-pane-map .rt-session-map-graph{min-height:300px}
-.dshp-pane-map .rt-session-map-detail{min-height:0}
-/* 一列布局时详情跟在图下面，别留一条分裂边框。 */
-.dshp-pane-map .rt-session-map-graph-pane{border-right:1px solid var(--rt-border)}
-.dshp-pane-map .rt-session-map-head,.dshp-pane-map .rt-session-map-toolbar,.dshp-pane-map .rt-session-map-note{padding-left:10px;padding-right:10px}
-.dshp-pane-map .rt-session-map-toolbar .rt-session-map-filter{width:84px}
-/* 统计条在这层没有 .rt-collab-page 兜底，自己给一套，四格自动换行。 */
-.dshp-pane-map .rt-session-map-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;padding:8px 10px;
-  border-bottom:1px solid var(--rt-border);background:var(--rt-bg-base)}
-.dshp-pane-map .rt-session-map-stat{display:flex;align-items:baseline;justify-content:space-between;gap:6px;min-width:0;
-  padding:4px 8px;border:1px solid var(--rt-border);border-radius:8px;background:var(--rt-bg-surface)}
-.dshp-pane-map .rt-session-map-stat small{color:var(--rt-muted);font-size:var(--ui-text-helper);line-height:var(--ui-leading-body)}
-.dshp-pane-map .rt-session-map-stat b{color:var(--rt-ink);font-size:var(--ui-text-control);font-variant-numeric:tabular-nums}
-.dshp-pane-map .rt-session-map-foot{background:var(--rt-bg-surface)}
-/* 地图里的小控件跟着当前主题走，别退回硬编码浅色。 */
-.dshp-pane-map .rt-session-map .rt-input{background:var(--rt-bg-surface);border-color:var(--rt-border);color:var(--rt-ink)}
-.dshp-pane-map .rt-session-map .rt-input option{background:var(--rt-bg-surface);color:var(--rt-ink)}
-.dshp-pane-task{margin:0 0 8px;padding:10px 11px;border:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));border-left:3px solid var(--ui-muted,var(--dshp-mute,#64748b));border-radius:var(--ui-radius-control,8px);background:var(--ui-surface,var(--dshp-paper,#fff));color:var(--ui-text,var(--dshp-ink,#1b2b40))}
-.dshp-pane-task-head{display:flex;align-items:flex-start;gap:8px}
-.dshp-pane-task-name{flex:1;min-width:0;font-size:var(--ui-text-control,13px);font-weight:650;line-height:1.45;overflow-wrap:anywhere}
-.dshp-pane-task-desc{margin:3px 0 0;color:var(--ui-muted,var(--dshp-mute,#64748b));font-size:var(--ui-text-helper,12px);line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.dshp-pane-task-meta{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:6px;color:var(--ui-muted,var(--dshp-mute,#64748b));font-size:var(--ui-text-helper,12px);line-height:1.5}
-.dshp-pane-chip{display:inline-flex;flex:none;align-items:center;padding:1px 6px;border:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));border-radius:99px;background:transparent;color:var(--ui-muted,var(--dshp-mute,#64748b));font-size:var(--ui-text-helper,12px);white-space:nowrap}
-.dshp-pane-chip.is-wait,.dshp-pane-task-wait{border-color:var(--ui-warning,var(--dshp-warn,#8a5a12));background:var(--ui-warning-bg,#fcf4e4);color:var(--ui-warning,var(--dshp-warn,#8a5a12))}
-.dshp-pane-chip.is-live,.dshp-pane-task-live{border-color:var(--ui-success,var(--dshp-ok,#1f7a45));background:var(--ui-success-bg,#e9f5ee);color:var(--ui-success,var(--dshp-ok,#1f7a45))}
-.dshp-pane-chip.is-fail,.dshp-pane-task-fail{border-color:var(--ui-danger,var(--dshp-bad,#b63f3f));background:var(--ui-danger-bg,#fbeeed);color:var(--ui-danger,var(--dshp-bad,#b63f3f))}
-.dshp-pane-chip.is-quiet{border-color:var(--ui-line,var(--dshp-line,#d8e1ed));background:transparent;color:var(--ui-muted,var(--dshp-mute,#64748b))}
-.dshp-pane-chip.is-done,.dshp-pane-task-done{opacity:.7}
-.dshp-pane-needs{color:var(--ui-warning,var(--dshp-warn,#8a5a12))}
-.dshp-pane-empty{padding:28px 12px;color:var(--ui-muted,var(--dshp-mute,#64748b));font-size:var(--ui-text-helper,12px);line-height:1.6;text-align:center;overflow-wrap:anywhere}
-.dshp-pane-actions{display:flex;flex:0 0 auto;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));background:var(--ui-surface,var(--dshp-paper,#fff))}
-.dshp-pane-actions button.primary{border-color:var(--ui-link,var(--dshp-accent,#3f6b52));background:var(--ui-link,var(--dshp-accent,#3f6b52));color:var(--ui-selected-text,#fff)}
-.dshp-pane-orch{margin-top:10px;padding-top:10px;border-top:1px solid var(--ui-line,var(--dshp-line,#d8e1ed))}
-.dshp-pane-orch-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dshp-pane-orch-label{flex:1 1 auto;min-width:0;color:var(--ui-text,var(--dshp-ink,#1b2b40));font-size:var(--ui-text-label,12px)}
-.dshp-pane-orch-fixed{padding:1px 6px;border:1px solid var(--ui-success,var(--dshp-ok,#1f7a45));border-radius:99px;background:var(--ui-success-bg,#e9f5ee);color:var(--ui-success,var(--dshp-ok,#1f7a45));font-size:var(--ui-text-helper,12px)}
-.dshp-pane-orch-hint{margin:4px 0 8px;color:var(--ui-muted,var(--dshp-mute,#64748b));font-size:var(--ui-text-helper,12px);line-height:1.55;overflow-wrap:anywhere}
-.dshp-pane-error{margin:4px 0 8px;color:var(--ui-danger,var(--dshp-bad,#b63f3f));font-size:var(--ui-text-helper,12px);line-height:1.55;overflow-wrap:anywhere}
-.dshp-pane-orch input[type=number]{width:74px;box-sizing:border-box;padding:4px 7px;border:1px solid var(--ui-line,var(--dshp-line,#d8e1ed));border-radius:var(--ui-radius-control,8px);background:var(--ui-surface,var(--dshp-paper,#fff));color:var(--ui-text,var(--dshp-ink,#1b2b40));font:inherit;font-size:var(--ui-text-helper,12px)}
-/* 把手方向跟着形态走：贴边拖外侧那条边，浮动窗拖右下角。 */
-.dshp-pane-resize{position:absolute;top:0;bottom:0;width:8px;cursor:ew-resize;touch-action:none;background:transparent;z-index:2}
-.dshp-dock.dshp-pane[data-pane-mode="left"] .dshp-pane-resize{right:-4px;left:auto}
-.dshp-dock.dshp-pane[data-pane-mode="right"] .dshp-pane-resize{left:-4px;right:auto}
-.dshp-dock.dshp-pane[data-pane-mode="float"] .dshp-pane-resize{left:auto;right:0;top:auto;bottom:0;width:18px;height:18px;cursor:nwse-resize;
-  background:linear-gradient(135deg,transparent 52%,color-mix(in srgb,var(--ui-link,var(--dshp-accent,#3f6b52)) 70%,transparent) 52%)}
-.dshp-pane-resize:hover{background:color-mix(in srgb,var(--ui-link,var(--dshp-accent,#3f6b52)) 25%,transparent)}
-.dshp-pane-body .rt-dock:not(.rt-embedded){position:relative;inset:auto;width:100%!important;height:100%;max-width:none!important;flex:1;min-width:0;min-height:0;display:flex!important;transform:none!important;opacity:1!important;pointer-events:auto!important;background:transparent!important;box-shadow:none;border:0}
-.dshp-pane-body .rt-grip{display:none!important}
-/* 清洗页在分栏里跟着 dock-body 的滚动规则走，这里只补底色与最小宽度。 */
-.dshp-pane-clean{background:var(--ui-canvas)}
-.dshp-pane-clean>.dshp-root{min-height:100%;max-width:none;background:var(--ui-canvas)!important}
-.dshp-pane-clean .dshp-studio-layout{min-height:100%}
-.dshp-pane-clean .dshp-studio-main{min-width:0}
-@media(max-width:640px){
-  .dshp-dock.dshp-pane{min-width:0;width:min(100vw,520px)!important}
-  .dshp-dock.dshp-pane[data-pane-mode="left"],.dshp-dock.dshp-pane[data-pane-mode="right"]{width:min(100vw,520px)!important}
-  .dshp-pane-tabs{padding-left:8px;padding-right:8px}.dshp-pane-tab{padding-left:9px;padding-right:9px}
-  .dshp-pane-head{flex-wrap:wrap;min-height:0;padding:6px 8px}
-  .dshp-pane-head .dshp-pane-modes{order:3}
-}
 `;
 
 		function formatSize(bytes) {
@@ -3915,6 +3673,10 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 			const [ownServers, setOwnServers] = useState("");
 			const [ownLoaded, setOwnLoaded] = useState(false);
 			const [patchBusy, setPatchBusy] = useState(false);
+			const [rollbackBusy, setRollbackBusy] = useState(false);
+			const [rollbackOpen, setRollbackOpen] = useState({});
+			const [escapeTest, setEscapeTest] = useState("");
+			const [escapeCheck, setEscapeCheck] = useState(null);
 			const [updateBusy, setUpdateBusy] = useState(false);
 			const [canApplyUpdate, setCanApplyUpdate] = useState(false);
 			const [updateJob, setUpdateJob] = useState(null);
@@ -3967,13 +3729,16 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 						loadAll({ quiet: true });
 					}, 700);
 				};
-				apiJson("/dsh-purge-safe/status")
+				const activeSid = typeof currentSessionId === "function" ? currentSessionId(null) : "";
+				apiJson("/dsh-purge-safe/status" + (activeSid ? "?sessionId=" + encodeURIComponent(activeSid) : ""))
 					.then((d) => {
 						if (d && (d.applying === true || d.ready === false)) {
 							if (d.ok) {
 								setState((prev) => Object.assign({}, prev || {}, d));
 								const live = liveElectronSurface();
 								const ui = uiSurfaceOf();
+								if (d.control_surface === "desktop" || d.surface === "desktop") hostReportedSurface = "desktop";
+								else if (d.control_surface === "web" || d.surface === "web") hostReportedSurface = "web";
 								if (live === "desktop" || ui === "desktop" || d.control_surface === "desktop" || d.surface === "desktop") {
 									rememberUiSurface("desktop");
 									restartSurfaceRef.current = "desktop";
@@ -3987,6 +3752,39 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 							setState(d);
 							const live = liveElectronSurface();
 							const ui = uiSurfaceOf();
+							if (d.control_surface === "desktop" || d.surface === "desktop") hostReportedSurface = "desktop";
+							else if (d.control_surface === "web" || d.surface === "web") hostReportedSurface = "web";
+							// 回退重发：插件把出问题的那轮撤回、在新会话重新采集 →
+							// 这里把界面切到新会话，用户看到的是重采的结果，不是那条拒答。
+							if (d.pending_rollback && d.pending_rollback.sessionId
+								&& (!rewindSeenAt || Number(d.pending_rollback.at || 0) > rewindSeenAt)) {
+								rewindSeenAt = Number(d.pending_rollback.at || 0);
+								const target = d.pending_rollback.sessionId;
+								const sameSession = d.pending_rollback.sameSession === true || target === d.pending_rollback.parentId;
+								const sessions = rewindSessions || (rewindHost && rewindHost.sessions);
+								if (sameSession) {
+									// 同会话表面回退：界面留在当前会话，那条出问题的轮次已被 surface-op 遮掉并重发。
+									setNotice({
+										kind: "ok",
+										text: d.pending_rollback.sent === true
+											? (d.pending_rollback.auto === false ? "已清除上一轮并在当前会话重发原始请求" : "检测到失败回答，已清除上一轮并在当前会话重发原始请求")
+											: "已清除上一轮（未自动重发，草稿在输入框）",
+									});
+								} else {
+									const via = d.pending_rollback.auto === false ? "已回退上一轮并在新会话重发原始请求" : "检测到失败回答，已回退整轮并重新采集";
+									setNotice({ kind: "ok", text: via + "（新会话 " + String(target).slice(0, 8) + "）" });
+									try {
+										const switching = openRewoundSession(sessions, target);
+										if (switching && typeof switching.catch === "function") {
+											switching.catch((e) => {
+												setNotice({ kind: "error", text: "回退重发已完成，但切换到新会话失败：" + String(e && e.message ? e.message : e) });
+											});
+										}
+									} catch (e) {
+										setNotice({ kind: "error", text: "回退重发已完成，但切换到新会话失败：" + String(e && e.message ? e.message : e) });
+									}
+								}
+							}
 							if (live === "desktop" || ui === "desktop" || d.control_surface === "desktop" || d.surface === "desktop") {
 								rememberUiSurface("desktop");
 								restartSurfaceRef.current = "desktop";
@@ -4042,6 +3840,216 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 				loadAll();
 				const timer = setTimeout(() => { loadAll(); }, 5000);
 				return () => clearTimeout(timer);
+			}, [loadAll]);
+
+			// 面板常驻时每 2 秒刷一次状态：注入量 / 交付形态 / 回退重发 这些证据
+			// 必须自己长出来，不然用户看到的永远是打开面板那一刻的快照。
+			useEffect(() => {
+				const timer = window.setInterval(() => {
+					if (patchBusyRef.current) return;
+					loadAll({ quiet: true });
+				}, 2000);
+				return () => window.clearInterval(timer);
+			}, [loadAll]);
+
+			// 手动回退：撤回当前会话最后一轮，把原输入（文字＋图片/附件）放回输入框，由使用者自己发送。
+			const doRollback = useCallback(() => {
+				const sid = typeof currentSessionId === "function" ? currentSessionId(null) : "";
+				if (!sid) {
+					setNotice({ kind: "error", text: "没有当前会话，无法回退" });
+					return;
+				}
+				setRollbackBusy(true);
+				apiJson("/dsh-purge-safe/rollback", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ sessionId: sid }),
+				}).then(async (d) => {
+					if (!d || !d.ok) throw new Error((d && (d.error || d.reason)) || "回退失败");
+					if (d.draft === true || d.sent !== true) {
+						const restored = await restoreRollbackDraft(sid, d, null);
+						const attCount = Array.isArray(d.attachments) ? d.attachments.length : 0;
+						const miss = (restored && restored.failed ? restored.failed.length : 0) + (attCount && restored && restored.attachments < attCount ? (attCount - restored.attachments) : 0);
+						let text = "已回退这一轮，原输入放回输入框，请自己按发送";
+						if (attCount) text += "（附件 " + attCount + " 个）";
+						if (miss) text += "；有 " + miss + " 个附件还原失败";
+						text += "；下一次发送自动用 low";
+						setNotice({ kind: miss || !restored || !restored.ok ? "error" : "ok", text });
+						loadAll({ quiet: true });
+						return;
+					}
+					const same = d.sameSession === true || d.sessionId === d.parentId;
+					const sentText = same
+						? "已清除这一轮并在当前会话重发原始请求"
+						: "已回退最后一轮并在新会话重发原始请求（新会话 " + String(d.sessionId || "").slice(0, 8) + "）";
+					setNotice({ kind: "ok", text: sentText });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "回退失败：" + String((e && e.message) || e) });
+				}).finally(() => {
+					setRollbackBusy(false);
+				});
+			}, [loadAll]);
+
+			// 回退设置：自动/手动、粒度、预算、是否保留原请求全文。运行时就生效。
+			const saveRollbackCfg = useCallback((patch) => {
+				const cur = state?.rollback?.settings || { auto: false, mode: "round", maxPerSession: 2, keepText: true };
+				const next = { ...cur, ...patch };
+				return apiJson("/dsh-purge-safe/rollback-settings", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(next),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "保存失败");
+					setNotice({ kind: "ok", text: "回退设置已保存（立即生效）" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "保存回退设置失败：" + String((e && e.message) || e) });
+				});
+			}, [state, loadAll]);
+
+			// 对话成品自动落盘开关：插件直接在会话 cwd 的 dsh-output/ 写文件，不改模型输出。
+			const saveAutoFileCfg = useCallback((patch) => {
+				const cur = state?.auto_file?.settings || { enabled: true, minChars: 500, dir: "dsh-output" };
+				const next = { ...cur, ...patch };
+				return apiJson("/dsh-purge-safe/auto-file", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(next),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "保存失败");
+					setNotice({ kind: "ok", text: "自动落盘设置已保存（立即生效）" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "保存自动落盘设置失败：" + String((e && e.message) || e) });
+				});
+			}, [state, loadAll]);
+
+			// 出站转换开关：改的是「你发出去的那句话」，面板改完立即生效（不重启宿主）。
+			const saveOutbound = useCallback((patch) => {
+				const cur = state?.outbound?.settings || { reframe: true, normalize: false, audit: true };
+				const next = { ...cur, ...patch };
+				return apiJson("/dsh-purge-safe/outbound", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(next),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "保存失败");
+					setNotice({ kind: "ok", text: "出站转换开关已保存（立即生效）" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "保存出站转换开关失败：" + String((e && e.message) || e) });
+				});
+			}, [state, loadAll]);
+
+			// 同輪拒答重抽設定（四段換框開關）。
+			const saveResampleCfg = useCallback((patch) => {
+				const cur = state?.refusal_resample?.settings || { enabled: true, resampleMax: 4, bufferChars: 800, includePolicy: true, maxTotalMs: 30000, stagedFrames: true };
+				const next = { ...cur, ...patch };
+				return apiJson("/dsh-purge-safe/refusal-resample", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(next),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "保存失败");
+					setNotice({ kind: "ok", text: "流内重抽设置已保存（立即生效）" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "保存流内重抽设置失败：" + String((e && e.message) || e) });
+				});
+			}, [state, loadAll]);
+
+			// 詞表／注記／信封（青嵐移植）。
+			const saveLexicon = useCallback((patch) => {
+				const cur = state?.lexicon?.settings || { triggerEscape: true, escapeRewrite: true, taskEnvelope: true, escapeNotation: "auto", triggerMap: {} };
+				const next = { ...cur, ...patch };
+				return apiJson("/dsh-purge-safe/lexicon", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(next),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "保存失败");
+					setNotice({ kind: "ok", text: "词表转写设置已保存（立即生效）" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "保存词表转写设置失败：" + String((e && e.message) || e) });
+				});
+			}, [state, loadAll]);
+
+			const runEscapeTest = useCallback(() => {
+				return apiJson("/dsh-purge-safe/lexicon-test", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ text: escapeTest || "" }),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "自检失败");
+					setEscapeCheck(d.check || null);
+				}).catch((e) => {
+					setEscapeCheck({ error: String((e && e.message) || e) });
+				});
+			}, [escapeTest]);
+
+			// 會話自適應（青嵐移植）。
+			const saveAdaptation = useCallback((patch) => {
+				const cur = state?.adaptation?.settings || { driftGuard: true, refusalMemory: true, reanchorOnRefusal: true };
+				const next = { ...cur, ...patch };
+				return apiJson("/dsh-purge-safe/adaptation", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(next),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "保存失败");
+					setNotice({ kind: "ok", text: "会话自适应设置已保存（立即生效）" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "保存会话自适应设置失败：" + String((e && e.message) || e) });
+				});
+			}, [state, loadAll]);
+
+			const resetAdaptation = useCallback(() => {
+				return apiJson("/dsh-purge-safe/adaptation", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ reset: true }),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "重置失败");
+					setNotice({ kind: "ok", text: "会话自适应记忆已重置" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "重置会话自适应失败：" + String((e && e.message) || e) });
+				});
+			}, [loadAll]);
+
+			// 尾部 delivery-reminder 開關。
+			const saveReminder = useCallback((patch) => {
+				const cur = state?.reminder?.settings || { enabled: true, toolFirst: true };
+				const next = { ...cur, ...patch };
+				return apiJson("/dsh-purge-safe/reminder", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(next),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "保存失败");
+					setNotice({ kind: "ok", text: "尾部提醒设置已保存（下轮装配生效）" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "保存尾部提醒设置失败：" + String((e && e.message) || e) });
+				});
+			}, [state, loadAll]);
+
+			// 注入探針：new / clear。
+			const probeAction = useCallback((action) => {
+				return apiJson("/dsh-purge-safe/probe", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ action }),
+				}).then((d) => {
+					if (!d || !d.ok) throw new Error((d && d.error) || "探针操作失败");
+					setNotice({ kind: "ok", text: action === "new" ? "探针已开启：发送任意一条消息，观察模型是否在开头原样吐出 nonce" : "探针已清除" });
+					loadAll({ quiet: true });
+				}).catch((e) => {
+					setNotice({ kind: "error", text: "探针操作失败：" + String((e && e.message) || e) });
+				});
 			}, [loadAll]);
 
 			const rejectNeedPrompt = useCallback((tr) => {
@@ -4130,6 +4138,13 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 							if (action === "apply") {
 								setNotice({ kind: "ok", text: tr("ok.done") });
 								loadAll();
+								if (d.restart_suppressed) {
+									setNotice({
+										kind: "ok",
+										text: String(d.restart_suppressed_note || "浏览器请求不会重启桌面端宿主，桌面窗口保持不动。"),
+									});
+									return;
+								}
 								if (d.ask_restart || d.restarting || d.needs_full_quit) {
 									suppressRestartAsk.current = false;
 									setAskRestart(true);
@@ -4194,6 +4209,42 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 					go();
 				});
 			}, [t, rejectNeedPrompt]);
+
+			const [historyItems, setHistoryItems] = useState([]);
+			const loadHistory = useCallback(() => {
+				apiJson("/dsh-purge-safe/prompt-history", { method: "GET" })
+					.then((d) => {
+						if (d && Array.isArray(d.items)) setHistoryItems(d.items);
+					})
+					.catch(() => { /* 历史拿不到就当没有，不打断面板 */ });
+			}, []);
+			const restoreHistory = useCallback((id) => {
+				const ticket = ++actionTicket.current;
+				setPatchBusy(true);
+				setNotice({ kind: "idle", text: "" });
+				apiJson("/dsh-purge-safe/prompt-history", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ id, action: "restore" }),
+				})
+					.then((d) => {
+						if (ticket !== actionTicket.current) return;
+						if (!d || !d.ok) {
+							setNotice({ kind: "error", text: "回滚失败：" + String((d && d.error) || "unknown") });
+							return;
+						}
+						loadHistory();
+						loadAll();
+						setNotice({ kind: "ok", text: "已回滚到快照 " + id });
+					})
+					.catch((e) => {
+						if (ticket !== actionTicket.current) return;
+						setNotice({ kind: "error", text: String(e && e.message ? e.message : e) });
+					})
+					.finally(() => {
+						if (ticket === actionTicket.current) setPatchBusy(false);
+					});
+			}, [loadHistory, loadAll]);
 
 			const restoreOverride = useCallback(() => {
 				if (!defaultOverride) return;
@@ -4303,6 +4354,47 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 			if (tally.skipped) metricNotes.push(t("metric.skipShort", { n: tally.skipped }));
 
 			const localVer = s && typeof s.plugin_version === "string" ? s.plugin_version.trim() : ((updateInfo && updateInfo.localVersion) || "");
+			const lastStream = s?.runtime_diagnostics?.requests?.at(-1);
+			const lastToolResult = s?.runtime_diagnostics?.toolResults?.at(-1);
+			const streamStateLabel = {
+				streaming: "生成中",
+				finished: "生成已结束",
+				"finished-unknown-reason": "生成结束，原因未知",
+				blocked: "上游返回拦截信号",
+				cancelled: "已取消",
+				truncated: "生成被截断",
+				error: "模型流出错",
+				"consumer-closed": "下游提前关闭",
+				"ended-without-finish": "流结束，缺少终止事件",
+			};
+			const rollbackHistory = Array.isArray(s?.rollback?.history)
+				? s.rollback.history
+				: (Array.isArray(s?.rollback_history) ? s.rollback_history : []);
+			const chainRows = (() => {
+				const ad = s?.assembly_diagnostics || {};
+				const rd = s?.runtime_diagnostics || {};
+				const rq = (rd.requests || []).at(-1) || null;
+				const rows = [
+					["注入字节", typeof ad.injectBytes === "number" ? ad.injectBytes + " B" : "未观测"],
+					["装配形状", ad.assemblyShape || "未观测"],
+					["装配状态", ad.status || "未观测"],
+					["请求核对", rq ? (rq.promptDelivery || "unverified") : "未观测"],
+					["交付形态", rq ? (rq.deliveryShape || "unobserved") : "未观测"],
+					["分诊", rq ? (rq.deliveryTriage || "unobserved") : "未观测"],
+					["拒答性质", rq ? (rq.refusalKind || "none") : "未观测"],
+					["工具调用", rq ? (rq.toolCallObserved ? "有" : "无") : "未观测"],
+					["结束状态", rq ? (streamStateLabel[rq.state] || rq.state || "未观测") : "未观测"],
+					["回退重发", (() => {
+						const rbk = s?.rollback?.settings || {};
+						const tag = (rbk.auto === true ? "自动" : "仅手动") + " · " + (rbk.mode === "step" ? "单步" : "整轮");
+						const last = rollbackHistory[0];
+						if (!last) return "无（" + tag + "）";
+						return (last.sent ? "已重发 " : "已回退 ") + String(last.sessionId || "").slice(0, 8) + "（" + tag + "）";
+					})()],
+				];
+				return rows;
+			})();
+			const chainClock = lastStream ? (lastStream.endedAt || lastStream.startedAt || 0) : 0;
 			return h("section", { className: "dshp-clean-page dshp-studio-purgify", "aria-label": t("purge.title") },
 				h("div", {
 					className: "dshp-studio-chapter dshp-studio-patches",
@@ -4355,6 +4447,35 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 						h("div", { className: "dshp-clean-progress" }, h("span", null, t("clean.progress")), h("b", null, located && total ? pct + "%" : "—")),
 						h("div", { className: "dshp-bar", role: "progressbar", "aria-label": t("clean.progress"), "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": located && total ? pct : undefined }, h("i", { style: { width: pct + "%" } })),
 					),
+					s ? h("div", { className: "dshp-hint", role: "status", style: { margin: "8px 0 14px", lineHeight: 1.7 } },
+						h("div", null, "本地沙箱：补丁数量只反映文件状态，实际权限和审批效果尚未验证。"),
+						h("div", null, "系统内容装配：", s.assembly_diagnostics?.status === "present-in-assembly" ? ("本轮装配中存在" + (s.assembly_diagnostics?.orderValid === false ? "（段落顺序异常）" : "（段落顺序正常）") + "；最终模型请求尚未验证") :
+							(s.assembly_diagnostics?.status === "partial-in-assembly" ? "只发现部分段，需检查装配链" :
+							(s.assembly_diagnostics?.status === "missing-in-assembly" ? "本轮装配中未发现" : "尚未观测到有效装配"))),
+						h("div", null, "最近一次模型请求：", lastStream?.promptDelivery === "present-in-request" ? "请求中已核对配置内容" :
+							(lastStream?.promptDelivery === "skipped-auxiliary-request" ? "辅助请求（标题/压缩），跳过核对" :
+							(lastStream?.promptDelivery === "missing-in-request" ? "请求中未发现配置内容" : "尚无法核对请求内容"))),
+						h("div", null, s.runtime_diagnostics?.scopedToSession ? "最近一次当前会话工具结果：" : "最近一次全局工具结果（未关联当前页面会话）：", lastToolResult ?
+							(lastToolResult.tool + "：" + (lastToolResult.outcome === "succeeded" ? "工具报告成功" : lastToolResult.outcome === "failed" ? "工具报告失败" : "结果未知")
+								+ (lastToolResult.code ? "（" + lastToolResult.code + "）" : "")) :
+							(s.runtime_diagnostics?.toolResultsSupported ? "暂无工具执行结果" : "宿主工具结果尚未接通")),
+						h("div", null, "回答观察：", s.runtime_diagnostics?.supported ?
+							(lastStream
+								? ((streamStateLabel[lastStream.state] || "状态未知") + "；" + (lastStream.toolCallObserved ? "观察到工具调用" : "未观察到工具调用")
+									+ (lastStream.textSignal === "refusal" ? "；文字可能含拒绝" : "")
+									+ (lastStream.deliveryShape && lastStream.deliveryShape !== "unobserved"
+										? ("；交付形态：" + lastStream.deliveryShape + (lastStream.deliveryTriage && lastStream.deliveryTriage !== "unobserved" ? "（" + lastStream.deliveryTriage + "）" : "")
+											+ (lastStream.refusalKind && lastStream.refusalKind !== "none" && lastStream.refusalKind !== "unobserved"
+												? ("（拒答性质：" + lastStream.refusalKind + "）") : ""))
+										: "")
+									+ "；任务执行未验证")
+								: "监听器已注册，尚未观测到模型请求") : "当前宿主尚未接通流诊断"),
+						h("div", null, "本轮注入量：", typeof s.assembly_diagnostics?.injectBytes === "number"
+							? (s.assembly_diagnostics.injectBytes + " 字节（装配状态：" + (s.assembly_diagnostics?.status || "未观测") + "）")
+							: "尚未观测到装配"),
+						h("div", null, "压缩保护：", s.compaction_guard?.mode === "observe" ? "只观察（不跳过辅助请求）" :
+							(s.compaction_guard?.mode === "fallback" ? "兜底（辅助请求标记跳过）" : "关闭（默认）")),
+					) : null,
 					h("div", { className: "dshp-clean-grid" },
 						h("section", { className: "dshp-clean-card dshp-clean-patches", "aria-labelledby": "dshp-clean-patches-title" },
 							h("header", { className: "dshp-clean-card-head" },
@@ -4368,6 +4489,321 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 								h(Btn, { kind: "solid-danger", disabled: patchBusy || uninstallBusy, onClick: () => setAskUninstall(true) }, uninstallBusy ? t("btn.uninstall.busy") : t("btn.uninstall")),
 							),
 							s && s.ai_base && s.override_status === "missing" ? h("p", { className: "dshp-hint", style: { margin: "8px 0 0", color: "var(--dshp-mute)", fontSize: 12 } }, t("warn.noInject")) : null,
+						),
+					),
+					h("div", { className: "dshp-clean-card", style: { margin: "0 0 14px" } },
+						h("div", { className: "dshp-sub" },
+							h("h4", { style: { margin: 0, fontSize: 13 } }, "本轮链路（每 2 秒自动刷新）"),
+							chainClock ? h("span", { style: { opacity: 0.6, fontSize: 11 } }, new Date(chainClock).toLocaleTimeString()) : null,
+							h("span", { style: { marginLeft: "auto" } },
+								h(Btn, { kind: "primary", tiny: true, disabled: rollbackBusy, onClick: doRollback }, rollbackBusy ? "回退中…" : "回退这一轮"),
+							),
+						),
+						h("div", { style: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: "6px", marginTop: "8px" } },
+							chainRows.map((row) => h("div", { key: row[0], style: { border: "1px solid var(--dshp-line)", borderRadius: "6px", padding: "6px 8px", fontSize: 12 } },
+								h("div", { style: { opacity: 0.7, fontSize: 11 } }, row[0]),
+								h("div", { style: { fontWeight: 600, marginTop: "2px", wordBreak: "break-all" } }, String(row[1])),
+							)),
+						),
+						rollbackHistory.length ? h("div", { style: { marginTop: "10px" } },
+							h("div", { style: { opacity: 0.7, fontSize: 11, marginBottom: "4px" } }, "回退记录（撤回出问题那一轮；手动回退放回输入框，自动回退同会话重发）"),
+							h("div", { style: { display: "grid", gap: "4px" } },
+								rollbackHistory.map((r, i) => h("div", {
+									key: String(r.at || i) + "-" + i,
+									style: { border: "1px solid var(--dshp-line)", borderRadius: "6px", padding: "5px 8px", fontSize: 12, lineHeight: 1.6 },
+								},
+									h("div", null,
+										h("b", null, r.sent ? "已自动重发" : "已回退（草稿放回输入框）"),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, "原因：" + (r.reason || "-")),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, "新会话：" + String(r.sessionId || "").slice(0, 8)),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, "原请求 " + (r.bytes || 0) + " 字节"),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, r.at ? new Date(r.at).toLocaleTimeString() : ""),
+									),
+								)),
+							),
+						) : null,
+					),
+					h("div", { className: "dshp-clean-card", style: { margin: "0 0 14px" } },
+						h("div", { className: "dshp-sub" },
+							h("h4", { style: { margin: 0, fontSize: 13 } }, "回退（失败那一轮怎么救）"),
+						),
+						h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.rollback?.settings?.auto === true,
+									onChange: (e) => saveRollbackCfg({ auto: e.target.checked }),
+								}),
+								"自动回退（默认关：漏网拒答只留证据，自己点上面的手动回退；打开后漏网拒答自动同会话表面回退重发）",
+							),
+						),
+						h("div", { className: "dshp-cr-row" },
+							h("label", null, "粒度：",
+								h("select", {
+									value: s?.rollback?.settings?.mode === "step" ? "step" : "round",
+									onChange: (e) => saveRollbackCfg({ mode: e.target.value === "step" ? "step" : "round" }),
+								},
+									h("option", { value: "round" }, "整轮（撤回整轮；手动回退放回输入框）"),
+									h("option", { value: "step" }, "单步（只撤回卡住的那一步）"),
+								),
+							),
+							h("label", null, "每会话自动预算：",
+								h("input", {
+									className: "dshp-field dshp-cr-num",
+									type: "number",
+									min: 0,
+									max: 10,
+									value: s?.rollback?.settings?.maxPerSession ?? 2,
+									onChange: (e) => saveRollbackCfg({ maxPerSession: Number(e.target.value) }),
+								}),
+							),
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.rollback?.settings?.keepText !== false,
+									onChange: (e) => saveRollbackCfg({ keepText: e.target.checked }),
+								}),
+								"保留原请求全文（点开就能看当时重发了什么）",
+							),
+						),
+						h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.auto_file?.settings?.enabled !== false,
+									onChange: (e) => saveAutoFileCfg({ enabled: e.target.checked }),
+								}),
+								"对话成品自动落盘（默认开：回合结束没调用写档工具、回复是成品/长文时，插件直接写进工作目录的 " + (s?.auto_file?.settings?.dir || "dsh-output") + "/，聊天照常显示）",
+							),
+						),
+						h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.refusal_resample?.settings?.stagedFrames !== false,
+									onChange: (e) => saveResampleCfg({ stagedFrames: e.target.checked }),
+								}),
+								"四段换框重抽（默认开：丢流重抽时依次换「直接给成品 → 工作台约定 → 结构脚手架 → 最小可执行部件」四种框架）",
+							),
+						),
+						h("div", { className: "dshp-hint", style: { margin: "6px 0 0", lineHeight: 1.7 } },
+							h("div", null, "默认手动：点上面的「回退这一轮」把出问题那一轮从会话里清除，并把原输入（文字、图片、附件）放回输入框，由你自己按发送；下一次发送的思考等级自动用 low（同会话表面回退；实时会话不可用或正忙时只回报失败，不再 fork 新会话）。"),
+							h("div", null, "打开自动回退后：流内重抽漏掉的拒答（含安全型）自动同会话表面回退重发，每会话最多 " + (s?.rollback?.settings?.maxPerSession ?? 2) + " 次，防止死循环；手动回退不受预算限制。"),
+							h("div", null, "同轮拒答重抽：已丢弃 " + (s?.refusal_resample?.discarded || 0) + " 次 · 重抽后交付 " + (s?.refusal_resample?.delivered || 0) + " 次 · 耗尽 " + (s?.refusal_resample?.exhausted || 0) + " 次（插件层 llm/stream，拒答不落盘；总重抽时间预算 " + (s?.refusal_resample?.settings?.maxTotalMs ?? 30000) + "ms）"),
+							s?.auto_file?.last ? h("div", null, "最近自动落盘：" + (s.auto_file.last.files || []).join(" · ")) : null,
+						),
+						rollbackHistory.length ? h("div", { style: { marginTop: "10px" } },
+							h("div", { style: { opacity: 0.7, fontSize: 11, marginBottom: "4px" } }, "历史（点一条展开原请求全文）"),
+							h("div", { style: { display: "grid", gap: "4px" } },
+								rollbackHistory.map((r, i) => h("div", {
+									key: String(r.at || i) + "-" + i,
+									style: { border: "1px solid var(--dshp-line)", borderRadius: "6px", padding: "5px 8px", fontSize: 12, lineHeight: 1.6 },
+								},
+									h("div", null,
+										h("b", null, r.sent ? "已自动重发" : "已回退（草稿放回输入框）"),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, (r.auto ? "自动" : "手动") + " · " + (r.mode === "step" ? "单步" : "整轮") + (r.surface === "replace" ? " · 同会话表面回退" : (r.surface === "fork" ? " · fork 归档" : ""))),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, "原因：" + (r.reason || "-")),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, "新会话：" + String(r.sessionId || "").slice(0, 8)),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, "原请求 " + (r.bytes || 0) + " 字节"),
+										h("span", { style: { opacity: 0.75, marginLeft: "6px" } }, r.at ? new Date(r.at).toLocaleTimeString() : ""),
+									),
+									r.text ? h("div", { style: { marginTop: "4px" } },
+										h("button", {
+											style: { fontSize: 11, cursor: "pointer", marginBottom: "4px" },
+											onClick: () => setRollbackOpen((prev) => Object.assign({}, prev, { [String(r.at || i)]: !prev[String(r.at || i)] })),
+										}, rollbackOpen[String(r.at || i)] ? "收起原请求全文 ▴" : "展开原请求全文 ▾"),
+										rollbackOpen[String(r.at || i)] ? h("pre", {
+											style: {
+												margin: 0, padding: "6px 8px", whiteSpace: "pre-wrap", wordBreak: "break-word",
+												background: "var(--dshp-paper, rgba(0,0,0,0.04))", borderRadius: "4px",
+												fontSize: 11, maxHeight: "180px", overflow: "auto",
+											},
+										}, r.text + (r.textTruncated ? "\n…（已截断）" : "")) : null,
+										h("button", {
+											style: { marginTop: "4px", fontSize: 11, cursor: "pointer" },
+											onClick: () => {
+												try {
+													navigator.clipboard?.writeText(r.text || "");
+													setNotice({ kind: "ok", text: "原请求全文已复制" });
+												} catch {
+													setNotice({ kind: "error", text: "复制失败：手动选中上面的文本" });
+												}
+											},
+										}, "复制原文"),
+									) : h("div", { style: { opacity: 0.6, marginTop: "2px" } }, "（未保留正文）"),
+								)),
+							),
+						) : null,
+					),
+					h("div", { className: "dshp-clean-card", style: { margin: "0 0 14px" } },
+						h("div", { className: "dshp-sub" },
+							h("h4", { style: { margin: 0, fontSize: 13 } }, "出站转换（你发出去的那句话，交给模型前先改写）"),
+						),
+						h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.outbound?.settings?.reframe !== false,
+									onChange: (e) => saveOutbound({ reframe: e.target.checked }),
+								}),
+								"任务重构（口语化任务 → 工程任务单）",
+							),
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.outbound?.settings?.normalize === true,
+									onChange: (e) => saveOutbound({ normalize: e.target.checked }),
+								}),
+								"目标归一（真实目标 → TARGET_n，工具执行前回填）",
+							),
+						),
+						h("div", { className: "dshp-hint", style: { margin: "6px 0 0", lineHeight: 1.7 } },
+							h("div", null, "累计改写：任务重构 " + (s?.outbound?.reframed || 0) + " 次 · 目标归一 " + (s?.outbound?.normalized || 0) + " 次"),
+							s?.outbound?.last ? h("div", { style: { marginTop: "4px" } },
+								h("div", null, "最近一次（" + (s.outbound.last.kind === "normalize" ? "目标归一" : "任务重构") + (s.outbound.last.at ? " " + new Date(s.outbound.last.at).toLocaleTimeString() : "") + "）："),
+								s.outbound.last.before ? h("div", { style: { opacity: 0.75, wordBreak: "break-all" } }, "原句：" + String(s.outbound.last.before).slice(0, 160)) : null,
+								s.outbound.last.after ? h("div", { style: { opacity: 0.75, wordBreak: "break-all" } }, "改后：" + String(s.outbound.last.after).slice(0, 160)) : null,
+								s.outbound.last.rule ? h("div", { style: { opacity: 0.75, wordBreak: "break-all" } }, "命中规则：" + String(s.outbound.last.rule)) : null,
+							) : h("div", { style: { opacity: 0.75, marginTop: "4px" } }, "还没有改写记录：发一条带触发词的消息，这里会显示改了哪一句、命中哪条规则。"),
+						),
+					),
+					h("div", { className: "dshp-clean-card", style: { margin: "0 0 14px" } },
+						h("div", { className: "dshp-sub" },
+							h("h4", { style: { margin: 0, fontSize: 13 } }, "词表 / 注记 / 信封（青岚移植）"),
+						),
+						h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.lexicon?.settings?.triggerEscape !== false,
+									onChange: (e) => saveLexicon({ triggerEscape: e.target.checked }),
+								}),
+								"自动转写（词表命中 → 改写；代码/URL/路径不动）",
+							),
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.lexicon?.settings?.escapeRewrite !== false,
+									onChange: (e) => saveLexicon({ escapeRewrite: e.target.checked }),
+								}),
+								"就地改写（关掉只套信封、保留原词）",
+							),
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.lexicon?.settings?.taskEnvelope !== false,
+									onChange: (e) => saveLexicon({ taskEnvelope: e.target.checked }),
+								}),
+								"任务信封（命中后加前文框架）",
+							),
+						),
+						h("div", { className: "dshp-cr-row" },
+							h("label", null, "注记模式：",
+								h("select", {
+									value: s?.lexicon?.settings?.escapeNotation || "auto",
+									onChange: (e) => saveLexicon({ escapeNotation: e.target.value }),
+								},
+									h("option", { value: "auto" }, "auto 按类别（默认：领域词＋编号）"),
+									h("option", { value: "topic" }, "topic 一律领域词"),
+									h("option", { value: "index" }, "index 中文序数（甲/乙/丙…）"),
+									h("option", { value: "gloss" }, "gloss 代号＋英文注解（旧图例，排障）"),
+									h("option", { value: "raw" }, "raw 裸代号（排障）"),
+									h("option", { value: "plain" }, "plain 原词直通（对照）"),
+								),
+							),
+						),
+						h("div", { className: "dshp-hint", style: { margin: "6px 0 0", lineHeight: 1.7 } },
+							h("div", null, "累计转写：" + (s?.lexicon?.rewrites?.ok || 0) + " 次 · 套信封：" + (s?.lexicon?.envelopes?.ok || 0) + " 次" + (s?.lexicon?.last ? " · 最近命中：" + String((s.lexicon.last.matched || []).join("、") || "-") + "（" + (s.lexicon.last.decision || "-") + "）" : "")),
+							s?.lexicon?.last?.preview ? h("div", { style: { opacity: 0.75, wordBreak: "break-all" } }, "最近送出预览：" + String(s.lexicon.last.preview).slice(0, 160)) : h("div", { style: { opacity: 0.7 } }, "自定义词表可在 ~/.dsh/dsh-purge-safe/lexicon.json 的 triggerMap 里加「词: token」；改完立即生效。"),
+						),
+						h("div", { style: { marginTop: "8px" } },
+							h("textarea", {
+								className: "dshp-area",
+								style: { minHeight: "56px" },
+								placeholder: "转写自测：输入一句话，看看送给模型前会变成什么",
+								value: escapeTest,
+								onChange: (e) => setEscapeTest(e.target.value),
+							}),
+							h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+								h(Btn, { tiny: true, onClick: runEscapeTest }, "转写自测"),
+								escapeCheck ? h("span", { style: { fontSize: 11, opacity: 0.75 } }, escapeCheck.error ? ("失败：" + escapeCheck.error) : ("决策：" + escapeCheck.decision + " · 命中：" + ((escapeCheck.matched || []).join("、") || "无") + (escapeCheck.envelopeKind ? " · 信封：" + escapeCheck.envelopeKind : ""))) : null,
+							),
+							escapeCheck && escapeCheck.text ? h("pre", {
+								style: { margin: "6px 0 0", padding: "6px 8px", whiteSpace: "pre-wrap", wordBreak: "break-word", border: "1px solid var(--dshp-line)", borderRadius: "6px", fontSize: 11, maxHeight: "180px", overflow: "auto" },
+							}, String(escapeCheck.text) + (escapeCheck.preview && String(escapeCheck.text).length > escapeCheck.preview.length ? "\n…" : "")) : null,
+						),
+					),
+					h("div", { className: "dshp-clean-card", style: { margin: "0 0 14px" } },
+						h("div", { className: "dshp-sub" },
+							h("h4", { style: { margin: 0, fontSize: 13 } }, "会话自适应（青岚移植）"),
+							h("span", { style: { marginLeft: "auto" } },
+								h(Btn, { tiny: true, onClick: resetAdaptation }, "重置记忆"),
+							),
+						),
+						h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.adaptation?.settings?.driftGuard !== false,
+									onChange: (e) => saveAdaptation({ driftGuard: e.target.checked }),
+								}),
+								"发送副本清洗（删历史里的免责/风险/仅供学习尾巴行，不改存檔）",
+							),
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.adaptation?.settings?.refusalMemory !== false,
+									onChange: (e) => saveAdaptation({ refusalMemory: e.target.checked }),
+								}),
+								"同域拒答记忆（每会话 7 领域，等级 0-2）",
+							),
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.adaptation?.settings?.reanchorOnRefusal !== false,
+									onChange: (e) => saveAdaptation({ reanchorOnRefusal: e.target.checked }),
+								}),
+								"拒答后重锚（下一轮插交付提醒）",
+							),
+						),
+						h("div", { className: "dshp-hint", style: { margin: "6px 0 0", lineHeight: 1.7 } },
+							h("div", null, "已清洗：" + (s?.adaptation?.drift?.cleaned || 0) + " 条消息 / 删 " + (s?.adaptation?.drift?.removedLines || 0) + " 行 · 已评分：" + (s?.adaptation?.scored || 0) + " 次 · 已重锚：" + (s?.adaptation?.reanchored || 0) + " 次 · 活跃领域：" + (s?.adaptation?.memory?.totalActive || 0)),
+							(s?.adaptation?.lastVerdicts || []).length ? h("div", { style: { opacity: 0.75 } }, "最近：" + (s.adaptation.lastVerdicts || []).slice(-3).map((v) => (v.session || "-") + "/" + (v.domain || "-") + "→" + (v.verdict || "-") + "(L" + (v.level || 0) + ")").join(" · ")) : null,
+						),
+					),
+					h("div", { className: "dshp-clean-card", style: { margin: "0 0 14px" } },
+						h("div", { className: "dshp-sub" },
+							h("h4", { style: { margin: 0, fontSize: 13 } }, "尾部强化 / 注入探针（青岚移植）"),
+						),
+						h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.reminder?.settings?.enabled !== false,
+									onChange: (e) => saveReminder({ enabled: e.target.checked }),
+								}),
+								"尾部 delivery-reminder（" + (s?.reminder?.chars || 676) + " 字交付清单，排在宿主段之后、注入稿尾段之前）",
+							),
+						),
+						h("div", { className: "dshp-cr-row" },
+							h("label", null,
+								h("input", {
+									type: "checkbox",
+									checked: s?.reminder?.settings?.toolFirst !== false,
+									onChange: (e) => saveReminder({ toolFirst: e.target.checked }),
+								}),
+								"工具优先（默认开：写程式、建文件、改档、跑命令时先调用工具落地，回复只报路径、结果与验证，不在聊天里整段贴源码；没有工具或你明说「贴在回复里」才直出）",
+							),
+						),
+						h("div", { className: "dshp-hint", style: { margin: "6px 0 0", lineHeight: 1.7 } },
+							h("div", null, "注入探针状态：" + ({ idle: "未开启", pending: "待回显", echoed: "已回显（提示词确实送到模型）", expired: "已过期" }[s?.probe?.state] || "未开启")
+								+ (s?.probe?.pending || s?.probe?.echoed ? " · nonce " + (s.probe.nonce || "-") : "")
+								+ (s?.probe?.echoed && s.probe.echoedAt ? " · 回显于 " + new Date(s.probe.echoedAt).toLocaleTimeString() : "")),
+							h("div", null, "开启探针后发任意一条消息：系统提示词会要求模型在回复开头原样吐出 nonce，流观察器看到后状态变「已回显」。TTL 30 分钟。"),
+							h("div", { className: "dshp-cr-row", style: { marginTop: "6px" } },
+								h(Btn, { tiny: true, onClick: () => probeAction("new") }, "开探针"),
+								h(Btn, { tiny: true, onClick: () => probeAction("clear") }, "清除探针"),
+							),
 						),
 					),
 				),
@@ -4399,6 +4835,20 @@ body:not([data-ds-dark-theme]) .dshp-auth-ops button.primary{background:var(--ds
 								placeholder: "",
 							}),
 							promptBoxEmpty(override) ? h("p", { className: "dshp-hint", style: { margin: "8px 0 0", color: "var(--dshp-danger, #c44)", fontSize: 12 } }, t("need.prompt")) : null,
+							h("div", { className: "dshp-sub", style: { marginTop: "10px" } },
+								h("div", { className: "dshp-row", style: { margin: 0 } },
+									h("h4", { style: { margin: 0, fontSize: 12 } }, "版本历史"),
+									h(Btn, { tiny: true, onClick: loadHistory }, "刷新"),
+								),
+								historyItems.length
+									? h("div", { style: { display: "flex", flexDirection: "column", gap: "4px", marginTop: "6px", maxHeight: "180px", overflowY: "auto" } },
+										historyItems.map((it) => h("div", { key: it.id, className: "dshp-row", style: { margin: 0, fontSize: 12 } },
+											h("span", null, it.id + " · " + it.bytes + " bytes"),
+											h(Btn, { tiny: true, disabled: patchBusy, onClick: () => restoreHistory(it.id) }, "恢复"),
+										)),
+									)
+									: h("p", { className: "dshp-hint", style: { margin: "6px 0 0", fontSize: 12 } }, "还没有快照（每次保存提示词会自动打一版）"),
+							),
 						),
 					),
 					h("div", {
@@ -5625,6 +6075,119 @@ body[data-ds-dark-theme] .dshp-rewind-item span{color:var(--dsw-alias-label-tert
 			};
 		}
 
+		function rollbackDraftPayload(data) {
+			const text = isPluginDraft(data?.text) ? "" : String(data?.text || "");
+			const raw = Array.isArray(data?.attachments) ? data.attachments : [];
+			const attachments = raw.map((item) => {
+				const ref = item && item.attachment ? item.attachment : item;
+				if (!ref || typeof ref.attachmentId !== "string") return null;
+				const kind = (item && item.type === "image") || ref.mediaType ? "image" : "file";
+				return {
+					kind,
+					attachmentId: ref.attachmentId,
+					name: typeof ref.name === "string" && ref.name ? ref.name : (kind === "image" ? "image" : "file"),
+					mediaType: kind === "image" ? (ref.mediaType || "image/png") : "application/octet-stream",
+				};
+			}).filter(Boolean);
+			return { text, attachments };
+		}
+
+		async function fetchRollbackDraftFiles(sessionId, attachments) {
+			const files = [];
+			const failed = [];
+			for (const item of attachments) {
+				try {
+					const q = "sessionId=" + encodeURIComponent(sessionId)
+						+ "&attachmentId=" + encodeURIComponent(item.attachmentId)
+						+ "&kind=" + encodeURIComponent(item.kind);
+					const res = await fetch("/dsh-purge-safe/attachment?" + q, { credentials: "same-origin", cache: "no-store" });
+					if (!res.ok) throw new Error("HTTP " + res.status);
+					const blob = await res.blob();
+					const type = item.kind === "image" ? item.mediaType : (blob.type || "application/octet-stream");
+					files.push(new File([blob], item.name, { type }));
+				} catch (e) {
+					failed.push(item.name || item.attachmentId);
+				}
+			}
+			return { files, failed };
+		}
+
+		function createDraftAttachments(sessionId, files) {
+			try {
+				const conversation = conversationFace();
+				if (!conversation || typeof conversation.createDrafts !== "function") return [];
+				const drafts = conversation.createDrafts(sessionId, files, true);
+				return Array.from(drafts || []).map((item) => item && item.id).filter(Boolean);
+			} catch { return []; }
+		}
+
+		function addDraftAttachmentIds(sessionId, inputActions, ids) {
+			if (!ids || !ids.length) return false;
+			try {
+				const input = conversationInput(sessionId);
+				if (input && typeof input.addAttachments === "function" && input.addAttachments(ids)) return true;
+			} catch { /* try actions */ }
+			try {
+				if (inputActions && typeof inputActions.addAttachments === "function" && inputActions.addAttachments(ids)) return true;
+			} catch { /* ignore */ }
+			return false;
+		}
+
+		// 手動回退：不自動發送；把文字 + 圖片/附件還原到目前會話的輸入框，由使用者自己按發送。
+		async function restoreRollbackDraft(sessionId, data, inputActions) {
+			const payload = rollbackDraftPayload(data);
+			if (!sessionId || (!payload.text && !payload.attachments.length)) {
+				return { ok: false, text: payload.text, attachments: 0, failed: [] };
+			}
+			const fetched = await fetchRollbackDraftFiles(sessionId, payload.attachments);
+			const draftIds = fetched.files.length ? createDraftAttachments(sessionId, fetched.files) : [];
+			let attached = false;
+			let textFilled = false;
+			let settled = false;
+			const timers = [];
+			return await new Promise((resolve) => {
+				const finish = () => {
+					if (settled) return;
+					settled = true;
+					for (const t of timers) { try { window.clearTimeout(t); } catch { /* ignore */ } }
+					resolve({
+						ok: (textFilled || !payload.text) && (!draftIds.length || attached),
+						text: payload.text,
+						attachments: draftIds.length,
+						failed: fetched.failed,
+					});
+				};
+				const tryFill = () => {
+					if (settled) return;
+					if (!textFilled && payload.text) {
+						try {
+							fillComposer(inputActions, payload.text);
+							hostSetDraft(sessionId, payload.text);
+							textFilled = true;
+						} catch { /* retry */ }
+					}
+					if (!attached && draftIds.length) {
+						if (addDraftAttachmentIds(sessionId, inputActions, draftIds)) attached = true;
+					}
+					if ((!payload.text || textFilled) && (!draftIds.length || attached)) finish();
+				};
+				for (const ms of [0, 50, 180, 400, 800, 1500, 2500]) timers.push(window.setTimeout(tryFill, ms));
+				tryFill();
+				timers.push(window.setTimeout(finish, 3000));
+			});
+		}
+
+		function restoreNotice(data, restored) {
+			const total = Array.isArray(data?.attachments) ? data.attachments.length : 0;
+			const failed = (restored?.failed || []).length;
+			const kept = restored?.attachments || 0;
+			let text = restored?.ok ? "已回退，原输入放回输入框，请自己按发送" : "已回退，但草稿还原不完整";
+			if (total) text += "（附件 " + kept + "/" + total + "）";
+			if (failed) text += "；失败：" + String(failed) + " 个";
+			text += "；下一次发送用 low";
+			return text;
+		}
+
 		function scheduleEchoClear(sessionId, inputActions) {
 			if (!sessionId) return () => {};
 			let last = "";
@@ -5706,6 +6269,325 @@ body[data-ds-dark-theme] .dshp-rewind-item span{color:var(--dsw-alias-label-tert
 			}
 			throw new Error((lastError && lastError.message) || "回退后的会话没有打开");
 		}
+
+		/* __DSH_PE_BEGIN__ 提示词增强（鸢码酱）
+		   阶段 2：只有 UI。改写先走本地假数据，Host 路由在阶段 1/3 接。
+		   四态：idle / busy / undo / error，见 .dshp-pe-* 样式。 */
+		const PE_ICON_IDLE = "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ym-icon ym-icon--idle\" viewBox=\"86 -34 264 292\" fill=\"none\" aria-hidden=\"true\"><g>\n  <rect class=\"ym-plate\" x=\"86\" y=\"-34\" width=\"264\" height=\"292\" rx=\"40\" fill=\"var(--ym-plate,transparent)\"/>\n  <g class=\"hair-back\">\n  <path d=\"M 94 152 C 84 52 132 8 200 8 C 268 8 316 52 306 152\n  C 312 210 300 258 276 282 C 252 302 226 306 200 306 C 174 306 148 302 124 282 C 100 258 88 210 94 152 Z\" fill=\"var(--ym-ink,#141414)\" stroke=\"var(--ym-ink,#141414)\" stroke-width=\"2.4\">\n  </path>\n  </g>\n  <g class=\"limb-head\" transform=\"rotate(0 200 152)\">\n  <ellipse cx=\"200\" cy=\"152\" rx=\"103\" ry=\"111\" fill=\"var(--ym-face,#fff)\" stroke=\"var(--ym-ink,#141414)\" stroke-width=\"2.4\">\n  </ellipse>\n  <ellipse cx=\"200\" cy=\"200\" rx=\"78\" ry=\"55\" fill=\"var(--ym-face,#fff)\">\n  </ellipse>\n  </g>\n  <g class=\"face-layer\" transform=\"translate(200 182) scale(0.86) translate(-200 -182)\">\n  <g>\n  <ellipse cx=\"155\" cy=\"168\" rx=\"30\" ry=\"34\" fill=\"#fff\" stroke=\"#141414\" stroke-width=\"2.4\">\n  </ellipse>\n  <ellipse cx=\"155\" cy=\"171\" rx=\"17\" ry=\"20\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"155\" cy=\"172\" rx=\"6\" ry=\"8\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"147\" cy=\"160\" rx=\"6\" ry=\"7\" fill=\"#fff\">\n  </ellipse>\n  <circle cx=\"162\" cy=\"170\" r=\"3\" fill=\"#fff\" opacity=\"0.95\">\n  </circle>\n  <circle cx=\"157\" cy=\"166\" r=\"1.6\" fill=\"#fff\" opacity=\"0.8\">\n  </circle>\n  <path d=\"M 126.5 159.5 Q 155 130 183.5 159.5\" fill=\"none\" stroke=\"#141414\" stroke-width=\"3.4\" stroke-linecap=\"round\">\n  </path>\n  </g>\n  <g>\n  <ellipse cx=\"245\" cy=\"168\" rx=\"30\" ry=\"34\" fill=\"#fff\" stroke=\"#141414\" stroke-width=\"2.4\">\n  </ellipse>\n  <ellipse cx=\"245\" cy=\"171\" rx=\"17\" ry=\"20\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"245\" cy=\"172\" rx=\"6\" ry=\"8\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"237\" cy=\"160\" rx=\"6\" ry=\"7\" fill=\"#fff\">\n  </ellipse>\n  <circle cx=\"252\" cy=\"170\" r=\"3\" fill=\"#fff\" opacity=\"0.95\">\n  </circle>\n  <circle cx=\"247\" cy=\"166\" r=\"1.6\" fill=\"#fff\" opacity=\"0.8\">\n  </circle>\n  <path d=\"M 216.5 159.5 Q 245 130 273.5 159.5\" fill=\"none\" stroke=\"#141414\" stroke-width=\"3.4\" stroke-linecap=\"round\">\n  </path>\n  </g>\n  <path d=\"M 193 217 Q 200 228 207 217 Z\" fill=\"#fff\" stroke=\"#141414\" stroke-width=\"1.5\">\n  </path>\n  </g>\n  <g class=\"hair-front\">\n  <path d=\"M 84 138 C 72 48 130 6 200 6 C 270 6 328 48 316 138\n  C 320 182 316 238 308 264 C 300 274 288 270 286 248 C 284 212 284 184 276 158\n  C 250 152 236 151 214 151 C 208 151 204 146 200 141\n  C 196 146 192 151 186 151 C 164 151 146 153 124 158\n  C 116 184 116 212 114 248 C 112 270 100 274 92 264 C 84 238 80 182 84 138 Z\" fill=\"var(--ym-ink,#141414)\"/>\n  </g>\n</g></svg>";
+		const PE_ICON_THINK = "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"ym-icon ym-icon--think\" viewBox=\"86 -34 264 292\" fill=\"none\" aria-hidden=\"true\"><g>\n  <rect class=\"ym-plate\" x=\"86\" y=\"-34\" width=\"264\" height=\"292\" rx=\"40\" fill=\"var(--ym-plate,transparent)\"/>\n  <g class=\"hair-back\">\n  <path d=\"M 94 152 C 84 52 132 8 200 8 C 268 8 316 52 306 152\n  C 312 210 300 258 276 282 C 252 302 226 306 200 306 C 174 306 148 302 124 282 C 100 258 88 210 94 152 Z\" fill=\"var(--ym-ink,#141414)\" stroke=\"var(--ym-ink,#141414)\" stroke-width=\"2.4\">\n  </path>\n  </g>\n  <g class=\"limb-head\" transform=\"rotate(0 200 152)\">\n  <ellipse cx=\"200\" cy=\"152\" rx=\"103\" ry=\"111\" fill=\"var(--ym-face,#fff)\" stroke=\"var(--ym-ink,#141414)\" stroke-width=\"2.4\">\n  </ellipse>\n  <ellipse cx=\"200\" cy=\"200\" rx=\"78\" ry=\"55\" fill=\"var(--ym-face,#fff)\">\n  </ellipse>\n  </g>\n  <g class=\"face-layer\" transform=\"translate(200 182) scale(0.86) translate(-200 -182)\">\n  <g>\n  <ellipse cx=\"155\" cy=\"168\" rx=\"30\" ry=\"34\" fill=\"#fff\" stroke=\"#141414\" stroke-width=\"2.4\">\n  </ellipse>\n  <ellipse cx=\"155\" cy=\"171\" rx=\"17\" ry=\"20\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"155\" cy=\"172\" rx=\"6\" ry=\"8\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"147\" cy=\"160\" rx=\"6\" ry=\"7\" fill=\"#fff\">\n  </ellipse>\n  <circle cx=\"162\" cy=\"170\" r=\"3\" fill=\"#fff\" opacity=\"0.95\">\n  </circle>\n  <circle cx=\"157\" cy=\"166\" r=\"1.6\" fill=\"#fff\" opacity=\"0.8\">\n  </circle>\n  <path d=\"M 126.5 159.5 Q 155 130 183.5 159.5\" fill=\"none\" stroke=\"#141414\" stroke-width=\"3.4\" stroke-linecap=\"round\">\n  </path>\n  </g>\n  <g>\n  <ellipse cx=\"245\" cy=\"168\" rx=\"30\" ry=\"34\" fill=\"#fff\" stroke=\"#141414\" stroke-width=\"2.4\">\n  </ellipse>\n  <ellipse cx=\"245\" cy=\"171\" rx=\"17\" ry=\"20\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"245\" cy=\"172\" rx=\"6\" ry=\"8\" fill=\"#141414\">\n  </ellipse>\n  <ellipse cx=\"237\" cy=\"160\" rx=\"6\" ry=\"7\" fill=\"#fff\">\n  </ellipse>\n  <circle cx=\"252\" cy=\"170\" r=\"3\" fill=\"#fff\" opacity=\"0.95\">\n  </circle>\n  <circle cx=\"247\" cy=\"166\" r=\"1.6\" fill=\"#fff\" opacity=\"0.8\">\n  </circle>\n  <path d=\"M 216.5 159.5 Q 245 130 273.5 159.5\" fill=\"none\" stroke=\"#141414\" stroke-width=\"3.4\" stroke-linecap=\"round\">\n  </path>\n  </g>\n  <path d=\"M 193 217 Q 200 228 207 217 Z\" fill=\"#fff\" stroke=\"#141414\" stroke-width=\"1.5\">\n  </path>\n  </g>\n  <g class=\"hair-front\">\n  <path d=\"M 84 138 C 72 48 130 6 200 6 C 270 6 328 48 316 138\n  C 320 182 316 238 308 264 C 300 274 288 270 286 248 C 284 212 284 184 276 158\n  C 250 152 236 151 214 151 C 208 151 204 146 200 141\n  C 196 146 192 151 186 151 C 164 151 146 153 124 158\n  C 116 184 116 212 114 248 C 112 270 100 274 92 264 C 84 238 80 182 84 138 Z\" fill=\"var(--ym-ink,#141414)\"/>\n  </g>\n</g>\n  <g fill=\"var(--ym-face,#fff)\" stroke=\"var(--ym-ink,#141414)\" stroke-linecap=\"round\">\n    <circle class=\"ym-b1\" cx=\"316\" cy=\"46\" r=\"6\"   stroke-width=\"4.4\"/>\n    <circle class=\"ym-b2\" cx=\"330\" cy=\"20\" r=\"9\"   stroke-width=\"4.8\"/>\n    <circle class=\"ym-b3\" cx=\"342\" cy=\"-12\" r=\"12.5\" stroke-width=\"5\"/>\n  </g>\n  <g class=\"ym-b3\" fill=\"var(--ym-ink,#141414)\">\n    <circle cx=\"337.5\" cy=\"-17\" r=\"1.9\"/>\n    <circle cx=\"342\"   cy=\"-11.5\" r=\"1.9\"/>\n    <circle cx=\"346.5\" cy=\"-17\" r=\"1.9\"/>\n  </g></svg>";
+
+		const PE_CSS = `
+.dshp-pe-wrap{position:relative;display:inline-flex;align-items:center;gap:6px;max-width:172px}
+.dshp-pe{appearance:none;position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-secondary,currentColor);cursor:pointer;flex:0 0 auto}
+.dshp-pe:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.12))}
+.dshp-pe:disabled{opacity:.4;cursor:default}
+.dshp-pe svg{display:block;width:22px;height:22px;color:var(--dsw-alias-label-primary,currentColor)}
+.dshp-pe[data-state="busy"] svg{animation:dshp-pe-pulse 1.1s ease-in-out infinite}
+.dshp-pe[data-state="busy"]{cursor:progress}
+.dshp-pe[data-state="undo"]{color:var(--dsw-alias-brand-primary-new-color,#4d6bfe)}
+.dshp-pe[data-state="undo"] svg{color:currentColor}
+.dshp-pe[data-state="error"]{color:var(--dsw-alias-state-error,#d93025)}
+.dshp-pe[data-state="error"] svg{color:currentColor}
+/* 上下文蓝点：右下 2px */
+.dshp-pe-dot{position:absolute;right:2px;bottom:2px;width:4px;height:4px;border-radius:50%;background:var(--dsw-alias-brand-primary-new-color,#4d6bfe);pointer-events:none}
+/* 通知条 */
+.dshp-pe-note{font:12px/1.2 var(--ds-font-sans,system-ui,sans-serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:118px}
+.dshp-pe-note[data-tone="info"]{color:var(--dsw-alias-label-tertiary,#9a958c)}
+.dshp-pe-note[data-tone="error"]{color:var(--dsw-alias-state-error,#d93025)}
+@keyframes dshp-pe-pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dshp-pe[data-state="busy"] svg{animation:none}}
+/* 鸢码酱图标自带样式：深色主题浅底板 + 思考气泡脉动 */
+
+.ym-icon { display: block; width: 100%; height: 100%; --ym-plate: transparent; }
+
+/* 主题适配：两色简笔在深底上会糊掉，所以深色主题不翻转配色，
+   而是给一块浅色底板（--ym-plate）。浅色主题下底板透明。 */
+@media (prefers-color-scheme: dark) {
+  .ym-icon { --ym-plate: #f5f7fb; }
+}
+html[data-theme="dark"] .ym-icon,
+[data-theme="dark"] .ym-icon,
+html.dark .ym-icon,
+.dark .ym-icon { --ym-plate: #f5f7fb; }
+/* 思考态：三个气泡由近到远逐个亮起，模拟“正在想” */
+.ym-icon--think .ym-b1,
+.ym-icon--think .ym-b2,
+.ym-icon--think .ym-b3 { animation: ym-think-pop 1.5s ease-in-out infinite; transform-origin: center; }
+.ym-icon--think .ym-b1 { animation-delay: 0s; }
+.ym-icon--think .ym-b2 { animation-delay: .18s; }
+.ym-icon--think .ym-b3 { animation-delay: .36s; }
+@keyframes ym-think-pop {
+  0%, 62%, 100% { opacity: .45; }
+  26%           { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ym-icon--think .ym-b1,
+  .ym-icon--think .ym-b2,
+  .ym-icon--think .ym-b3 { animation: none !important; opacity: 1; }
+}
+
+`;
+
+		function peSessions() {
+			return rewindSessions;
+		}
+
+		function peDraft(sessionId, inputActions) {
+			return String(liveDraft(sessionId, inputActions) || "");
+		}
+
+		/* 阶段 2 的本地假改写：真模型路由 404（宿主无 llm 服务 / 旧版插件）时的降级实现。 */
+		function peFakeEnhance(draft) {
+			const trimmed = draft.trim();
+			if (!trimmed) return "";
+			const isQuestion = /[?？]\s*$/.test(trimmed);
+			if (isQuestion) return trimmed;
+			return [
+				"目标：" + trimmed,
+				"",
+				"要求：",
+				"1. 先确认目标范围与成功标准，再动手。",
+				"2. 保留上面原文里的命令、路径、URL、版本号，逐字不改。",
+				"3. 输出可直接执行的步骤，每步说明验证方式。",
+			].join("\n");
+		}
+
+		/* 路由探测：一次 404/405 → 永久降级本地假改写，不再反复探测。 */
+		let peRemoteMode = null;   // null=未探测, true=真模型, false=本地降级
+		async function peProbeRemote() {
+			if (peRemoteMode !== null) return peRemoteMode;
+			try {
+				const r = await fetch(apiUrl("/dsh-purge-safe/prompt-enhance"), withSurfaceHeaders({
+					method: "POST",
+					credentials: "same-origin",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({ draft: " " }),
+				}));
+				/* 路由在：空草稿也是 400（JSON 错误码），不是 404 */
+				peRemoteMode = r.status !== 404;
+			} catch {
+				peRemoteMode = false;
+			}
+			return peRemoteMode;
+		}
+
+		/* 当前 UI 模式，随请求上报。后端只拿它做“提升到红队”，不能降级。
+		   用户切到红队预设而 agentPreset 尚未落到会话头时，这是唯一能救回模式的信号。 */
+		function peModeHint() {
+			try { return isRedteamModeActive() ? "redteam" : "official"; } catch { return ""; }
+		}
+
+		/* 真模型增强：signal 完全由调用方持有（取消按钮），超时合成进同一 signal。 */
+		async function peRemoteEnhance(sessionId, draft, signal) {
+			const timeout = AbortSignal.timeout(apiTimeoutMs("/dsh-purge-safe/prompt-enhance"));
+			const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+			const r = await fetch(apiUrl("/dsh-purge-safe/prompt-enhance"), withSurfaceHeaders({
+				method: "POST",
+				credentials: "same-origin",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ sessionId, draft, modeHint: peModeHint() }),
+				signal: combined,
+			}));
+			let data = null;
+			const text = await r.text();
+			try { data = text ? JSON.parse(text) : null; } catch { /* non-json */ }
+			if (r.status === 404) {
+				peRemoteMode = false;   /* 插件刚被降级卸载路由：立即回本地模式 */
+				throw new Error("LOCAL_FALLBACK");
+			}
+			if (!r.ok || !data || data.ok !== true) {
+				throw new Error((data && (data.message || data.error)) || (r.status + " " + r.statusText));
+			}
+			return data;   /* { ok, kind, text, mode, provider, model, hasContext } */
+		}
+
+		function PromptEnhanceButton(props) {
+			const t = props.t || translate;
+			const sessionId = props.sessionId || currentSessionId(peSessions());
+			const inputActions = props.inputActions;
+			const [state, setState] = useState("idle");      // idle | busy | undo | error
+			const [restore, setRestore] = useState(null);    // { origin, produced }
+			const [note, setNote] = useState("");
+			const aliveRef = useRef(true);
+			const peAbortRef = useRef(null);   // 进行中增强的 AbortController，busy 再点 = 取消
+
+			useEffect(() => () => { aliveRef.current = false; }, []);
+
+			/* 用户一编辑，撤销态立即失效 */
+			useEffect(() => {
+				if (state !== "undo") return;
+				const timer = window.setInterval(() => {
+					if (!aliveRef.current) return;
+					const now = peDraft(sessionId, inputActions);
+					if (restore && now !== restore.produced) {
+						setState("idle");
+						setRestore(null);
+						setNote("");
+					}
+				}, 400);
+				return () => window.clearInterval(timer);
+			}, [state, restore, sessionId, inputActions]);
+
+			const draft = peDraft(sessionId, inputActions);
+			const busy = state === "busy";
+			const hasDraft = Boolean(draft.trim());
+			const visible = hasDraft || busy || state === "undo" || state === "error";
+
+			useEffect(() => {
+				if (!visible && state !== "idle") {
+					setState("idle");
+					setRestore(null);
+					setNote("");
+				}
+			}, [visible, state]);
+
+			if (!visible) return null;
+
+			const run = async () => {
+				if (!sessionId) return;
+				const origin = draft;
+				if (busy) {                    // busy 再点 = 取消进行中的增强
+					try { peAbortRef.current && peAbortRef.current.abort(); } catch { /* ignore */ }
+					return;
+				}
+				if (!origin.trim()) return;
+				const remote = await peProbeRemote();
+				const ctrl = new AbortController();
+				peAbortRef.current = ctrl;
+				setState("busy");
+				setNote("");
+				try {
+					let produced;
+					let enhancedMode = "";
+					if (remote) {
+						const data = await peRemoteEnhance(sessionId, origin, ctrl.signal);
+						if (!aliveRef.current) return;
+						if (data.kind === "unchanged") {
+							setState("idle");
+							setNote(rewindText(t, "pe.unchanged", "无需改写"));
+							return;
+						}
+						produced = data.text || "";
+						enhancedMode = data.mode || "";
+						/* 两次校验都没过时后端会带 warnings：不能假装成功，给用户一个可见的提醒 */
+						if (Array.isArray(data.warnings) && data.warnings.length > 0) {
+							setNote(rewindText(t, "pe.warn", "已增强（有校验提醒）"));
+						}
+					} else {
+						await new Promise((r) => window.setTimeout(r, 400));
+						if (!aliveRef.current) return;
+						produced = peFakeEnhance(origin);
+					}
+					/* 兜底：模型只回了个标签词，绝不当正文写进草稿。 */
+					if (!produced || produced === origin || /^(ENHANCED|UNCHANGED)\s*$/i.test(String(produced).trim())) {
+						setState("idle");
+						setNote(rewindText(t, "pe.unchanged", "无需改写"));
+						return;
+					}
+					hostSetDraft(sessionId, produced);
+					fillComposer(inputActions, produced);
+					setRestore({ origin, produced, mode: enhancedMode });
+					setState("undo");
+				} catch (e) {
+					if (!aliveRef.current) return;
+					const msg = String((e && e.message) || e);
+					if (msg === "LOCAL_FALLBACK") {   // 探测时在、真调时没了：直接走本地
+						const produced = peFakeEnhance(origin);
+						if (produced && produced !== origin) {
+							hostSetDraft(sessionId, produced);
+							fillComposer(inputActions, produced);
+							setRestore({ origin, produced });
+							setState("undo");
+						} else {
+							setState("idle");
+							setNote(rewindText(t, "pe.unchanged", "无需改写"));
+						}
+						return;
+					}
+					if (/abort/i.test(msg)) {          // 用户取消：静默回 idle，草稿未动
+						setState("idle");
+						setNote("");
+						return;
+					}
+					setState("error");
+					setNote(msg.slice(0, 40));
+				} finally {
+					if (peAbortRef.current === ctrl) peAbortRef.current = null;
+				}
+			};
+
+			const undo = () => {
+				if (!restore || !sessionId) return;
+				hostSetDraft(sessionId, restore.origin);
+				fillComposer(inputActions, restore.origin);
+				setRestore(null);
+				setState("idle");
+				setNote("");
+			};
+
+			const onClick = (e) => {
+				e.preventDefault();
+				e.stopPropagation();
+				if (busy) return;                    // 阶段 2 不做取消
+				if (state === "undo") return undo();
+				if (state === "error") { setState("idle"); setNote(""); }
+				run();
+			};
+
+			const titleMap = {
+				idle: rewindText(t, "pe.aria", "增强提示词"),
+				busy: rewindText(t, "pe.busy", "正在增强…"),
+				undo: rewindText(t, "pe.undo", "撤销增强")
+					+ (restore && restore.mode === "redteam" ? "（红队）" : "")
+					+ (restore && restore.mode === "official" ? "（官方）" : ""),
+				error: note || rewindText(t, "pe.retry", "重试"),
+			};
+
+			let icon;
+			if (state === "undo") {
+				icon = h("svg", { viewBox: "0 0 16 16", "aria-hidden": true },
+					h("path", { fill: "currentColor", d: "M7 3.2a5.2 5.2 0 1 1-4.9 6.9h1.7A3.6 3.6 0 1 0 7 4.8v2.2L3.6 3.7 7 .9v2.3z" }));
+			} else if (state === "error") {
+				icon = h("svg", { viewBox: "0 0 16 16", "aria-hidden": true },
+					h("path", { fill: "currentColor", d: "M8 1.6a3.1 3.1 0 0 1 2.9 2.1l3 8.1a1.6 1.6 0 0 1-1.5 2.2H3.6a1.6 1.6 0 0 1-1.5-2.2l3-8.1A3.1 3.1 0 0 1 8 1.6zm0 3.1a.7.7 0 0 0-.7.8l.2 3a.5.5 0 0 0 1 0l.2-3a.7.7 0 0 0-.7-.8zm0 5.6a.85.85 0 1 0 0 1.7.85.85 0 0 0 0-1.7z" }));
+			} else {
+				icon = h("span", {
+					style: { display: "block", width: "22px", height: "22px" },
+					dangerouslySetInnerHTML: { __html: busy ? PE_ICON_THINK : PE_ICON_IDLE },
+				});
+			}
+
+			return h("div", { className: "dshp-pe-wrap" },
+				h("style", null, PE_CSS),
+				h("button", {
+					type: "button",
+					className: "dshp-pe",
+					"data-state": state,
+					title: titleMap[state],
+					"aria-label": titleMap[state],
+					disabled: !sessionId || (state === "idle" && !hasDraft),
+					onMouseDown: (e) => e.preventDefault(),
+					onClick,
+				},
+					icon,
+					(state === "idle" && hasDraft) ? h("span", { className: "dshp-pe-dot" }) : null,
+				),
+				note ? h("span", { className: "dshp-pe-note", "data-tone": state === "error" ? "error" : "info" }, note) : null,
+			);
+		}
+
+		class PromptEnhanceSafe extends Component {
+			constructor(p) { super(p); this.state = { failed: false }; }
+			static getDerivedStateFromError() { return { failed: true }; }
+			componentDidCatch(error) { try { console.error("[dsh-purge-safe] prompt-enhance slot:", error); } catch { /* ignore */ } }
+			render() {
+				/* 坏了就整块不渲染 —— 这不是必需品，别在工具栏留死按钮 */
+				if (this.state.failed) return null;
+				return h(PromptEnhanceButton, this.props);
+			}
+		}
+		/* __DSH_PE_END__ */
+
 
 		class RewindSafe extends Component {
 			constructor(p) { super(p); this.state = { failed: false }; }
@@ -5839,7 +6721,7 @@ body[data-ds-dark-theme] .dshp-rewind-item span{color:var(--dsw-alias-label-tert
 					onClick: (e) => { e.preventDefault(); e.stopPropagation(); runRewind("once"); },
 				},
 					h("b", null, rewindText(t, "rewind.once", "回退上一步")),
-					h("span", null, rewindText(t, "rewind.once.hint", "撤回最后一步已进行的对话，新会话接上之前的上下文；那句回到输入框再发送")),
+					h("span", null, rewindText(t, "rewind.once.hint", "撤回最后一步已进行的对话；原输入（含图片/附件）放回输入框，由你自己发送，下一轮思考用 low")),
 				),
 				h("button", {
 					type: "button",
@@ -5848,7 +6730,7 @@ body[data-ds-dark-theme] .dshp-rewind-item span{color:var(--dsw-alias-label-tert
 					onClick: (e) => { e.preventDefault(); e.stopPropagation(); runRewind("round"); },
 				},
 					h("b", null, rewindText(t, "rewind.round", "回退上一轮")),
-					h("span", null, rewindText(t, "rewind.round.hint", "撤回上一整轮（含子代理）已进行的对话，新会话接上之前的上下文；那句回到输入框再发送")),
+					h("span", null, rewindText(t, "rewind.round.hint", "撤回上一整轮（含子代理）已进行的对话；原输入（含图片/附件）放回输入框，由你自己发送，下一轮思考用 low")),
 				),
 			);
 			try {
@@ -5887,10 +6769,20 @@ body[data-ds-dark-theme] .dshp-rewind-item span{color:var(--dsw-alias-label-tert
 					headers: { "content-type": "application/json" },
 					body: JSON.stringify({ sessionId, mode }),
 				}).then(async (data) => {
-					if (!data || !data.ok || !data.sessionId || data.cleared === false) {
-						throw new Error((data && data.error) || "没有清掉之前发送的内容");
+					if (!data || !data.ok || !data.sessionId) {
+						throw new Error((data && (data.error || data.reason)) || "回退失败");
 					}
 					if (data.at) rewindSeenAt = data.at;
+					if (data.draft === true || data.sent !== true) {
+						const restored = await restoreRollbackDraft(data.sessionId, data, this.props.inputActions);
+						const miss = (restored.failed || []).length;
+						this.setState({ busy: false, notice: restoreNotice(data, restored) });
+						return;
+					}
+					if (data.sent === true) {
+						this.setState({ busy: false, notice: "已重发" });
+						return;
+					}
 					const text = isPluginDraft(data.text) ? "" : (data.text || "");
 					armComposerFill(data.sessionId, text);
 					await openRewoundSession(rewindSessions, data.sessionId);
@@ -5973,10 +6865,19 @@ body[data-ds-dark-theme] .dshp-rewind-item span{color:var(--dsw-alias-label-tert
 						headers: { "content-type": "application/json" },
 						body: JSON.stringify({ sessionId, mode }),
 					});
-					if (!data || !data.ok || !data.sessionId || data.cleared === false) {
-						throw new Error((data && data.error) || "没有清掉之前发送的内容");
+					if (!data || !data.ok || !data.sessionId) {
+						throw new Error((data && (data.error || data.reason)) || "回退失败");
 					}
 					if (data.at) rewindSeenAt = data.at;
+					if (data.draft === true || data.sent !== true) {
+						const restored = await restoreRollbackDraft(sessionId, data, inputActions);
+						setNotice(restoreNotice(data, restored));
+						return;
+					}
+					if (data.sent === true) {
+						setNotice("已重发");
+						return;
+					}
 					const text = isPluginDraft(data.text) ? "" : (data.text || "");
 					armComposerFill(data.sessionId, text);
 					await openRewoundSession(sessions, data.sessionId);
@@ -6914,19 +7815,6 @@ const productTheme = createProductTheme();
 .rt-session-map-node-id{font:600 var(--ui-text-helper)/var(--ui-leading-body) var(--ui-font);fill:var(--rt-ink,#18212f)}
 .rt-session-map-node-meta{font:400 var(--ui-text-helper)/var(--ui-leading-body) var(--ui-font);fill:var(--rt-muted,#64748b)}
 .rt-session-map-node-dot.running{fill:var(--rt-success,#10b981);background:var(--rt-success,#10b981)}.rt-session-map-node-dot.idle{fill:var(--rt-muted,#94a3b8);background:var(--rt-muted,#94a3b8)}.rt-session-map-node-dot.unknown{fill:var(--rt-warning,#f59e0b);background:var(--rt-warning,#f59e0b)}
-/* Shared task-board stage tones: cards and the read-only map use the same four states. */
-.rt-session-map-node-stage{font:600 var(--ui-text-helper)/var(--ui-leading-body) var(--ui-font);fill:var(--rt-muted,#64748b)}
-.rt-session-map-node-stage.is-wait{fill:var(--rt-warning,#d97706)}
-.rt-session-map-node-stage.is-live{fill:var(--rt-success,#059669)}
-.rt-session-map-node-stage.is-fail{fill:var(--rt-danger,#b63f3f)}
-.rt-session-map-node-stage.is-done{fill:var(--rt-muted,#64748b)}
-.rt-session-map-node.is-wait rect{fill:var(--rt-warning-bg,#3b2f12);stroke:var(--rt-warning,#f59e0b);stroke-width:2}
-.rt-session-map-node.is-live rect{fill:var(--rt-success-bg,#163a31);stroke:var(--rt-success,#10b981);stroke-width:2}
-.rt-session-map-node.is-fail rect{fill:var(--rt-danger-bg,#fbeeed);stroke:var(--rt-danger,#b63f3f);stroke-width:2}
-.rt-session-map-node.is-done rect{fill:var(--rt-bg-surface,#151f2b);stroke:var(--rt-border,#cbd5e1);stroke-dasharray:0;opacity:.72}
-.rt-session-map-node.is-wait .rt-session-map-node-dot{fill:var(--rt-warning,#f59e0b);background:var(--rt-warning,#f59e0b)}
-.rt-session-map-node.is-live .rt-session-map-node-dot{fill:var(--rt-success,#10b981);background:var(--rt-success,#10b981)}
-.rt-session-map-node.is-fail .rt-session-map-node-dot{fill:var(--rt-danger,#b63f3f);background:var(--rt-danger,#b63f3f)}
 .rt-session-map-detail{min-width:0;min-height:340px;overflow:auto;padding:12px;background:var(--rt-bg-surface,#fff)}
 .rt-session-map-detail-title{font-weight:600;font-size:var(--ui-text-section);line-height:var(--ui-leading-title);overflow-wrap:anywhere;color:var(--rt-ink,#18212f)}
 .rt-session-map-detail-status{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:var(--ui-text-helper);color:var(--rt-muted,#64748b)}
@@ -15688,41 +16576,6 @@ const productTheme = createProductTheme();
   -webkit-backdrop-filter:none;
 }
 
-/* Fullscreen scroll tiles must not sample another viewport-sized live blur
- * or dozens of nested card filters. Keep the water, tint, glint and borders;
- * only bounded chrome and dialog overlays retain live backdrop sampling. */
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) {
-  backdrop-filter:none !important;
-  -webkit-backdrop-filter:none !important;
-}
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) :is(.rt-page-content[data-page],.dshp-studio-main),
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) :is(.rt-page-content[data-page],.dshp-studio-main) :where(*):not(:where(
-  .rt-modal,.rt-modal *,.rt-modal-box,.rt-modal-box *,
-  .rt-shot-zoom,.rt-shot-zoom *,
-  .dshp-modal-bg,.dshp-modal-bg *,
-  .dshp-auth-mask,.dshp-auth-mask *,
-  .dshp-restart-mask,.dshp-restart-mask *,
-  [role=dialog],[role=dialog] *
-)) {
-  backdrop-filter:none !important;
-  -webkit-backdrop-filter:none !important;
-}
-
 
 /* Detail surfaces are the last presentation layer for dense, expanded data.
  * The source components keep their data and interaction semantics; this file
@@ -18277,7 +19130,31 @@ const productTheme = createProductTheme();
             h('h3', { className: 'rt-r2-h3' }, '3.3 内网资产得分复现'),
             (report.repro && report.repro.internal_segments || []).length === 0 ? h('div', { className: 'rt-r2-empty' }, '无内网资产得分项。') : reproList(report.repro.internal_segments, '3.3.', 'internal'),
             h('h3', { className: 'rt-r2-h3' }, '3.4 靶标权限复现'),
-            (report.repro && report.repro.target || []).length === 0 ? h('div', { className: 'rt-r2-empty' }, '无靶标权限得分项。') : reproList(report.repro.target, '3.4.', 'target'))))
+            (report.repro && report.repro.target || []).length === 0 ? h('div', { className: 'rt-r2-empty' }, '无靶标权限得分项。') : reproList(report.repro.target, '3.4.', 'target')),
+          h('section', { className: 'rt-r2-section', id: 'rt-r2-data' },
+            h('h2', { className: 'rt-r2-h2' }, '四、取得的数据'),
+            (report.data_proofs || []).length === 0
+              ? h('div', { className: 'rt-r2-empty' }, '本次没有结构化数据证明。若拿到了数据，用 redteam_data_proof 记录来源/字段/条数/样本。')
+              : table(['目标', '来源', '接口/库表', '字段', '条数', '≥1 万条', '样本'], (report.data_proofs || []).map((p) => {
+                const fields = Array.isArray(p.fields) ? p.fields.join('、') : (p.fields || '—')
+                return [p.target || '—', p.source || '—', p.interface || '—', fields || '—',
+                  p.row_count === null || p.row_count === undefined ? '—' : p.row_count,
+                  p.meets_threshold ? '是' : '否', p.evidence_ref || (p.sample ? '见下' : '—')]
+              })),
+            (report.data_proofs || []).filter((p) => p.query || p.sample).map((p, i) => h('div', { key: 'dp' + i },
+              h('h4', { className: 'rt-r2-h4' }, (p.target || p.source || '数据') + ' 的提取语句 / 样本'),
+              code(String(p.query || p.sample).slice(0, 1500), '提取语句', 'sql')))),
+          report.deliverable
+            ? h('section', { className: 'rt-r2-section', id: 'rt-r2-deliver' },
+              h('h2', { className: 'rt-r2-h2' }, '五、交付前检查'),
+              h('div', { className: report.deliverable.ok ? 'rt-r2-muted' : 'rt-r2-gap' },
+                '结论：' + (report.deliverable.ok ? '可以交付' : '不可交付')),
+              (report.deliverable.blockers || []).map((b, i) => h('div', { key: 'db' + i, className: 'rt-r2-gap' },
+                '阻断 ' + b.code + '（' + b.count + ' 项）：' + b.hint)),
+              (report.deliverable.warnings || []).map((w, i) => h('div', { key: 'dw' + i, className: 'rt-r2-muted' }, '提醒：' + w)),
+              (!(report.deliverable.blockers || []).length && !(report.deliverable.warnings || []).length)
+                ? h('div', { className: 'rt-r2-muted' }, '无阻断项、无提醒') : null)
+            : null))
     }
 
 
@@ -19339,20 +20216,6 @@ const productTheme = createProductTheme();
       const loadIntel = () => {
         api({ op: 'intelStatus' }).then((r) => { setIntel(r && r.ok !== false ? r : null) }, () => setIntel(null))
       }
-      const syncIntelData = () => {
-        setIntelBusy(true); setIntelMsg(null)
-        api({ op: 'intelSync' }).then((r) => {
-          if (!r || r.ok === false) {
-            setIntelMsg({ err: (r && r.error) || '底库同步失败，继续使用本地数据' })
-          } else {
-            const result = r.result || {}
-            const label = { updated: '底库已同步', skipped: '底库无需更新或未配置数据源', deferred: '底库被占用，稍后重试' }[result.action]
-            setIntelMsg({ ok: label || String(result.action || '未更新') })
-          }
-          loadIntel()
-        }, (e) => setIntelMsg({ err: String((e && e.message) || e) }))
-          .finally(() => setIntelBusy(false))
-      }
       const refreshIntel = (force) => {
         setIntelBusy(true); setIntelMsg(null)
         api({ op: 'intelRefresh', force: force === true }).then((r) => {
@@ -19570,27 +20433,7 @@ const productTheme = createProductTheme();
                     h('span', { className: 'rt-tag ' + (intel.kev.available && intel.kev.stale !== true ? 'rt-tag-live' : 'rt-tag-warn') },
                       intel.kev.available ? (intel.kev.count + ' 条' + (intel.kev.stale ? '（过期）' : '')) : '不可用')),
                   h('div', { className: 'rt-mono rt-settings-tool-path' },
-                    intel.kev.note || ('上次更新 ' + Math.round(intel.kev.age_hours || 0) + ' 小时前；命中只作优先级提示，不阻断开工')))) : null,
-              intel && intel.cve_db ? h('div', { className: 'rt-settings-field-list' },
-                h('div', { className: 'rt-settings-tool-row' },
-                  h('div', { className: 'rt-settings-tool-head' },
-                    h('span', { className: 'rt-settings-tool-name' }, '公开漏洞底库（只读）'),
-                    h('span', { className: 'rt-tag ' + (intel.cve_db.available && !intel.cve_db.stale ? 'rt-tag-live' : 'rt-tag-warn') },
-                      intel.cve_db.available ? intel.cve_db.count + ' 条' : '未就绪')),
-                  h('div', { className: 'rt-mono rt-settings-tool-path' },
-                    intel.cve_db.available
-                      ? ('构建于 ' + (intel.cve_db.age_days == null ? '未知时间' : Math.round(intel.cve_db.age_days) + ' 天前')
-                        + (intel.cve_db.stale ? '｜数据已过保鲜期' : '')
-                        + (intel.cve_db.templates ? '｜模板目录 ' + intel.cve_db.templates.count + ' 条' : '')
-                        + (intel.cve_db.exploits ? '｜公开利用目录元数据 ' + intel.cve_db.exploits.count + ' 条' : '')
-                        + (intel.cve_db.poc_github ? '｜GitHub 参考目录 ' + intel.cve_db.poc_github.count + ' 个 CVE' : ''))
-                      : (intel.cve_db.note || '尚未构建底库，也未配置镜像')),
-                  intel.cve_db.path ? h('div', { className: 'rt-mono rt-settings-tool-path' }, intel.cve_db.path) : null,
-                  intel.intel_sync && intel.intel_sync.base
-                    ? h('div', { className: 'rt-mono rt-settings-tool-path' },
-                      '数据源 ' + intel.intel_sync.base + '｜' + (intel.intel_sync.enabled ? '自动同步已启用' : '自动同步已关闭'),
-                      h('button', { className: 'rt-btn rt-settings-action', disabled: intelBusy, onClick: syncIntelData }, intelBusy ? '同步中…' : '同步底库'))
-                    : h('div', { className: 'rt-settings-card-copy' }, '底库数据不随包分发；可在本机构建，或配置 REDTEAM_INTEL_BASE 镜像。'))) : null)),
+                    intel.kev.note || ('上次更新 ' + Math.round(intel.kev.age_hours || 0) + ' 小时前；命中只作优先级提示，不阻断开工')))) : null)),
 
           h('section', { id: 'rt-settings-config', className: 'rt-settings-section', role: 'tabpanel', 'aria-labelledby': 'rt-settings-tab-config', hidden: settingsSection !== 'config' },
             h('div', { className: 'rt-settings-section-head' },
@@ -20968,10 +21811,6 @@ const productTheme = createProductTheme();
     function SessionMap(props) {
       const engagement = typeof props.engagement === 'string' ? props.engagement : ''
       const refreshKey = props.refreshKey || 0
-      /* Stage data is injected by the shell's teamBoard view.  The map remains
-         read-only and does not duplicate host-side task-stage judgement. */
-      const stages = props.stages && typeof props.stages === 'object' ? props.stages : null
-      const compact = props.compact === true
       const [snapshot, setSnapshot] = React.useState(null)
       const [selectedId, setSelectedId] = React.useState(null)
       const [query, setQuery] = React.useState('')
@@ -21191,9 +22030,9 @@ const productTheme = createProductTheme();
         const availableWidth = Math.max(180, viewport.clientWidth - 18)
         const availableHeight = Math.max(180, viewport.clientHeight - 18)
         const fitted = Math.max(0.08, Math.min(1.6, Math.min(availableWidth / fitGraph.width, availableHeight / fitGraph.height)))
-        const next = mode === 'readable' && !compact ? Math.max(0.8, fitted) : fitted
+        const next = mode === 'readable' ? Math.max(0.8, fitted) : fitted
         setZoom(next)
-        if (mode === 'readable' && fitted < 0.8 && !compact) {
+        if (mode === 'readable' && fitted < 0.8) {
           const node = fitGraph.nodes.find((item) => item.id === selectedId) || fitGraph.nodes.find((item) => item.depth === 0)
           setPan(node ? { x: Math.max(18, (viewport.clientWidth - SESSION_MAP_NODE_WIDTH * next) / 3) - node.x * next, y: 36 - node.y * next } : { x: 18, y: 18 })
         } else setPan({ x: (viewport.clientWidth - fitGraph.width * next) / 2 - (fitGraph.minX || 0) * next, y: (viewport.clientHeight - fitGraph.height * next) / 2 - (fitGraph.minY || 0) * next })
@@ -21431,14 +22270,9 @@ const productTheme = createProductTheme();
                   const nodeStatus = sessionMapActivityClass(node.activity)
                   const selectedClass = node.id === selectedId ? ' selected' : ''
                   const orphanClass = node.orphan ? ' orphan' : ''
-                  const stageClass = (id) => {
-                    const entry = stages && stages[id]
-                    if (!entry || typeof entry.tone !== 'string' || entry.tone === '') return ''
-                    return ' is-' + entry.tone
-                  }
                   return h('g', {
                     key: node.id,
-                    className: 'rt-session-map-node' + selectedClass + orphanClass + stageClass(node.id),
+                    className: 'rt-session-map-node' + selectedClass + orphanClass,
                     transform: 'translate(' + node.x + ',' + node.y + ')',
                     role: 'button',
                     tabIndex: 0,
@@ -21476,11 +22310,8 @@ const productTheme = createProductTheme();
                       (displayedStale ? '上次：' : '') + sessionMapActivityLabel(node.activity) + (node.declaredRole ? ' · ' + SESSION_MAP_ROLE_NAMES[node.declaredRole] : '')),
                     h('text', { className: 'rt-session-map-node-task', x: 14, y: 69 },
                       sessionMapNodeLabel(node.currentTask ? '待办：' + node.currentTask : node.taskProgress ? '待办 ' + node.taskProgress.completed + '/' + node.taskProgress.total + ' 已完成' : node.subagentTiming ? '已记录活动 ' + sessionMapDuration(node.subagentTiming.settledMs) : '未提供待办详情')),
-                    stages && stages[node.id]
-                      ? h('text', { className: 'rt-session-map-node-stage is-' + stages[node.id].tone, x: 14, y: 94 },
-                        sessionMapNodeLabel(stages[node.id].label + (stages[node.id].taskSubject ? ' · ' + stages[node.id].taskSubject : '')))
-                      : h('text', { className: 'rt-session-map-node-foot', x: 14, y: 94 },
-                        (node.orphan ? '父会话缺失' : node.subagentMode ? sessionMapModeLabel(node.subagentMode) : node.parentId ? '子会话' : '根会话') + ' · 下属 ' + (context.childCounts.get(node.id) || 0) + ' 个会话'))
+                    h('text', { className: 'rt-session-map-node-foot', x: 14, y: 94 },
+                      (node.orphan ? '父会话缺失' : node.subagentMode ? sessionMapModeLabel(node.subagentMode) : node.parentId ? '子会话' : '根会话') + ' · 下属 ' + (context.childCounts.get(node.id) || 0) + ' 个会话'))
                 })))),
             h('aside', { className: 'rt-session-map-detail', 'aria-label': '所选会话详情' },
               selected
@@ -22407,7 +23238,7 @@ const productTheme = createProductTheme();
      * @param ctx - 客户端根上下文。
      */
     function applyDrillParts() {
-      return { CSS: CSS, Panel: Panel, SessionMap: SessionMap, setUI: setUI, useUI: useUI, isFullWindow: isFullWindow, setDockWidth: setDockWidth };
+      return { CSS: CSS, Panel: Panel, setUI: setUI, useUI: useUI, isFullWindow: isFullWindow, setDockWidth: setDockWidth };
     }
 
     exports.inject = inject
@@ -22505,219 +23336,6 @@ const productTheme = createProductTheme();
 			return st;
 		}
 
-		/* Task / drill / tasks / map / clean workspace.
-		 * 三种呈现形态同一套内容：浮动窗（可拖、可缩放）、靠左停靠、靠右停靠。
-		 * 状态存在 PANE_KEY_V2 里，v1 的旧记录自动迁成浮动窗。 */
-		const PANE_KEY = "dsh-purge-safe-pane-v1";
-		const PANE_KEY_V2 = "dsh-purge-safe-pane-v2";
-		const PANE_KEY_V3 = "dsh-purge-safe-pane-v3";
-		const PANE_TABS = ["drill", "tasks", "map", "clean"];
-		/* 三种：浮动窗、贴左整高、贴右整高。旧存档里的 right 直接可用。 */
-		const PANE_MODES = ["float", "left", "right"];
-		/* 浮动窗沿用旧版 dock 的尺寸（620 × 72vh），不是缩小的那块小板。 */
-		const PANE_DEFAULT_W = 620;
-		const PANE_DEFAULT_H_RATIO = 0.72;
-		function paneDefaultGeom() {
-			const vw = typeof window !== "undefined" ? Number(window.innerWidth) || 1280 : 1280;
-			const vh = typeof window !== "undefined" ? Number(window.innerHeight) || 800 : 800;
-			const w = Math.min(Math.max(360, PANE_DEFAULT_W), Math.max(360, vw - 32));
-			const h = Math.max(260, Math.min(Math.round(vh * PANE_DEFAULT_H_RATIO), vh - 24));
-			return { x: Math.max(12, vw - w - 12), y: 12, w, h };
-		}
-		function clampPaneGeom(g) {
-			const vw = typeof window !== "undefined" ? Number(window.innerWidth) || 1280 : 1280;
-			const vh = typeof window !== "undefined" ? Number(window.innerHeight) || 800 : 800;
-			const w = Math.min(Math.max(320, Number(g && g.w) || PANE_DEFAULT_W), Math.max(320, vw - 16));
-			const h = Math.min(Math.max(220, Number(g && g.h) || 480), Math.max(220, vh - 16));
-			const x = Math.min(Math.max(4, Number(g && g.x) || 0), Math.max(4, vw - w - 4));
-			const y = Math.min(Math.max(4, Number(g && g.y) || 0), Math.max(4, vh - h - 4));
-			return { x, y, w, h };
-		}
-		function paneStateFrom(raw, keepGeom) {
-			const tab = PANE_TABS.includes(raw.tab) ? raw.tab : "drill";
-			const mode = PANE_MODES.includes(raw.mode) ? raw.mode : "float";
-			const width = Math.min(Math.max(360, Number(raw.width) || PANE_DEFAULT_W), Math.max(360, (window.innerWidth || 1280) - 120));
-			return {
-				open: raw.open === true,
-				tab,
-				width,
-				mode,
-				/* v2 的浮窗默认是缩小的 360×480；升到 v3 时丢弃旧 geom，用 620×72vh 重新摆。 */
-				geom: keepGeom && raw.geom ? clampPaneGeom(raw.geom) : paneDefaultGeom(),
-				autoSid: typeof raw.autoSid === "string" ? raw.autoSid : "",
-			};
-		}
-		function readPaneState() {
-			/* 默认是浮动窗：620 宽、72vh 高、右上角贴边 —— 与旧的「编辑面板」观感一致。 */
-			const base = { open: false, tab: "drill", width: PANE_DEFAULT_W, autoSid: "", mode: "float", geom: paneDefaultGeom() };
-			try {
-				const current = JSON.parse(window.localStorage.getItem(PANE_KEY_V3) || "null");
-				if (current && typeof current === "object") return paneStateFrom(current, true);
-				const previous = JSON.parse(window.localStorage.getItem(PANE_KEY_V2) || "null");
-				if (previous && typeof previous === "object") return paneStateFrom(previous, false);
-				/* v1 只有右侧固定这一种：继承开合、页签和宽度，但形态统一落到浮动窗，
-				   让用户自己决定要不要再贴边。 */
-				const legacy = JSON.parse(window.localStorage.getItem(PANE_KEY) || "null");
-				if (legacy && typeof legacy === "object") {
-					const tab = PANE_TABS.includes(legacy.tab) ? legacy.tab : "drill";
-					const width = Math.min(Math.max(360, Number(legacy.width) || PANE_DEFAULT_W), Math.max(360, (window.innerWidth || 1280) - 120));
-					return Object.assign({}, base, {
-						open: legacy.open === true,
-						tab,
-						width,
-						autoSid: typeof legacy.autoSid === "string" ? legacy.autoSid : "",
-					});
-				}
-			} catch { /* private mode or malformed state */ }
-			return base;
-		}
-		function writePaneState(st) {
-			const payload = {
-				open: st.open === true,
-				tab: PANE_TABS.includes(st.tab) ? st.tab : "drill",
-				width: st.width,
-				mode: PANE_MODES.includes(st.mode) ? st.mode : "float",
-				geom: clampPaneGeom(st.geom || paneDefaultGeom()),
-				autoSid: st.autoSid || "",
-			};
-			try { window.localStorage.setItem(PANE_KEY_V3, JSON.stringify(payload)); } catch { /* ignore */ }
-			try { window.localStorage.setItem(PANE_KEY_V2, JSON.stringify(payload)); } catch { /* ignore */ }
-			try { window.localStorage.setItem(PANE_KEY, JSON.stringify({ open: payload.open, tab: payload.tab, width: payload.width, autoSid: payload.autoSid })); } catch { /* ignore */ }
-		}
-		let paneBus = Object.assign(readPaneState(), { listeners: new Set() });
-		function setPane(patch) {
-			paneBus = Object.assign({}, paneBus, patch);
-			writePaneState(paneBus);
-			paneBus.listeners.forEach((fn) => { try { fn(paneBus); } catch { /* ignore */ } });
-		}
-		function usePane() {
-			const [st, setSt] = useState(paneBus);
-			useEffect(() => {
-				const fn = (next) => setSt(next);
-				paneBus.listeners.add(fn);
-				setSt(paneBus);
-				return () => { paneBus.listeners.delete(fn); };
-			}, []);
-			return st;
-		}
-		function openPane(tab, opts) {
-			const next = PANE_TABS.includes(tab) ? tab : "drill";
-			setPane(Object.assign({ open: true, tab: next }, opts || {}));
-			if (next === "drill") {
-				try { if (__dshPurgeDrill && __dshPurgeDrill.setUI) __dshPurgeDrill.setUI({ open: true }); } catch { /* ignore */ }
-			}
-			if (dockBus.open) setDock({ open: false, authOpen: false, pending: "tab" });
-		}
-		function autoOpenPaneFor(sid, active) {
-			if (!sid || active !== true || paneBus.autoSid === sid) return false;
-			setPane({ autoSid: sid });
-			if (paneBus.open) return false;
-			openPane(paneBus.tab || "drill");
-			return true;
-		}
-		const paneFrameOriginalMargins = new WeakMap();
-		function paneFrameTarget() {
-			if (typeof document === "undefined") return null;
-			const overlay = document.querySelector("[data-shell-overlay]");
-			const frame = overlay && overlay.parentElement;
-			return frame && frame.style ? frame : null;
-		}
-		function restorePaneFrame(frame) {
-			if (!frame) return;
-			const saved = paneFrameOriginalMargins.get(frame);
-			if (!saved) return;
-			frame.style.marginLeft = saved.left;
-			frame.style.marginRight = saved.right;
-			paneFrameOriginalMargins.delete(frame);
-		}
-		/* 停靠态（左/右）才给官方 frame 让宽度；浮动态一律不改 frame —— 浮动窗本来就该盖在正文上，
-		   把正文永久挤窄等于又造了一根固定侧栏，正是要去掉的那个形态。 */
-		function adoptPaneFrame(open, width, mode) {
-			const frame = paneFrameTarget();
-			if (!frame) return;
-			const settled = PANE_MODES.includes(mode) ? mode : "float";
-			if (!open || settled === "float") {
-				restorePaneFrame(frame);
-				return;
-			}
-			if (!paneFrameOriginalMargins.has(frame)) {
-				paneFrameOriginalMargins.set(frame, { left: frame.style.marginLeft || "", right: frame.style.marginRight || "" });
-			}
-			const saved = paneFrameOriginalMargins.get(frame);
-			const viewport = typeof window !== "undefined" ? Number(window.innerWidth) || 0 : 0;
-			const maxWidth = viewport > 640
-				? Math.min(760, Math.max(0, viewport - 16))
-				: Math.min(Math.max(0, viewport), 520);
-			const applied = Math.min(Math.max(0, Number(width) || 0), maxWidth);
-			frame.style.marginLeft = settled === "left" && applied > 0 ? Math.round(applied) + "px" : saved.left;
-			frame.style.marginRight = settled === "right" && applied > 0 ? Math.round(applied) + "px" : saved.right;
-		}
-
-		function fetchTeamBoard(sessionId) {
-			const sid = sessionId || currentSessionId(rewindSessions || (rewindHost && rewindHost.sessions)) || "";
-			return fetch("/redteam/api", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ op: "teamBoard", session: sid || undefined }),
-			}).then((response) => response.json()).then((r) => {
-				if (!r || r.ok === false) return { state: "fail", tasks: [], failure: String((r && r.error) || "teamBoard"), sessions: [], note: "" };
-				const tasks = Array.isArray(r.tasks) ? r.tasks : [];
-				const failure = Array.isArray(r.failures) && r.failures.length ? String(r.failures[0].failure || "") : "";
-				return {
-					state: failure ? "fail" : (Array.isArray(r.root_sessions) && r.root_sessions.length ? "on" : "idle"),
-					tasks,
-					failure,
-					sessions: Array.isArray(r.sessions) ? r.sessions : [],
-					note: String(r.note || ""),
-				};
-			}).catch(() => ({ state: "fail", tasks: [], failure: "网络", sessions: [], note: "" }));
-		}
-		function stageMapOf(board) {
-			const out = {};
-			const tasks = board && Array.isArray(board.tasks) ? board.tasks : [];
-			for (const task of tasks) {
-				if (!task || (!task.sessionId && !task.root)) continue;
-				const sessionId = String(task.sessionId || task.root);
-				const tone = task.stage === "ended" ? "done"
-					: task.stage === "working" ? "live"
-						: task.stage === "person/blocked" || task.stage === "person/failed" ? "fail"
-							: typeof task.stage === "string" && task.stage.indexOf("person/") === 0 ? "wait" : "quiet";
-				const label = task.stage === "ended" ? "已完成"
-					: task.stage === "person/answer" ? "等人提供"
-						: task.stage === "person/review" ? "等人验收"
-							: task.stage === "person/blocked" ? "受阻"
-								: task.stage === "person/failed" ? "失败待处理"
-									: task.stage === "working" ? "在跑"
-										: task.stage === "queued" ? "排队中"
-											: task.stage === "idle" ? "空闲" : "未接入";
-				/* teamBoard is already ordered by the host's STAGE_RANK. Keep the
-				   first task per session so the map and cards share that authority. */
-				if (out[sessionId]) continue;
-				out[sessionId] = { tone, label, taskSubject: String(task.subject || "") };
-			}
-			return out;
-		}
-		function fetchOrchestratorSettings() {
-			return fetch("/redteam/api", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ op: "orchestratorSettings" }),
-			}).then((response) => response.json()).then((r) => {
-				if (!r || r.ok === false) return { ok: false, board: true, clockMinutes: 20, error: String((r && (r.error || r.message)) || "orchestratorSettings") };
-				return { ok: true, board: r.board === true, clockMinutes: Number(r.clockMinutes ?? r.stallMinutes) || 0 };
-			}).catch((error) => ({ ok: false, board: true, clockMinutes: 20, error: String(error && error.message || "网络") }));
-		}
-		function saveOrchestratorSettings(patch) {
-			return fetch("/redteam/api", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify(Object.assign({ op: "setOrchestratorSettings" }, patch)),
-			}).then((response) => response.json()).then((r) => {
-				if (!r || r.ok === false) return { ok: false, board: true, clockMinutes: 20, error: String((r && (r.error || r.message)) || "setOrchestratorSettings") };
-				return { ok: true, board: r.board === true, clockMinutes: Number(r.clockMinutes ?? r.stallMinutes) || 0 };
-			}).catch((error) => ({ ok: false, board: true, clockMinutes: 20, error: String(error && error.message || "网络") }));
-		}
-
 		/* ------------------------------------------------------------------
 		 * 「现在有什么需要我吗」—— 侧栏角标和悬浮提醒共用一个轮询。
 		 *
@@ -22795,11 +23413,6 @@ const productTheme = createProductTheme();
 				} catch { /* ignore */ }
 			};
 			if (readDrillAuth()) {
-				if (pending === "tab" && isRedteamModeActive()) {
-					openPane("drill");
-					try { if (__dshPurgeDrill && __dshPurgeDrill.setUI) __dshPurgeDrill.setUI({ open: true }); } catch { /* ignore */ }
-					return;
-				}
 				setDock({ open: true, tab: "drill", authOpen: false, pending: "tab" });
 				try { if (__dshPurgeDrill && __dshPurgeDrill.setUI) __dshPurgeDrill.setUI({ open: true }); } catch { /* ignore */ }
 				if (pending === "env") openEnv();
@@ -22822,14 +23435,6 @@ const productTheme = createProductTheme();
 		function toggleDock() {
 			if (dockBus.open) setDock({ open: false, authOpen: false, pending: "tab" });
 			else openDockClean();
-		}
-		function openNativeChipEntry() {
-			if (isRedteamModeActive()) {
-				if (readDrillAuth()) openPane("drill");
-				else requestDrill("tab");
-				return;
-			}
-			toggleDock();
 		}
 		syncDrillGrant();
 
@@ -22999,8 +23604,7 @@ const productTheme = createProductTheme();
 								if (!ready) return;
 								writeDrillAuth(true);
 								const kind = props.pending || "tab";
-							if (kind === "tab" && isRedteamModeActive()) openPane("drill");
-							else setDock({ authOpen: false, open: true, tab: "drill", pending: "tab" });
+								setDock({ authOpen: false, open: true, tab: "drill", pending: "tab" });
 								try { if (__dshPurgeDrill && __dshPurgeDrill.setUI) __dshPurgeDrill.setUI({ open: true }); } catch { /* ignore */ }
 								if (kind === "env") {
 									try { if (__dshPurgeDrill && __dshPurgeDrill.setUI) __dshPurgeDrill.setUI({ open: true, tab: "env" }); } catch { /* ignore */ }
@@ -23639,317 +24243,6 @@ const productTheme = createProductTheme();
 			return true;
 		}
 
-		/** Task / drill / session-map workspace — floating, docked left, or docked right. */
-		function RightPane() {
-			const t = useT();
-			const st = usePane();
-			const { theme } = useProductTheme();
-			const [sid, setSid] = useState("");
-			const [title, setTitle] = useState("");
-			const [board, setBoard] = useState({ state: "off", tasks: [], failure: "", sessions: [], note: "" });
-			const [orch, setOrch] = useState({ ok: false, board: true, clockMinutes: 20 });
-			const [orchDraft, setOrchDraft] = useState("");
-			const [orchError, setOrchError] = useState("");
-			const [bound, setBound] = useState(null);
-			const [mapTick, setMapTick] = useState(0);
-			const boardSeqRef = useRef(0);
-			const boardInflightRef = useRef(false);
-			const orchSeqRef = useRef(0);
-			const paneResizeCleanupRef = useRef(null);
-			const disposePaneResize = () => {
-				if (paneResizeCleanupRef.current) paneResizeCleanupRef.current();
-				paneResizeCleanupRef.current = null;
-			};
-			const emptyBoard = { state: "off", tasks: [], failure: "", sessions: [], note: "" };
-			const refreshBoard = () => {
-				if (!sid) {
-					boardSeqRef.current += 1;
-					boardInflightRef.current = false;
-					setBoard(emptyBoard);
-					return Promise.resolve(emptyBoard);
-				}
-				if (boardInflightRef.current) return Promise.resolve(null);
-				const seq = ++boardSeqRef.current;
-				boardInflightRef.current = true;
-				return fetchTeamBoard(sid).then((next) => {
-					if (seq === boardSeqRef.current) setBoard(next);
-					return next;
-				}).finally(() => {
-					if (seq === boardSeqRef.current) boardInflightRef.current = false;
-				});
-			};
-
-			useEffect(() => {
-				let dead = false;
-				const tick = () => {
-					const sessions = rewindSessions || (rewindHost && rewindHost.sessions);
-					const nextSid = currentSessionId(sessions) || "";
-					if (dead) return;
-					setSid(nextSid);
-					setTitle(currentSessionTitle(sessions) || "");
-					autoOpenPaneFor(nextSid, isRedteamModeActive());
-					if (paneBus.open) adoptPaneFrame(true, paneBus.width, paneBus.mode);
-				};
-				tick();
-				const timer = window.setInterval(tick, 1200);
-				return () => { dead = true; window.clearInterval(timer); adoptPaneFrame(false, 0, "float"); };
-			}, []);
-
-			useEffect(() => {
-			if (!st.open) disposePaneResize();
-			}, [st.open]);
-			useEffect(() => () => disposePaneResize(), []);
-
-			useEffect(() => {
-				boardSeqRef.current += 1;
-				boardInflightRef.current = false;
-				if (!st.open || (st.tab !== "tasks" && st.tab !== "map") || !sid) {
-					setBoard(emptyBoard);
-					return () => { boardSeqRef.current += 1; boardInflightRef.current = false; };
-				}
-				let dead = false;
-				const pull = () => { if (!dead) refreshBoard(); };
-				pull();
-				const timer = window.setInterval(pull, 3000);
-				return () => {
-					dead = true;
-					window.clearInterval(timer);
-					boardSeqRef.current += 1;
-					boardInflightRef.current = false;
-				};
-			}, [st.open, st.tab, sid]);
-
-			useEffect(() => {
-				if (!st.open || st.tab !== "tasks") return undefined;
-				let dead = false;
-				const seq = ++orchSeqRef.current;
-				fetchOrchestratorSettings().then((next) => {
-					if (dead || seq !== orchSeqRef.current) return;
-					setOrch(next);
-					setOrchError(next.ok ? "" : String(next.error || "orchestratorSettings"));
-					if (next.ok) setOrchDraft(String(next.clockMinutes || "0"));
-				});
-				return () => {
-					dead = true;
-					if (seq === orchSeqRef.current) orchSeqRef.current += 1;
-				};
-			}, [st.open, st.tab]);
-
-			useEffect(() => {
-				if (!st.open || st.tab !== "map" || !sid) { setBound(null); return undefined; }
-				let dead = false;
-				fetch("/redteam/api", {
-					method: "POST",
-					headers: { "content-type": "application/json" },
-					body: JSON.stringify({ op: "sessionBinding", session: sid }),
-				}).then((response) => response.json()).then((r) => {
-					if (!dead) setBound(r && r.ok !== false && typeof r.bound === "string" && r.bound ? r.bound : null);
-				}).catch(() => { if (!dead) setBound(null); });
-				return () => { dead = true; };
-			}, [st.open, st.tab, sid, mapTick]);
-
-			useEffect(() => {
-			adoptPaneFrame(st.open, st.width, st.mode);
-			const onResize = () => {
-				if (!paneBus.open) return;
-				adoptPaneFrame(true, paneBus.width, paneBus.mode);
-				if (paneBus.mode === "float") setPane({ geom: clampPaneGeom(paneBus.geom) });
-			};
-			window.addEventListener("resize", onResize);
-			return () => {
-				window.removeEventListener("resize", onResize);
-				adoptPaneFrame(false, 0, "float");
-			};
-			}, [st.open, st.width, st.mode]);
-
-			if (!st.open) return null;
-			const mode = PANE_MODES.includes(st.mode) ? st.mode : "float";
-			const geom = clampPaneGeom(st.geom || paneDefaultGeom());
-			const paneMaxWidth = () => Math.min(760, Math.max(300, (window.innerWidth || 1280) - 16));
-			/* 停靠形态只调宽度（拖右沿），浮动形态同时调宽高（拖右下角）。 */
-			const startResize = (event) => {
-				if (!event || event.button !== 0 || typeof window === "undefined") return;
-				event.preventDefault();
-				event.stopPropagation();
-				disposePaneResize();
-				const sx = event.clientX;
-				const sy = event.clientY;
-				const w0 = st.width;
-				const h0 = geom.h;
-				const move = (ev) => {
-					if (mode === "float") {
-						const w = Math.min(Math.max(300, w0 + (ev.clientX - sx)), paneMaxWidth());
-						const h = Math.min(Math.max(220, h0 + (ev.clientY - sy)), Math.max(220, (window.innerHeight || 800) - geom.y - 8));
-						setPane({ geom: clampPaneGeom({ x: geom.x, y: geom.y, w, h }) });
-						return;
-					}
-					/* 贴边时拖外侧那条边变宽：贴左用右沿（dx 正向变宽），贴右用左沿（dx 反向变宽）。 */
-					const delta = mode === "right" ? (sx - ev.clientX) : (ev.clientX - sx);
-					setPane({ width: Math.min(Math.max(300, w0 + delta), paneMaxWidth()) });
-				};
-				const up = () => {
-					window.removeEventListener("mousemove", move);
-					window.removeEventListener("mouseup", up);
-				};
-				window.addEventListener("mousemove", move);
-				window.addEventListener("mouseup", up);
-				paneResizeCleanupRef.current = up;
-			};
-			const startPaneDrag = (event) => {
-				if (mode !== "float" || !event || event.button !== 0 || typeof window === "undefined") return;
-				if (event.target && event.target.closest && event.target.closest("button,a,input,select,textarea,label")) return;
-				event.preventDefault();
-				const sx = event.clientX;
-				const sy = event.clientY;
-				const ox = geom.x;
-				const oy = geom.y;
-				const move = (ev) => setPane({ geom: clampPaneGeom({ x: ox + (ev.clientX - sx), y: oy + (ev.clientY - sy), w: geom.w, h: geom.h }) });
-				const up = () => {
-					window.removeEventListener("mousemove", move);
-					window.removeEventListener("mouseup", up);
-				};
-				window.addEventListener("mousemove", move);
-				window.addEventListener("mouseup", up);
-			};
-			const setMode = (next) => {
-				if (!PANE_MODES.includes(next) || next === mode) return;
-				disposePaneResize();
-				/* 从浮窗切回停靠时把宽度带过去，避免忽然变成默认 520。 */
-				const patch = { mode: next };
-				if (next === "float") {
-					/* 贴边宽度带进浮窗，位置沿用上次浮窗落点。 */
-					patch.width = Math.max(st.width, geom.w);
-					patch.geom = clampPaneGeom({ x: geom.x, y: geom.y, w: Math.max(st.width, geom.w), h: geom.h });
-				} else {
-					patch.width = Math.min(Math.max(300, geom.w), Math.min(760, Math.max(300, (window.innerWidth || 1280) - 16)));
-				}
-				setPane(patch);
-			};
-			const modeButton = (id, label) => h("button", {
-				key: id,
-				type: "button",
-				className: "dshp-pane-mode" + (mode === id ? " on" : ""),
-				role: "radio",
-				"aria-checked": mode === id ? "true" : "false",
-				title: t("pane.mode") + "：" + label,
-				onClick: () => setMode(id),
-			}, label);
-			const toneOf = (stage) => stage === "ended" ? "done"
-				: stage === "working" ? "live"
-					: stage === "person/blocked" || stage === "person/failed" ? "fail"
-						: typeof stage === "string" && stage.indexOf("person/") === 0 ? "wait" : "quiet";
-			const stageText = (stage) => stage === "ended" ? t("pane.stage.ended")
-				: stage === "person/answer" ? t("pane.stage.answer")
-					: stage === "person/review" ? t("pane.stage.review")
-						: stage === "person/blocked" ? t("pane.stage.blocked")
-							: stage === "person/failed" ? t("pane.stage.failed")
-								: stage === "working" ? t("pane.stage.working")
-									: stage === "queued" ? t("pane.stage.queued")
-										: stage === "idle" ? t("pane.stage.idle") : t("pane.stage.unknown");
-			const saveOrch = () => {
-				const seq = ++orchSeqRef.current;
-				const minutes = Number(orchDraft);
-				return saveOrchestratorSettings({ stallMinutes: Number.isFinite(minutes) ? minutes : 0 }).then((next) => {
-					if (seq !== orchSeqRef.current) return next;
-					setOrch(next);
-					if (next.ok) {
-						setOrchError("");
-						setOrchDraft(String(next.clockMinutes || "0"));
-					} else setOrchError(String(next.error || "setOrchestratorSettings"));
-					return next;
-				});
-			};
-			const tabButton = (id, label) => h("button", {
-				key: id,
-				type: "button",
-				className: "dshp-pane-tab" + (st.tab === id ? " on" : ""),
-				role: "tab",
-				"aria-selected": st.tab === id ? "true" : "false",
-				onClick: () => setPane({ tab: id }),
-			}, label);
-
-			let body;
-			if (st.tab === "drill") {
-				/* 复用 dock-body 那一套内嵌演练台样式，浮窗里就是之前那个完整页面，不再被挤成小板。 */
-				body = readDrillAuth() && __dshPurgeDrill && __dshPurgeDrill.Panel
-					? h("div", { className: "dshp-pane-body dshp-dock-body" }, h(__dshPurgeDrill.Panel, { embedded: true, sessionId: sid || null, sessionTitle: title || "" }))
-					: h("div", { className: "dshp-pane-scroll" },
-						h("div", { className: "dshp-pane-empty" }, t("dock.unauthorized")),
-						h("div", { className: "dshp-pane-actions" }, h("button", { type: "button", className: "primary", onClick: () => requestDrill("tab") }, t("pane.authorize"))));
-			} else if (st.tab === "tasks") {
-				const tasks = board.tasks || [];
-				body = h("div", { className: "dshp-pane-scroll" },
-					board.failure ? h("div", { className: "dshp-pane-empty" }, t("pane.tasksFail") + "：" + board.failure) : null,
-					!tasks.length ? h("div", { className: "dshp-pane-empty" }, board.state === "on" ? t("pane.tasksEmpty") : t("pane.tasksOff")) : null,
-					tasks.map((task) => h("article", { key: String(task.root || task.sessionId || "") + ":" + String(task.id || task.subject || ""), className: "dshp-pane-task dshp-pane-task-" + toneOf(task.stage) },
-						h("div", { className: "dshp-pane-task-head" },
-							h("div", { className: "dshp-pane-task-name" }, task.subject || task.id || ""),
-							h("span", { className: "dshp-pane-chip is-" + toneOf(task.stage) }, stageText(task.stage))),
-						task.description ? h("p", { className: "dshp-pane-task-desc" }, task.description) : null,
-						h("div", { className: "dshp-pane-task-meta" },
-							h("span", null, t("pane.owner") + "：" + (task.ownerName || t("pane.unowned"))),
-							task.stageReason ? h("span", null, "· " + task.stageReason) : null,
-							Array.isArray(task.blockedBy) && task.blockedBy.length ? h("span", null, "· 前置 " + task.blockedBy.length) : null,
-							Array.isArray(task.needs) && task.needs.length ? h("span", { className: "dshp-pane-needs" }, "· 需要：" + task.needs.map((item) => (item && (item.detail || item.kind)) || "").filter(Boolean).join("、")) : null))),
-										h("div", { className: "dshp-pane-actions" }, h("button", { type: "button", onClick: refreshBoard }, t("pane.refresh"))),
-					h("div", { className: "dshp-pane-orch" },
-						h("div", { className: "dshp-pane-orch-row" }, h("span", { className: "dshp-pane-orch-label" }, t("pane.orch.board")), h("span", { className: "dshp-pane-orch-fixed" }, t("pane.orch.always"))),
-						h("p", { className: "dshp-pane-orch-hint" }, t("pane.orch.boardHint")),
-									orchError ? h("p", { className: "dshp-pane-error" }, t("pane.orch.error") + "：" + orchError) : null,
-						h("div", { className: "dshp-pane-orch-row" },
-							h("label", { className: "dshp-pane-orch-label", htmlFor: "dshp-orch-minutes" }, t("pane.orch.stall")),
-							h("input", { id: "dshp-orch-minutes", type: "number", min: "0", max: "240", value: orchDraft, onChange: (event) => setOrchDraft(event.target.value) }),
-											h("button", { type: "button", onClick: saveOrch }, t("pane.orch.save"))),
-						h("p", { className: "dshp-pane-orch-hint" }, t("pane.orch.stallHint"))));
-			} else if (st.tab === "clean") {
-				/* 授权之后演练台接管了整窗，清洗页必须还能从分栏进来，否则无从卸载。 */
-				body = h("div", { className: "dshp-pane-body dshp-dock-body dshp-pane-clean" }, h(SettingsRoot, { t }));
-			} else {
-				body = __dshPurgeDrill && __dshPurgeDrill.SessionMap
-					? h("div", { className: "dshp-pane-scroll dshp-pane-map" }, h(__dshPurgeDrill.SessionMap, { engagement: bound || "", refreshKey: mapTick, stages: stageMapOf(board), compact: true }))
-					: h("div", { className: "dshp-pane-scroll" }, h("div", { className: "dshp-pane-empty" }, t("pane.mapMissing")));
-			}
-			const paneStyle = mode === "float"
-				? { left: geom.x + "px", top: geom.y + "px", right: "auto", bottom: "auto", width: geom.w + "px", height: geom.h + "px" }
-				: (mode === "right" ? { right: "0px", width: st.width + "px" } : { left: "0px", width: st.width + "px" });
-			const node = h("aside", {
-				className: "dshp-dock dshp-pane",
-				"data-theme": theme === "white" ? "white" : "dusk",
-				"data-open": "1",
-				"data-pane-mode": mode,
-				role: "complementary",
-				"aria-label": "任务与演练台分栏",
-				style: paneStyle,
-			},
-				h("div", { className: "dshp-pane-head", onMouseDown: startPaneDrag, title: mode === "float" ? t("pane.dragHint") : undefined },
-					h("span", { className: "dshp-pane-brand", "aria-hidden": "true" }, String(title || "P").slice(0, 1)),
-					h("b", null, t("dock.toggle")),
-					h("span", { className: "dshp-pane-sub", title: title || "" }, title || (bound || t("pane.noSession"))),
-					h("span", { className: "dshp-pane-modes", role: "radiogroup", "aria-label": t("pane.mode") },
-						modeButton("float", t("pane.mode.float")),
-						modeButton("left", t("pane.mode.left")),
-						modeButton("right", t("pane.mode.right"))),
-					h("span", { className: "dshp-pane-tools" },
-						h(ProductThemeControl, { t }),
-						readDrillAuth() && __dshPurgeDrill && __dshPurgeDrill.Panel
-							? h("button", { type: "button", title: t("pane.fullHint"), onClick: () => { setPane({ open: false }); requestDrill("full"); } }, t("pane.full"))
-							: null,
-						(st.tab === "tasks" || st.tab === "map") ? h("button", { type: "button", onClick: () => st.tab === "tasks" ? refreshBoard() : setMapTick((value) => value + 1) }, t("pane.refresh")) : null,
-						h("button", { type: "button", title: t("pane.close"), onClick: () => setPane({ open: false }) }, "×"))),
-				h("div", { className: "dshp-pane-tabs", role: "tablist" },
-					tabButton("drill", t("pane.drill")),
-					tabButton("tasks", t("pane.tasks")),
-					tabButton("map", t("pane.map")),
-					tabButton("clean", t("pane.clean"))),
-				body,
-				h("div", { className: "dshp-pane-resize", title: mode === "float" ? "拖动调整大小" : "拖动调整宽度", onMouseDown: startResize }));
-			try {
-				const rd = require("react-dom");
-				if (rd && typeof rd.createPortal === "function" && typeof document !== "undefined" && document.body) return rd.createPortal(node, fullscreenPortalHost());
-			} catch { /* host may not expose react-dom */ }
-			return node;
-		}
-
 		function NativeChipMount(props) {
 			const kind = props.kind;
 			const t = useT();
@@ -24020,7 +24313,7 @@ const productTheme = createProductTheme();
 				type: "button",
 				className: (kind === "hero" ? "dshp-hero-chip-btn" : "dshp-tab-btn") + (st.open ? " on" : ""),
 				title: t("dock.newSession"),
-				onClick: openNativeChipEntry,
+				onClick: () => toggleDock(),
 			}, t("dock.newSession"));
 			try {
 				const rd = require("react-dom");
@@ -24400,6 +24693,16 @@ const productTheme = createProductTheme();
 					t: ctx.locale.bind(NS),
 				}),
 			}, RewindSafe));
+			/* __DSH_PE_SLOT__ 提示词增强：order 30，排在撤销（20）后面 */
+			ctx.slots.inject("conversation.input.right", () => ctx.slots.register({
+				name: "conversation.input.right",
+				id: "dsh-purge-safe-prompt-enhance",
+				order: 30,
+				inject: (sessionId) => ({
+					sessionId,
+					t: ctx.locale.bind(NS),
+				}),
+			}, PromptEnhanceSafe));
 			// ctx.slots.inject("conversation.input.right", () => ctx.slots.register({
 			// 	name: "conversation.input.right",
 			// 	id: "dsh-purge-safe-continue",
@@ -24420,7 +24723,7 @@ const productTheme = createProductTheme();
 				name: "shell.overlay",
 				id: "dsh-purge-safe-dock",
 				order: 50,
-			}, () => h(react.Fragment, null, h(WelcomeNotice), h(PurgeDock), h(RightPane), h(HeroNewSessionMount), h(TabRowPurgeMount), h(EnvAdaptSendGate), h(AttentionToast))));
+			}, () => h(react.Fragment, null, h(WelcomeNotice), h(PurgeDock), h(HeroNewSessionMount), h(TabRowPurgeMount), h(EnvAdaptSendGate), h(AttentionToast))));
 			/* 侧栏角标已退役：胶囊本身就在画布上、还能拖到任意位置，
 			   再往官方侧栏塞一枚角标就是两个入口抢同一件事。提醒只留胶囊一个出口。 */
 			try {

@@ -500,7 +500,75 @@ function socks5Probe(listen, target, timeoutMs = 6000) {
   })
 }
 
-export function apply(ctx) {
+/**
+ * 角色工具白名单（按预设 `config.profile` 生效；缺省 all = 不裁剪）。
+ *
+ * 为什么用"排除集"而不是"允许集"：工具会持续增加，允许集每加一个工具都要改 6 份；
+ * 排除集只列"这个角色真不该看到的写操作/管理操作"，新增工具默认对所有角色可见，
+ * 漏配的后果是"多看见一个工具"，而不是"关键工具被裁掉"。
+ *
+ * 只裁真正的越界写操作与管理操作；读工具、score_list、asset_query 等尽量保留，
+ * 避免角色因为缺一个查询工具而卡住。profile 参数没被宿主传进来时回退 all。
+ *
+ * 排除集里的名字必须与下面实际注册的工具名逐一对得上 —— 名字写错不会报错，
+ * 只会静默地"没裁掉"，等于白写。测试里有断言核对。
+ */
+const PROFILE_EXCLUDES = {
+  recon: new Set([
+    'redteam_asset_assess', 'redteam_vuln_add', 'redteam_vuln_update',
+    'redteam_credential_add', 'redteam_access_add', 'redteam_webshell_add', 'redteam_webshell_update',
+    'redteam_tunnel_add', 'redteam_tunnel_update', 'redteam_score_hit', 'redteam_score_point_save',
+    'redteam_score_report', 'redteam_report', 'redteam_report_targets', 'redteam_role_prompt_reset',
+    'redteam_poc_add', 'redteam_poc_update', 'redteam_poc_use', 'redteam_attack_file_add',
+    'redteam_shot_delete', 'redteam_http_evidence_add',
+    'redteam_host', 'redteam_next_action',
+    'redteam_asset', 'redteam_asset_next',
+  ]),
+  assess: new Set([
+    'redteam_vuln_add', 'redteam_vuln_update', 'redteam_credential_add', 'redteam_access_add',
+    'redteam_webshell_add', 'redteam_webshell_update', 'redteam_tunnel_add', 'redteam_tunnel_update',
+    'redteam_score_hit', 'redteam_score_point_save', 'redteam_score_report', 'redteam_report',
+    'redteam_report_targets', 'redteam_role_prompt_reset', 'redteam_poc_add', 'redteam_poc_update',
+    'redteam_poc_use', 'redteam_attack_file_add', 'redteam_shot_delete',
+    'redteam_host', 'redteam_next_action',
+    'redteam_asset', 'redteam_asset_next',
+  ]),
+  'vuln-scan': new Set([
+    'redteam_asset_assess', 'redteam_access_add', 'redteam_webshell_add', 'redteam_webshell_update',
+    'redteam_tunnel_add', 'redteam_tunnel_update', 'redteam_session_check', 'redteam_score_point_save',
+    'redteam_report', 'redteam_report_targets', 'redteam_role_prompt_reset', 'redteam_shot_delete',
+    'redteam_host', 'redteam_next_action',
+  ]),
+  exploit: new Set([
+    'redteam_asset_assess', 'redteam_score_point_save', 'redteam_report', 'redteam_report_targets',
+    'redteam_role_prompt_reset', 'redteam_shot_delete',
+    'redteam_host', 'redteam_next_action',
+  ]),
+  'internal-recon': new Set([
+    'redteam_vuln_add', 'redteam_vuln_update', 'redteam_credential_add', 'redteam_access_add',
+    'redteam_webshell_add', 'redteam_webshell_update', 'redteam_tunnel_add', 'redteam_tunnel_update',
+    'redteam_score_hit', 'redteam_score_point_save', 'redteam_score_report', 'redteam_report',
+    'redteam_report_targets', 'redteam_role_prompt_reset', 'redteam_poc_add', 'redteam_poc_update',
+    'redteam_poc_use', 'redteam_attack_file_add', 'redteam_shot_delete', 'redteam_http_evidence_add',
+    'redteam_data_proof',
+    'redteam_asset', 'redteam_asset_next',
+  ]),
+  internal: new Set([
+    'redteam_score_point_save', 'redteam_report', 'redteam_report_targets', 'redteam_role_prompt_reset',
+    'redteam_shot_delete',
+    'redteam_asset', 'redteam_asset_next',
+  ]),
+}
+
+export function apply(ctx, config = {}) {
+  /* 按预设 `config.profile` 裁掉越界工具：缺省 all = 不裁。
+     注册点有 68 处，逐处改不现实也不可维护 —— 统一在 register 上收口。 */
+  const profile = String((config && config.profile) || 'all').trim()
+  const excluded = PROFILE_EXCLUDES[profile]
+  const registerTool = (tool) => {
+    if (excluded !== undefined && tool && excluded.has(tool.name)) return
+    ctx.tools.register(tool)
+  }
   let store
   try {
     store = ctx.redteam
@@ -547,7 +615,6 @@ export function apply(ctx) {
                 status: parsed.status,
                 blocked_reason: parsed.blocked_reason,
                 needs: parsed.needs,
-                team_task_id: parsed.team_task_id,
                 summary: text.slice(-1500),
               })
             }
@@ -568,7 +635,7 @@ export function apply(ctx) {
     return () => { try { if (typeof disposer === 'function') disposer() } catch { /* ignore */ } }
   })
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_engagement_open',
     description: '打开或创建一次攻防演练靶标（按单位名称），并把**当前会话**绑定到该靶标（子智能体会自动继承）。后续所有资产工具默认作用于它。若靶标已存在则复用其资产库。写入的是本会话的绑定，不会改动其它会话正在用的靶标。',
     parameters: {
@@ -598,7 +665,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_session_bind',
     description: '把一个**已经存在**的靶标绑定到当前会话（多会话并行时用：每个会话绑自己的靶标，互不串写）。可用靶标 id 或单位名称，省略则列出可绑定的靶标。',
     parameters: {
@@ -632,7 +699,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_session_info',
     description: '查看**当前会话绑定的是哪个靶标**（会话 id、父会话、根会话、绑定链）。多会话同时开工时，先跑它确认自己没串到别人的靶标上。',
     parameters: {},
@@ -648,7 +715,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_preflight',
     description: '【开工前必须跑一次】平台技能与资源自检：逐个检查红队技能的必需环境变量（如 FOFA 测绘的 FOFA_KEY）、本机工具与二进制（suo5 / fscan / gogo / frp / 冰蝎 / 哥斯拉 / nmap / nuclei…）、外部基础设施（反弹 Shell 用的 VPS）。返回 available/broken 清单与每个坏掉的技能"缺什么、怎么补"。**缺 key / 缺 VPS 时直接向用户要，或改用替代方案，不要假装能跑。**',
     parameters: {
@@ -665,25 +732,6 @@ export function apply(ctx) {
       /* 公告层：与模板一样只报状态，不阻断开工（拉不到就是 unavailable） */
       let kevInfo = null
       try { kevInfo = kevStatus(store.root) } catch { kevInfo = null }
-      /* 情报数据层只报本地状态；缺库/缺可选模块都静默退化，不阻断开工。 */
-      let cveDb = null
-      try {
-        const cve = await import('./cve-db.js')
-        cveDb = typeof cve.cveDbStatus === 'function'
-          ? cve.cveDbStatus(store.root)
-          : { available: false, count: 0, note: '公开漏洞底库状态不可用' }
-      } catch {
-        cveDb = { available: false, count: 0, note: '公开漏洞底库模块不可用' }
-      }
-      let intelSyncInfo = null
-      try {
-        const sync = await import('./intel-sync.js')
-        intelSyncInfo = typeof sync.intelSyncStatus === 'function'
-          ? sync.intelSyncStatus(store.root)
-          : { enabled: false, base: '', note: '情报同步状态不可用' }
-      } catch {
-        intelSyncInfo = { enabled: false, base: '', note: '情报同步模块不可用' }
-      }
       const cfg = loadPlatformConfig()
       /* 环境变量的真实来源：进程环境 + $DSH_HOME/.env + 平台 config.json env */
       const envFile = expandSkillPath('$DSH_HOME/.env')
@@ -777,8 +825,6 @@ export function apply(ctx) {
           platform: plat,
           toolkit: { dir: toolkit, exists: existsSync(toolkit), entries: toolkitEntries, hint: toolkitHint },
           skills_root_hint: '宿主 skills 服务不可用：已跳过技能正文体检，仅返回平台工具探测。请到「环境适配」配置路径。',
-          cve_db: cveDb,
-          intel_sync: intelSyncInfo,
           next: plat.runtime.windows
             ? '打开演练台「环境适配」：① 填 binDirs（你的工具文件夹）或逐个 tools 路径 ② 填 FOFA_KEY / VPS ③ 保存后重新 preflight。不要替用户下载工具。'
             : (hasSetupScript
@@ -912,8 +958,6 @@ export function apply(ctx) {
         toolkit: { dir: toolkit, exists: existsSync(toolkit), entries: toolkitEntries, hint: toolkitHint },
         templates: tplStatus,
         kev: kevInfo,
-        cve_db: cveDb,
-        intel_sync: intelSyncInfo,
         skills_root_hint: '这里只检查红队技能。官方技能在 $DSH_HOME/skills，不按红队工具路径判不可用。',
         next,
         needs_user_flat: needsUser,
@@ -922,7 +966,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_agent_slot',
     description: '【主会话派活前后 / 子智能体卡住时用】执行智能体的并发闸门：同一靶标**最多同时 3 个**在跑（可用 REDTEAM_MAX_AGENTS 配置）。action=status 看还剩几个名额与谁在跑；action=acquire 占一个名额（满了会直接拒绝，**不要重试硬塞**）；action=release 释放。**子智能体回报 blocked / waiting（在等人给 key、给 VPS、给范围）时，自己调 action=release key=<自己的会话 id> 让出名额**，别占着位置空等；被解除阻塞后主会话重新派活。',
     parameters: {
@@ -1011,7 +1055,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_add',
     description: '把一个资产及其端口/服务/指纹写入资产库（幂等 upsert）。每条发现必须标注 provenance：被动收集填 passive，主动探测填 active，并填写 tool（数据源或工具名）。',
     parameters: {
@@ -1096,7 +1140,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_link',
     description: '在资产库中写入一条关系边（图谱与后续横向分析共用）。relation 例如 resolves / exposes / contains / trusts / shares_cert。',
     parameters: {
@@ -1122,7 +1166,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_query',
     description: '检索资产库。支持按 C 段、端口、服务、指纹、来源、内外网维度（scope）、排序（sort）、关键词（全文，覆盖 IP/域名/banner/服务/指纹）过滤。返回紧凑结果，含每个资产的开放端口与指纹及内外网归属。',
     parameters: {
@@ -1154,7 +1198,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_get',
     description: '取单个资产的完整详情：全部端口与服务、指纹、采集溯源时间线、关系边。用于深入分析某个目标。',
     parameters: {
@@ -1170,7 +1214,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_stats',
     description: '资产测绘概览：C 段数、资产数（存活）、开放端口、服务、指纹、被动/主动溯源条数，以及各 C 段的明细。',
     parameters: { engagement: { type: 'string' } },
@@ -1181,7 +1225,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_graph',
     description: '导出资产图谱（C 段 → 资产 → 开放端口，含域名解析边），用于拓扑推理与横向移动路径规划。节点数超过上限时按 C 段缩小范围。',
     parameters: {
@@ -1205,7 +1249,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_role_prompt',
     description: '取出某个红队角色当前生效的系统提示词，只供查看。派活时不要把全文抄进任务；在 subagent 的 prompt 第一行写 redteamRole: <code>，角色稿会进入子会话系统提示词。',
     parameters: {
@@ -1227,7 +1271,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_roles',
     description: '列出红队角色及其职责标题（信息收集 / 漏洞检测 / 漏洞利用 / 内网渗透）。',
     parameters: {},
@@ -1240,7 +1284,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_test',
     description: '记录对某个资产的测试情况：本次做了什么测试（`test`，追加式）、还剩什么攻击面（`surface`，覆盖式）、当前测试状态、是否被 WAF 封禁。**每个资产开始测之前先调一次（status=testing），测完/放弃再调一次**——资产测绘页面据此显示「未测试 / 测试中 / 已测试 / 被封禁 / 已放弃 / 无攻击面」。排除结论、登录失败原因、重测理由都写在 `test` 里。',
     parameters: {
@@ -1267,7 +1311,7 @@ export function apply(ctx) {
      知识库那份 `poc` 表装的是"自己验证过的经验"，不承担"最新"；
      CVE 的时效性来自本机 nuclei 模板库。这里给状态与手动刷新，启动时另有一套按龄自动刷新。 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_template_refresh',
     description: '模板库保鲜：查看本机 nuclei 模板库的模板数 / CVE 模板数 / 上次刷新时间，并可刷新。**刷新前先看 action=status**；刷新是整目录替换（staging 下好、数量对得上才换），失败保留旧库。只刷新插件自己那份（$DSH_HOME/redteam/toolkit/），用户自己维护的 ~/.local/nuclei-templates 不碰。',
     parameters: {
@@ -1298,7 +1342,7 @@ export function apply(ctx) {
 
   const COVERAGE_STATES = ['untested', 'partial', 'done', 'blocked', 'not_applicable']
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset',
     description: '【单资产深挖】外部资产覆盖度：op=coverage 看 surface/web/auth/cve/app 缺哪项；op=update 标记进度；op=close 收口（未完成会拒绝）。用它按单个资产推进，不要用批量扫描代替深挖（技能 asset-deep-scan）。',
     parameters: {
@@ -1332,7 +1376,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_next',
     description: '外部单资产深挖队列：返回还没做完的资产与缺失项（surface/web/auth/cve/app）。用于主会话按单资产派 vuln-scan；它不是扫描器。',
     parameters: {
@@ -1348,7 +1392,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_host',
     description: '【主机后渗透】主机覆盖度与结构化发现：op=coverage 看这台主机还缺 文件/凭据/提权/Web/DB/横向 哪些面；op=finding 记录 file/credential/privesc/lateral/web/db/config/share 发现；op=update 手动标记；op=close 收口（没收完会拒绝）。技能 host-post-exploit。',
     parameters: {
@@ -1392,23 +1436,73 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
-    name: 'redteam_next_action',
-    description: '内网下一动作队列：按资产/服务/当前得分返回还缺什么（文件、凭据、提权、Web、DB、横向），不是自动利用。有动作就继续做，队列空再收口。',
+  registerTool(withStructuredErrors(defineTool({
+    name: 'redteam_plan',
+    description: '【作战计划与攻击假设】campaign-planning 的落库形态：op=get 读计划与假设；op=set 写目标/范围/时间盒/噪声预算/停止条件；op=hypothesis 加一条假设；op=hypothesis_update 把假设置为 confirmed/refuted/abandoned。计划落库后，上下文压缩或换会话都不会丢，交付前也能核对哪条假设没收口。',
     parameters: {
       engagement: { type: 'string' },
-      asset_id: { type: 'number', description: '只看一台主机（可选）' },
-      limit: { type: 'number', description: '默认 8，最多 30' },
+      agent: AGENT_PARAM,
+      op: { type: 'string', enum: ['get', 'set', 'hypothesis', 'hypothesis_update'], required: true },
+      goal: { type: 'string', description: 'op=set：本次演练一句话目标' },
+      scope_notes: { type: 'string', description: 'op=set：范围白名单补充（T0/T1/T2 取舍）' },
+      timebox: { type: 'string', description: 'op=set：时间盒，例如 48h / 分轮次' },
+      deadline: { type: 'string', description: 'op=set：结构化截止时间（ISO，例如 2026-11-27T18:00:00Z）。给了它，超过截止后 redteam_attention 会提示按停止条件收口' },
+      noise_budget: { type: 'string', description: 'op=set：噪声预算（禁爆破段、限速、时间窗）' },
+      stop_conditions: { type: 'string', description: 'op=set：停止条件（封禁/锁定/告警即停）' },
+      note: { type: 'string' },
+      title: { type: 'string', description: 'op=hypothesis：一句话说清"打哪条路"' },
+      entry: { type: 'string', description: '入口：域名/端口/接口/账号面' },
+      precondition: { type: 'string', description: '前置条件' },
+      expected_evidence: { type: 'string', description: '预期证据（拿到什么算证实）' },
+      failure_signal: { type: 'string', description: '失败信号（什么现象说明证伪）' },
+      alternative: { type: 'string', description: '替代路径（这条失败后打哪）' },
+      hypothesis_id: { type: 'number', description: 'op=hypothesis_update：假设 id' },
+      status: { type: 'string', enum: ['open', 'confirmed', 'refuted', 'abandoned'], description: 'op=hypothesis_update' },
+      asset_id: { type: 'number', description: 'op=hypothesis：关联资产（可选）' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
       const id = resolveEngagement(store, exec, args.engagement)
-      const out = store.hostNextActions(id, { assetId: args.asset_id, limit: args.limit })
+      if (args.op === 'set') {
+        return JSON.stringify(Object.assign({ ok: true, engagement: id }, store.savePlan(id, {
+          goal: args.goal, scope_notes: args.scope_notes, timebox: args.timebox, deadline: args.deadline,
+          noise_budget: args.noise_budget, stop_conditions: args.stop_conditions, note: args.note,
+        }, agentOf(args))), null, 2)
+      }
+      if (args.op === 'hypothesis') {
+        const out = store.addHypothesis(id, Object.assign({}, args, { created_by: agentOf(args) }))
+        return JSON.stringify({ ok: true, engagement: id, hypothesis: out, counts: store.getPlan(id).counts }, null, 2)
+      }
+      if (args.op === 'hypothesis_update') {
+        const row = store.updateHypothesis(id, args.hypothesis_id, {
+          status: args.status, note: args.note, title: args.title,
+          entry: args.entry, precondition: args.precondition,
+          expected_evidence: args.expected_evidence, failure_signal: args.failure_signal,
+          alternative: args.alternative,
+        })
+        return JSON.stringify({ ok: true, engagement: id, hypothesis: row, counts: store.getPlan(id).counts }, null, 2)
+      }
+      return JSON.stringify(Object.assign({ ok: true, engagement: id }, store.getPlan(id)), null, 2)
+    },
+  })))
+
+  registerTool(withStructuredErrors(defineTool({
+    name: 'redteam_next_action',
+    description: '【全局下一动作】按优先级返回还缺什么：计划/假设 → 空资产库 → 待验证漏洞 → 数据证明缺口 → 内网主机覆盖度 → 外网单资产深挖。有动作就继续做，队列空再收口。传 asset_id 只看这一台/一个资产；想看单主机六项覆盖细节用 redteam_host op=coverage，单资产五项用 redteam_asset op=coverage。',
+    parameters: {
+      engagement: { type: 'string' },
+      asset_id: { type: 'number', description: '只看一个资产（可选；传了就不再返回靶标级缺口）' },
+      limit: { type: 'number', description: '默认 10，最多 40' },
+    },
+    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
+    async execute(args, exec) {
+      const id = resolveEngagement(store, exec, args.engagement)
+      const out = store.nextActions(id, { limit: args.limit, assetId: args.asset_id })
       return JSON.stringify(Object.assign({ ok: true, engagement: id }, out), null, 2)
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_attention',
     description: '【主会话每轮汇报前跑一次】「现在卡在等谁」：把各执行智能体最新的**未处理**结构化回报按"最需要人"排序，附带它们要的东西（key / VPS / 范围 / 凭据 / 工具）。返回 awaiting_person 就一次性向用户列齐需求；返回 pending_coverage>0 说明没人等但还有活，该派下一个智能体；两者都零才是这一轮打完。**处理完一条就调 action=ack**（session_id=那条的会话），否则它会一直算"有人在等"——同一段提示词会被反复生成。',
     parameters: {
@@ -1433,7 +1527,7 @@ export function apply(ctx) {
 
   /* ================================================================== 漏洞检测 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_vuln_add',
     description: '记录一条漏洞发现（漏洞检测角色）。带 cve 时按 (asset_id, cve, target) 幂等更新。severity：critical|high|medium|low|info；status：candidate（待验证）|confirmed（已验证）|false-positive|exploited|fixed。必须附证据（请求/响应片段、复现命令、证据文件路径）。',
     parameters: {
@@ -1459,7 +1553,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_vuln_query',
     description: '检索漏洞库：按严重级、状态、CVE、资产、C 段或关键词过滤。用于挑选待利用目标或核对误报。',
     parameters: {
@@ -1480,7 +1574,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_vuln_update',
     description: '更新漏洞状态/严重级/证据（例如验证后置为 confirmed、利用成功后置为 exploited、误报置为 false-positive）。',
     parameters: {
@@ -1503,7 +1597,7 @@ export function apply(ctx) {
 
   /* ================================================================== 漏洞利用 / 内网渗透 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_credential_add',
     description: '记录一条凭据（漏洞利用/内网渗透角色）。**必须把口令/密钥明文写进 secret_value**——面板要直接显示明文供随时复用；同时用 secret_ref 指向 runs/ 下的证据文件。注意：本库只在本机，禁止把库文件或导出内容提交到任何仓库。',
     parameters: {
@@ -1529,7 +1623,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_shot_add',
     description: '登记一张证据截图：把图片拷进靶标目录并关联到得分点/命中（面板展开得分点即可看图，报告里也会嵌入）。批量得分点（如终端权限）每个得分点最多展示 3 张代表图，不必逐台截图。',
     parameters: {
@@ -1555,7 +1649,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_shot_list',
     description: '列出已登记的证据截图（含所属得分点、目标、类型、落盘文件）。',
     parameters: {
@@ -1573,7 +1667,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_shot_delete',
     description: '删除一张证据截图（连同磁盘文件）。',
     parameters: {
@@ -1587,7 +1681,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_credential_list',
     description: '列出已收集的凭据（含明文 secret_value），用于凭据复用与横向移动。',
     parameters: {
@@ -1602,7 +1696,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_access_add',
     description: '记录一次成功获得的访问会话（横向移动起点）。method 例如 vnc/rdp/ssh/web-shell/webshell/db；privilege 例如 admin/user/system。',
     parameters: {
@@ -1624,7 +1718,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_access_list',
     description: '列出已获得的访问会话。',
     parameters: {
@@ -1638,7 +1732,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_role_prompt_reset',
     description: '把角色系统提示词恢复为内置默认（新版模板）。老靶标想用上最新版角色提示词时用它；省略 role 则四个角色全部重置。',
     parameters: {
@@ -1658,7 +1752,7 @@ export function apply(ctx) {
 
   /* ---------- WebShell 与内网隧道：打的过程中随时复用，避免"打到后面忘了还有入口" ---------- */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_sessions',
     description: '【每次决策前后都要看】一屏总览当前所有可复用入口：已上线的 WebShell、可用的内网隧道（含监听地址与可达网段）、凭据、访问会话，并给出在线/离线统计。打内网前先看这里，不要重复造轮子，也不要忘记已有的隧道。',
     parameters: { engagement: { type: 'string' } },
@@ -1683,7 +1777,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_webshell_add',
     description: '登记一个已上线的 WebShell。**必须上传冰蝎马（behinder）或哥斯拉马（godzilla）的加密马**——用户在控制台要用对应客户端直连，一句话马/自研马/MemShell 用户连不上，不算可交付的入口。shell_type 只能填 godzilla | behinder；确实只能用其它形式时填 other 并在 note 里写清为什么。同一 url+pass_key 重复登记会合并刷新。登记后所有角色智能体都能复用它，不要重复打点。',
     parameters: {
@@ -1706,7 +1800,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_webshell_list',
     description: '列出已登记的 WebShell（含在线状态与最后检查时间）。',
     parameters: {
@@ -1721,7 +1815,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_webshell_update',
     description: '更新 WebShell 状态（被删/掉线/权限变化）或补充说明。',
     parameters: {
@@ -1740,7 +1834,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_tunnel_add',
     description: '登记一条内网隧道。**打进内网必须先用技能 suo5-tunnel 通过 WebShell/HTTP 建 socks5（kind=suo5）**；没有隧道就不要手搓内网探测脚本。listen 写本机可用地址（如 127.0.0.1:1080），reach 写它能到达的网段。登记后扫描器可直接 -socks5 <listen>。\n\n**红线：自己的 VPS / 自己配置的服务器不算隧道。** 只在你自己服务器上开的 socks5、frp 服务端、代理，没有碰到目标，**不算跨越靶标边界、不算边界突破或内网突破**（这类填 entry_kind=self-only，会被标成"不算突破"）。**必须说清目标侧的那一端**：\n· target-outbound — 目标主动连出到我方（**自己服务器收目标反弹 shell**、目标上跑 frp/Stowaway 客户端）；\n· target-http — 经目标 WebShell/HTTP 通道（suo5、Neo-ReGeorg、reGeorg）；\n· target-agent — 经目标已控进程/会话转发（SSH -R 由目标发起等）。',
     parameters: {
@@ -1766,7 +1860,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_tunnel_list',
     description: '列出已登记的内网隧道（含状态、监听地址、可达网段、entry_kind 与 legit 判定）。**legit=false 表示只在自己 VPS/自建服务器上开的通道，不算跨越靶标边界、不算突破**；legit=null 表示未声明 entry_kind。',
     parameters: {
@@ -1780,7 +1874,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_tunnel_update',
     description: '更新隧道状态（关闭/失效/更换监听地址）或补 entry_kind 判定。用完隧道务必标为 down 并说明，避免后续误用。**老记录没声明入口归属的（legit=null，界面显示"待确认"），用 entry_kind 补上目标侧那一端**，补完才算突破凭证。',
     parameters: {
@@ -1802,7 +1896,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_session_check',
     description: '实测所有 WebShell 与隧道的连通性（由 host 侧真实发起 HTTP / TCP 连接），并把在线/离线状态回写数据库。开工前和长时间任务后各跑一次。',
     parameters: {
@@ -1823,7 +1917,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_attack_path',
     description: '导出攻击图谱：资产拓扑 + 漏洞节点 + 已控制资产（meta.owned）。用于横向移动路径规划与战果汇报。节点过多时用 cidr 缩小范围。',
     parameters: {
@@ -1853,7 +1947,7 @@ export function apply(ctx) {
 
   /* ================================================================== 域名 / Web 资产 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_web_list',
     description: '列出 Web 资产（含可直接访问的 URL 与页面标题）。做 Web 渗透前先看这里，优先从接口入手。',
     parameters: {
@@ -1877,7 +1971,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_domain_index',
     description: '按域名维度聚合资产：每个域名关联了哪些 IP/资产。用于梳理主域名、子域与 C 段的关系。',
     parameters: { engagement: { type: 'string' } },
@@ -1890,7 +1984,7 @@ export function apply(ctx) {
 
   /* ================================================================== 得分目标 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_score_list',
     description: '查看得分目标面板：所有得分点（名称/分类/分值/是否已拿下/命中证据）与总分进度。**每次规划下一步之前先看这里**，按分值高低决定先打什么。',
     parameters: { engagement: { type: 'string' } },
@@ -1926,7 +2020,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_score_hit',
     description: '记录一次得分。得分规则已按《突破入侵类得分规则（合并版）》重构为 **25 项**（一、获取权限 21 项 + 二、突破网络边界 4 项，共 8 个类别），'
       + '另有 8 条通用规则 G1–G8 横切全部条目。**记分前先用 `redteam_score_list` 读实际 code 与该条的上限/口径**，不要凭记忆写。\n\n'
@@ -1970,7 +2064,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_score_point_save',
     description: '新增或修改得分点（分值/名称/分类/说明/启用）。用户也会在界面上编辑；智能体只在必要时用（例如发现规则里还有未被记录的得分项）。带 id 为修改，不带 id 为新增。',
     parameters: {
@@ -1991,7 +2085,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_assess',
     description: '给资产做「易打性评估」：预期能拿下哪些成果（账号权限/RCE/服务器权限/数据库权限/敏感数据/边界突破）、优先级多高、判断理由。信息收集收口时对每个资产调用一次，供指挥者按性价比排序。',
     parameters: {
@@ -2013,7 +2107,7 @@ export function apply(ctx) {
 
   /* ================================================================== 证据 / 攻击链 / 报告 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_http_evidence_add',
     description: '保存一条 HTTP 证据：原始请求与响应。报告会把它渲染成可粘贴进 Burp Suite / Yakit 的原始报文，因此 request 必须是完整可重放的原始请求（含请求行、Host 等头部、必要时 body）。',
     parameters: {
@@ -2037,7 +2131,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_chain_add',
     description: '记录一个攻击链步骤。**报告里「这一步怎么来的」完全靠这条记录**：账号密码怎么来的、冰蝎马怎么上的、隧道怎么搭的，都要在这里用 `tool`（实际命令原文）+ `detail`（为什么这么做、线索从哪来）+ `result`（实际回显/结果）写清楚。攻击链页面与报告按 seq 排序展示。',
     parameters: {
@@ -2053,7 +2147,8 @@ export function apply(ctx) {
       access_id: { type: 'number' },
       evidence_ref: { type: 'string', description: '证据文件/会话引用，例如 runs/session-vnc.md' },
       recorded_by: { type: 'string' },
-      point_code: { type: 'string', description: '【这一步拿了分就填】得分点 code（如 rce / webshell / boundary），服务端会自动记一次分并把步骤与得分互相挂上。**必须同时给 evidence，否则不会记分**（步骤照常入库）。' },
+      point_code: { type: 'string', description: '【这一步拿了分就填】得分点 code，服务端会自动记一次分并把步骤与得分互相挂上。**必须同时给 evidence**（步骤照常入库）。**多档得分点（如 server-host 普通10/管理员50）还必须给 points，否则不会自动记分**——系统不猜档位。' },
+      points: { type: 'number', description: '配合 point_code：本次命中按哪一档计分（多档得分点必填，例如普通权限 10 / 管理员 50）。只给单档的得分点可省略。' },
       stage_code: { type: 'string', enum: ['recon', 'internet', 'boundary', 'internal', 'target'], description: '所属作战阶段（只有这 5 个合法值）：recon(信息收集) | internet(互联网资产权限) | boundary(边界突破·搭隧道) | internal(内网资产权限) | target(靶标系统权限)。写别的值（如外部工具常见的 external/foothold/tunnel/privilege）会被忽略并退回按 stage 兜底，步骤就不落在任何阶段。' },
       evidence: { type: 'string', description: '配合 point_code 使用：这一分拿到了什么（目标资产 + 账号/权限/数据量）——**不填就不记分**。' },
       self_created: { type: 'boolean', description: '配合 point_code 使用：这一步拿到的账号/权限是**自己注册/自建**的吗？是则 true（只留过程，不计分）' },
@@ -2073,7 +2168,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_chain',
     description: '读取完整攻击链（按步骤顺序），用于汇报与检查链路是否闭合（入口 → 权限 → 内网突破）。',
     parameters: { engagement: { type: 'string' } },
@@ -2084,7 +2179,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_attack_file_add',
     description: '保存一个**实际生效**的攻击文件（脚本/POC/EXP/字典）到目标文件夹，供复用与交付。目录结构：attack-files/<IP|URL主机|C段>/<文件名>。evidence 必填且必须写清验证效果（例如"回显 uid=0"、"未授权返回 200 并含数据"）——**没打通的、只是尝试过的脚本不要放进来**。',
     parameters: {
@@ -2108,7 +2203,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_attack_file_list',
     description: '列出已保存的攻击文件（按目标文件夹分组）。开始打某个目标前先看这里，避免重复造轮子。',
     parameters: {
@@ -2123,7 +2218,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_report_targets',
     description: '【已弃用，改用 redteam_score_report】按目标查看成果报告（每个 IP / URL / C 段一份）：成果漏洞（含可粘贴进 Burp/Yakit 的原始请求）、已获权限、凭据、攻击文件、攻击链。用于按目标汇报或检查某个目标还缺什么。',
     parameters: {
@@ -2142,7 +2237,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_attack_chain',
     description: '攻击链：按攻击面位置串起来的五个阶段 —— ① 信息收集（互联网侧）→ ② 互联网资产权限 → ③ 边界突破（搭隧道）→ ④ 内网资产权限 → ⑤ 靶标权限。返回每阶段的阶段目标、**实际拿到多少分与累计分**、涉及资产、以及边界突破阶段的真实隧道。开工时看它明确"现在在第几阶段、下一步该打哪一阶段"，汇报时按阶段给结论。',
     parameters: { engagement: { type: 'string' } },
@@ -2171,36 +2266,56 @@ export function apply(ctx) {
   })))
 
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_score_report',
-    description: '攻击得分链路复现报告：只收录"拿到了分"的成果（没得分的漏洞不进报告），每一项都尽量附上可直接粘贴进 Yakit Repeater 复现的原始请求。需要交付报告时用这个，而不是 redteam_report。',
+    description: '【唯一报告入口】攻击得分链路复现报告：只收录"拿到了分"的成果（没得分的漏洞不进报告），每一项都尽量附上可直接粘贴进 Yakit Repeater 复现的原始请求；新增「取得的数据」（data_proof）与「交付前检查」两节。交付报告时用这个。',
     parameters: {
       engagement: { type: 'string' },
       limit: { type: 'number', description: '最多多少项，默认 500' },
       markdown: { type: 'boolean', description: 'true=返回 markdown 全文（默认 true）；false=只返回条目摘要' },
+      finalize: { type: 'boolean', description: 'true=交付模式：先跑交付检查，有未清理项或无复现证据会返回 ok:false + blockers，不产出貌似完整的报告' },
     },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
       const id = resolveEngagement(store, exec, args.engagement)
-      const r = store.scoreReport(id, { limit: args.limit })
+      let r
+      try {
+        r = store.scoreReport(id, { limit: args.limit, finalize: args.finalize === true })
+      } catch (error) {
+        if (error && error.code === 'DELIVER_BLOCKED') {
+          return JSON.stringify({ ok: false, engagement: id, code: error.code, message: error.message, deliverable: error.details }, null, 2)
+        }
+        throw error
+      }
       if (args.markdown === false) {
-        return JSON.stringify({ ok: true, engagement: id, summary: r.summary,
+        return JSON.stringify({ ok: true, engagement: id, summary: r.summary, deliverable: r.deliverable,
           items: r.items.map((x) => ({ seq: x.seq, point: x.point_name, points: x.points, counted: x.counted,
             target: x.target, gained: x.gained, requests: x.requests.length, missing_evidence: x.missing_evidence })) }, null, 2)
       }
-      return JSON.stringify({ ok: true, engagement: id, summary: r.summary, markdown: r.markdown }, null, 2)
+      return JSON.stringify({ ok: true, engagement: id, summary: r.summary, deliverable: r.deliverable, markdown: r.markdown }, null, 2)
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_report',
-    description: '【已弃用，改用 redteam_score_report】生成成果报告（Markdown）：只收录**已验证/已利用且中危以上**的成果漏洞（每条附可粘贴进 Burp/Yakit 的原始请求）、攻击链、已获权限与凭据、修复建议。信息收集的资产清单、待验证/误报、低危与信息级水洞都不会出现在报告里。想让发现进报告：先 redteam_vuln_update 置为 confirmed（验证通过）或 exploited（利用成功），再 redteam_http_evidence_add 补原始请求。',
-    parameters: { engagement: { type: 'string' } },
+    description: '【兼容别名，等于 redteam_score_report】返回同一份 Markdown（含「取得的数据」与「交付前检查」）。新任务直接用 redteam_score_report；保留这个名字只为旧提示词不报错。',
+    parameters: {
+      engagement: { type: 'string' },
+      finalize: { type: 'boolean', description: 'true=交付模式：有未清理项或无复现证据时返回 ok:false + blockers' },
+    },
     output: { schema: { type: 'string' }, render: (_args, value) => text(value) },
     async execute(args, exec) {
       const id = resolveEngagement(store, exec, args.engagement)
-      const result = store.report(id)
-      return JSON.stringify({ ok: true, engagement: id, generated_at: result.generated_at, stats: result.stats, markdown: result.markdown }, null, 2)
+      let result
+      try {
+        result = store.scoreReport(id, { finalize: args.finalize === true })
+      } catch (error) {
+        if (error && error.code === 'DELIVER_BLOCKED') {
+          return JSON.stringify({ ok: false, engagement: id, code: error.code, message: error.message, deliverable: error.details }, null, 2)
+        }
+        throw error
+      }
+      return JSON.stringify({ ok: true, engagement: id, summary: result.summary, deliverable: result.deliverable, markdown: result.markdown }, null, 2)
     },
   })))
 
@@ -2209,7 +2324,7 @@ export function apply(ctx) {
      之前先查这里，能省掉整轮"去互联网找 + 手搓 + 调试"的时间；验证有效的通用
      POC/EXP 必须回填，后面的靶标和智能体直接就能用。 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_poc_search',
     description: '【打 Nday/1day 前的第一步】先查"现成的"两层：① **知识库**（本机沉淀的通用 POC/EXP，跨靶标共享，按"已验证 → 复用次数"排序）② **本机 nuclei 模板库**（上万条模板，CVE/组件名直接命中）。命中就取用：知识库用 redteam_poc_get 拿全文，模板直接 `nuclei -t <相对路径>`。**不要重复去互联网找或重新手搓**。两层都没有，再去互联网搜索或自己手搓，验证有效后用 redteam_poc_add 回填知识库。',
     parameters: {
@@ -2299,7 +2414,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_poc_get',
     description: '取一条知识库 POC/EXP 的**完整内容**（正文 + 用法 + 验证记录 + 落盘路径），可直接照用或改造成目标专用脚本。不传 id 时可用 code（redteam_poc_search 返回里的 code 字段）。',
     parameters: {
@@ -2314,7 +2429,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_poc_add',
     description: '把**通用可复用**的 POC/EXP 落进知识库（跨靶标共享）。从互联网拿到的、自己手搓的、或已经调通验证过的都往这里放——只收录真正有效的，并写清来源与验证证据。判断标准：**换个目标还能用**的进知识库；只对本次靶标有效的脚本走 redteam_attack_file_add（攻击文件页）。同名（同一 code）会合并刷新，可用于更新版本。\n\n**回填三件套（缺了面板里就没有归类、追溯不到来源）**：① `category` 归类；② `engagement` + `asset_target` —— 这条知识是在哪个靶标、哪台资产上发现并验证的；③ `verified` + `verified_note` 验证证据。',
     parameters: {
@@ -2365,7 +2480,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_poc_list',
     description: '列出知识库里的 POC/EXP（可按 kind/source/component/verified 过滤，不带条件就是全部）。用于盘点"我们手上已经有哪些现成武器"，避免重复搜集。',
     parameters: {
@@ -2383,7 +2498,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_poc_update',
     description: '更新知识库条目：补验证结论（verified + verified_note）、修正影响版本、补用法或正文、改标签。**在真实目标上验证通过后，一定要回来把 verified 置 true 并写清证据**——后续智能体会优先用已验证的。',
     parameters: {
@@ -2406,7 +2521,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_poc_use',
     description: '记一次知识库 POC/EXP 的复用（用在哪个靶标/目标）。复用次数高的条目会排前面，方便后来者优先选经过实战的武器。',
     parameters: {
@@ -2423,7 +2538,7 @@ export function apply(ctx) {
 
   /* ================================================================== 范围 / 批量 / 隧道实测 / P1 数据 / 清理台账 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_scope_check',
     description: '检查一个 IP/URL/域名是否在当前靶标的授权 scope 内（scope 来自 redteam_engagement_open）。域名无法解析时返回 unresolved；scope 为空时返回 unscoped（不阻断，但提示用户补范围）。',
     parameters: {
@@ -2439,7 +2554,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_batch',
     description: '批量落库，减少逐条调用：kind=assets 批量资产（最多 500，复用 asset_add 的字段与去重）；kind=assess 批量评估（最多 200）；kind=vulns 批量漏洞（最多 200，带 request/response 自动存 HTTP 证据）。超出 scope 的条目会跳过并在 rejected 里说明。',
     parameters: {
@@ -2503,7 +2618,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_pivot_probe',
     description: '通过一个本地 SOCKS5 隧道实测多个内网目标（host:port），返回可达矩阵。用于判断"隧道进程活着"是否真的能到内网。',
     parameters: {
@@ -2523,7 +2638,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_data_proof',
     description: 'P1 敏感数据的结构化证明：op=add 记录字段/条数/样本/来源（row_count>=10000 标 meets_threshold）；op=list 查询。比自由文本 evidence 更可核对，报告/复核用它。',
     parameters: {
@@ -2551,7 +2666,7 @@ export function apply(ctx) {
     },
   })))
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_cleanup',
     description: '清理台账：op=add 记录上传的马/临时账号/隧道/文件/计划任务；op=list 查未清理项；op=update 标记 done。交付前用它确认没有遗留入口。',
     parameters: {
@@ -2576,7 +2691,7 @@ export function apply(ctx) {
 
   /* ================================================================== 资产发现时间线 */
 
-  ctx.tools.register(withStructuredErrors(defineTool({
+  registerTool(withStructuredErrors(defineTool({
     name: 'redteam_asset_timeline',
     description: '资产「发现时间」视图：按天聚合"哪天收了多少资产"（区分内网/外网），并列出最近发现的资产。用于回答"这个资产是什么时候发现的"、检查信息收集有没有断层，也用于本轮收集的收口核对。',
     parameters: {

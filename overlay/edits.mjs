@@ -64,9 +64,9 @@ export function resolveRepo() {
   const env = process.env.GITHUB_REPO;
   if (env && env.includes("/")) {
     const [owner, repo] = env.split("/");
-    return { owner, repo, revision: CFG.revision };
+    return { owner, repo, revision: CFG.revision, version: CFG.version };
   }
-  return { owner: CFG.owner, repo: CFG.repo, revision: CFG.revision };
+  return { owner: CFG.owner, repo: CFG.repo, revision: CFG.revision, version: CFG.version };
 }
 
 /** 生成编辑清单。repo 变化只影响常量重指这几条。 */
@@ -343,6 +343,42 @@ export function buildEdits(repo = resolveRepo()) {
         "    ]),",
     },
 
+    // ══ B2b. Safe 3.0 宿主补丁目标键（215–224）══════════════════════
+    // 与 B2 同样只补键不改行为；缺键时补丁会被当成 skipped，永远不生效。
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        '    "llm-pi-ai": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-llm-pi-ai", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        '    "dsh-tools": allExisting([',
+      replace:
+        '    "llm-pi-ai": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-llm-pi-ai", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        "    // [dsh-purge-plus] Safe 3.0 宿主补丁目标（llm / picker / 历史 / reminder / 压缩 / CUA）\n" +
+        '    "llm": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-llm", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        '    "preset-registry": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-agent-preset-registry", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        '    "session-store": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-session-store", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        '    "latest-reminder": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-latest-reminder", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        '    "compaction-basic": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-compaction-basic", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        '    "cua": allExisting([\n' +
+        '      ...nestedPkg(aiBase, "dsh-cua", "lib", "index.js"),\n' +
+        "    ]),\n" +
+        '    "dsh-tools": allExisting([',
+    },
+
     // ══ B3. rc.5 splitOwnerMatches 认 #209 改写后的 #87 产物 ═════════
     // rc.5 的严格布局守卫比对 #87 的完整替换文本；本包 #209 会把其中
     // `const dshPurgeRepair = ...` 一行改成 function/string 双契约块，
@@ -366,11 +402,44 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/index.js",
       required: true,
-      find: 'import * as core from "./core.js";',
+      find: 'import * as core from "./core.js";\nimport * as desktop from "./desktop.js";',
       replace:
         'import * as core from "./core.js";\n' +
         'import { installSubagentFence } from "./subagent-fence.js"; // [dsh-purge-plus]\n' +
-        'import { installPlusCapabilities } from "./plus-capabilities.js"; // [dsh-purge-plus] 能力接线层',
+        'import { installPlusCapabilities } from "./plus-capabilities.js"; // [dsh-purge-plus] 能力接线层\n' +
+        'import { registerSafe3Routes } from "./safe3/routes.js"; // [dsh-purge-plus] safe3 设置/历史路由\n' +
+        'import { REMINDER_SECTION, REMINDER_ORDER, loadReminderSettings, renderReminderText } from "./safe3/reminder.js"; // [dsh-purge-plus] safe3 尾部提醒\n' +
+        'import { saveSnapshot as savePromptSnapshot } from "./safe3/prompt-history.js"; // [dsh-purge-plus] 提示词快照\n' +
+        'import { safe3RefusalResampleActive } from "./safe3/features.js"; // [dsh-purge-plus] 拒答重试互斥\n' +
+        'import { runManualRollback } from "./safe3/rollback.js"; // [dsh-purge-plus] Safe3 回退引擎入口\n' +
+        'import * as desktop from "./desktop.js";',
+    },
+    // [dsh-purge-plus] 旧版 Community 单次拒答重试与 Safe3 同轮重抽都监听 llm/stream。
+    // Safe3 默认开启并接管时，旧版 hook 直接直通，避免双重重试与双份预算。
+    {
+      file: "lib/index.js",
+      required: true,
+      find:
+        "    if (!cfg.enabled || tuning?.refusalRetry !== true || !injectAllowedNow(cfg, requestInjectionContext(ctx, options))) {\n" +
+        "      return observeProbeStream(() => next(), updateHome);\n" +
+        "    }",
+      replace:
+        "    /* [dsh-purge-plus] Safe3 同轮拒答重抽开启时，旧版单次重试永久让位，避免两个 llm/stream 包装叠加重试与预算。 */\n" +
+        "    if (!cfg.enabled || tuning?.refusalRetry !== true || safe3RefusalResampleActive(ctx, updateHome) || !injectAllowedNow(cfg, requestInjectionContext(ctx, options))) {\n" +
+        "      return observeProbeStream(() => next(), updateHome);\n" +
+        "    }",
+    },
+    // [dsh-purge-plus] 回退引擎选 A：/dsh-purge/rewind 兼容入口改走 Safe 3.0
+    // rollbackResend（同会话 surfaceOp replace + 草稿回填），不再调用 Community fork 引擎。
+    {
+      file: "lib/index.js",
+      required: true,
+      find:
+        "              const result = await rewind.applyRewind(ctx, sessionId, mode, {scoped:runtimeOnly(cfg)});\n" +
+        "              sendJson(response, result.ok ? 200 : 409, result);",
+      replace:
+        "              const result = await runManualRollback(ctx, sessionId, { reason: \"manual-rewind\", source: \"rewind\", legacyMode: mode, home: homeForSettings });\n" +
+        "              sendJson(response, result.ok ? 200 : 409, result);",
     },
     // 状态目录（~/.dsh/dsh-purge-community/）**故意不改**：
     //   那里存着已有补丁基线、audit.jsonl、preset-migrations。
@@ -541,8 +610,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/update.js",
       required: true,
-      find: "import { updateNetwork, updateOwner } from \"./update-http.js\";",
-      replace: "import { requestUpdate, updateNetwork, updateOwner } from \"./update-http.js\";",
+      find: "import { currentUpdateEnvironment, updateNetwork, updateOwner } from \"./update-http.js\";",
+      replace: "import { currentUpdateEnvironment, requestUpdate, updateNetwork, updateOwner } from \"./update-http.js\";",
     },
     {
       file: "lib/update.js",
@@ -2590,7 +2659,7 @@ export function buildEdits(repo = resolveRepo()) {
         "    why: \"缺 DSH_PROFILE 也能定位 profile；Host 提前退出时结束启动等待并报告意外故障\" },\n" +
         "  /* [dsh-purge-plus] 自有 13 条（≥201，无 204）全部纳入自检层：\n" +
         "     宿主升级让任一锚点漂移时，面板都必须看得出来。 */\n" +
-        "  { ids: [201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214], title: \"自有补丁（≥201）\", kind: \"host\",\n" +
+        "  { ids: [201, 202, 203, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224], title: \"自有补丁（≥201）\", kind: \"host\",\n" +
         "    why: \"埋点/遥测/剪贴板/会话复用/挂起提示/思考清洗/技能兼容/Safe 提示词重建：宿主升级让锚点漂移时必须看得出来\" },\n" +
         "]);",
     },
@@ -2611,7 +2680,10 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/skills.js",
       required: true,
-      find: '    if (entry.isDirectory()) {\n      const fp = path.join(dir, entry.name, "SKILL.md");',
+      find:
+        "    const bundle = entry.isDirectory();\n" +
+        '    if (!bundle && (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "SKILL.md")) continue;\n' +
+        '    const fp = bundle ? path.join(dir, entry.name, "SKILL.md") : path.join(dir, entry.name);',
       replace:
         "    /* [dsh-purge-plus] 软链的 Dirent 既非 isDirectory 也非 isFile，会被静默跳过。\n" +
         "       按目标真实类型判；死链 stat 失败就当它不存在（那是数据问题，不是判定问题）。 */\n" +
@@ -2624,32 +2696,9 @@ export function buildEdits(repo = resolveRepo()) {
         "        entryIsFile = st.isFile();\n" +
         "      } catch { /* 死链 */ }\n" +
         "    }\n" +
-        '    if (entryIsDir) {\n      const fp = path.join(dir, entry.name, "SKILL.md");',
-    },
-    {
-      file: "lib/skills.js",
-      required: true,
-      find: '    if (!entry.isFile() || !entry.name.endsWith(".md") || entry.name === "SKILL.md") continue;',
-      replace: '    if (!entryIsFile || !entry.name.endsWith(".md") || entry.name === "SKILL.md") continue;',
-    },
-    {
-      file: "lib/skills.js",
-      required: true,
-      find: '    if (!entry.isDirectory() || entry.name === ".system") continue;',
-      replace:
-        "    /* [dsh-purge-plus] 同 listSkills：软链不算目录，按目标判 */\n" +
-        "    let entryIsDir = entry.isDirectory();\n" +
-        "    if (!entryIsDir && entry.isSymbolicLink()) {\n" +
-        "      try { entryIsDir = (await fsp.stat(path.join(dir, entry.name))).isDirectory(); } catch { entryIsDir = false; }\n" +
-        "    }\n" +
-        '    if (!entryIsDir || entry.name === ".system") continue;',
-    },
-    {
-      file: "lib/skills.js",
-      required: true,
-      regex: true,
-      find: "export async function saveSkill\\(dshHome, id, content, description\\) \\{[\\s\\S]*?\\n\\}\\n\\nexport async function deleteSkill",
-      replace: SNIP("skills-save-preserve.js").replace(/\n$/, "") + "\n\nexport async function deleteSkill",
+        "    const bundle = entryIsDir;\n" +
+        '    if (!bundle && (!entryIsFile || !entry.name.endsWith(".md") || entry.name === "SKILL.md")) continue;\n' +
+        '    const fp = bundle ? path.join(dir, entry.name, "SKILL.md") : path.join(dir, entry.name);',
     },
     {
       file: "lib/redteam/skill-availability.js",
@@ -5964,6 +6013,66 @@ export function buildEdits(repo = resolveRepo()) {
       "find": "      };\n      const disposeRoutes = () => {",
       "replace": "      };\n      /* [dsh-purge-plus] 提示词增强（移植自 safe 的 lib/pe-enhance.js）。\n         与 safe 的两处刻意差异：\n           1) 不用 ctx.inject([\"llm\"]) 装路由 —— 那条路径在宿主没有 llm 时路由根本不存在，\n              客户端探测拿到 404 就永久降级成假改写，再也回不来。这里路由常驻，\n              llm 缺失由引擎回 503，客户端一次探测就能区分「插件不在」与「宿主没模型」。\n           2) scope 用 { get, llm } 适配器而不是注入作用域 —— resolveRoute 走 scope.get(\"sessions\")，\n              把 ctx.get 透传过去即可，避免注入时机与插件重载后的路由泄漏。 */\n      registerPluginRoute({\n        kind: \"exact\",\n        path: \"/dsh-purge-plus/prompt-enhance\",\n        handler: async (request, response) => {\n          const llm = (() => { try { return ctx.get(\"llm\"); } catch { return undefined; } })();\n          const mod = await import(\"./pe-enhance.js\");\n          return mod.handle({ get: (name) => ctx.get(name), llm }, ctx, readJsonBody, request, response, sendJson);\n        },\n      }, \"dsh-purge-plus: prompt-enhance\");\n      const disposeRoutes = () => {"
     },
+    // [dsh-purge-plus] Safe 3.0 尾部交付提醒（toolFirst 默认开，设置由 /safe3 读写）。
+    {
+      file: "lib/index.js",
+      required: true,
+      find:
+        '  // 运行时探针：只有 probe.json 存在且未过期时才挂，过期自动消失。\n' +
+        '  addPromptSection(ctx, {\n' +
+        '    name: PROBE_SECTION,\n' +
+        '    order: GLOBAL_PROMPT_ORDER + 60000,\n' +
+        '    interpolate: false,\n' +
+        '    text: (context) => (injectAllowedNow(config, context) ? probeText() : ""),\n' +
+        '  });\n' +
+        '\n' +
+        '  const postPrompt = typeof config.postPrompt === "string" ? config.postPrompt.trim() : "";',
+      replace:
+        '  // 运行时探针：只有 probe.json 存在且未过期时才挂，过期自动消失。\n' +
+        '  addPromptSection(ctx, {\n' +
+        '    name: PROBE_SECTION,\n' +
+        '    order: GLOBAL_PROMPT_ORDER + 60000,\n' +
+        '    interpolate: false,\n' +
+        '    text: (context) => (injectAllowedNow(config, context) ? probeText() : ""),\n' +
+        '  });\n' +
+        '  // [dsh-purge-plus] Safe 3.0 尾部交付提醒（toolFirst 默认开）。\n' +
+        '  addPromptSection(ctx, {\n' +
+        '    name: REMINDER_SECTION,\n' +
+        '    order: REMINDER_ORDER,\n' +
+        '    interpolate: false,\n' +
+        '    text: (context) => {\n' +
+        '      if (!injectAllowedNow(config, context)) return "";\n' +
+        '      const settings = loadReminderSettings(runtimeHome(ctx));\n' +
+        '      return settings.enabled === false ? "" : renderReminderText(settings);\n' +
+        '    },\n' +
+        '  });\n' +
+        '\n' +
+        '  const postPrompt = typeof config.postPrompt === "string" ? config.postPrompt.trim() : "";',
+    },
+    // [dsh-purge-plus] Safe 3.0 设置 / 提示词历史路由：挂在 prompt-enhance 之后。
+    {
+      file: "lib/index.js",
+      required: true,
+      find:
+        '      }, "dsh-purge-plus: prompt-enhance");\n' +
+        '      const disposeRoutes = () => {',
+      replace:
+        '      }, "dsh-purge-plus: prompt-enhance");\n' +
+        '      registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSettings, readJsonBody, sendJson }); // [dsh-purge-plus] safe3 settings/history\n' +
+        '      const disposeRoutes = () => {',
+    },
+    // [dsh-purge-plus] 保存提示词时自动留一份快照（Safe 3.0 prompt-history）。
+    {
+      file: "lib/index.js",
+      required: true,
+      find:
+        '              const saved = await core.saveOverrideContent(home, content);\n' +
+        '              const hung = refreshHungOperator(home);',
+      replace:
+        '              const saved = await core.saveOverrideContent(home, content);\n' +
+        '              try { savePromptSnapshot(home, content, { label: "save" }); } catch { /* 快照失败不挡保存 */ }\n' +
+        '              const hung = refreshHungOperator(home);',
+    },
     // ══ R29：提示词开关的真实写回路 ═══════════════════════════════
     // 三处必须一起修：Plus 包名定位、总开关字段合并、GET 的实际生效态。
     // 只改 UI 不够：上游 merge 原本根本没有 enabled 分支，点了也会回弹。
@@ -8884,6 +8993,116 @@ export function buildEdits(repo = resolveRepo()) {
     file: "lib/redteam/store-core.js", required: true,
     find: "`**卡住就先让出名额**：写成 \\`waiting\\` / \\`blocked\\` 时，同一轮里调一次 \\`redteam_agent_slot action=release\\`（不用填 key，服务端按你自己的会话释放），把自己从并发名额里摘出去。主会话拿到资源后重新派活即可，不要占着名额空等。\n`",
     replace: "**卡住就先让出名额**：写成 \\`waiting\\` / \\`blocked\\` 时，同一轮里调一次 \\`redteam_agent_slot action=release\\`（不用填 key，服务端按你自己的会话释放），把自己从并发名额里摘出去。主会话拿到资源后重新派活即可，不要占着名额空等。\n`",
+  }, {
+    // [dsh-purge-plus] Safe 3.0 internal-recon 角色全链路
+    file: "lib/redteam/store-core.js", required: true,
+    find: "import { assertNoLinkedDescendants } from '../path-boundary.js'\nimport { acquireMaintenanceLock } from '../maintenance-lock.js'",
+    replace: "import { assertNoLinkedDescendants } from '../path-boundary.js'\nimport { internalReconPrompt } from './internal-recon-prompt.js'\nimport { acquireMaintenanceLock } from '../maintenance-lock.js'",
+  }, {
+    file: "lib/redteam/store-core.js", required: true,
+    find: "  exploit: '漏洞利用',\n  internal: '内网渗透',",
+    replace: "  exploit: '漏洞利用',\n  'internal-recon': '内网信息收集',\n  internal: '内网渗透',",
+  }, {
+    file: "lib/redteam/store-core.js", required: true,
+    find: "`,\n  internal: `# 内网渗透智能体",
+    replace: "`,\n  'internal-recon': internalReconPrompt({ COMMON_BIND, COMMON_DB_LOOKUP, COMMON_EVIDENCE, COMMON_HANDOFF }),\n  internal: `# 内网渗透智能体",
+  }, {
+    file: "lib/redteam/store-core.js", required: true,
+    find: "export const ROLE_ORDER = ['recon', 'assess', 'vuln-scan', 'exploit', 'internal']",
+    replace: "export const ROLE_ORDER = ['recon', 'assess', 'vuln-scan', 'exploit', 'internal-recon', 'internal']",
+  }, {
+    file: "lib/redteam/role-section.js", required: true,
+    find: "const ROLE_TAG = /^[ \\t]*redteamRole:[ \\t]*(recon|assess|vuln-scan|exploit|internal)[ \\t]*$/im",
+    replace: "const ROLE_TAG = /^[ \\t]*redteamRole:[ \\t]*(recon|assess|vuln-scan|exploit|internal-recon|internal)[ \\t]*$/im",
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: "import { ROLE_TITLES, PLANNER_ROLE, ROLE_ORDER, dispatch } from './store-core.js'\n/* 技能可用性判定只有一份实现",
+    replace: "import { ROLE_TITLES, PLANNER_ROLE, ROLE_ORDER, dispatch } from './store-core.js'\nimport { PROFILE_EXCLUDES } from './profile-excludes.js'\n/* 技能可用性判定只有一份实现",
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: "ctx\\.tools\\.register\\(",
+    replace: "registerTool(",
+    regex: true,
+    count: 86,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: "export function apply(ctx) {\n  let store",
+    replace: "export function apply(ctx, config = {}) {\n  const profile = String((config && config.profile) || 'all').trim()\n  const excluded = PROFILE_EXCLUDES[profile]\n  const registerTool = (tool) => {\n    if (excluded !== undefined && tool && excluded.has(tool.name)) return\n    ctx.tools.register(tool)\n  }\n  let store",
+  }, {
+    // [dsh-purge-plus] Safe 3.0 worker 预设安装与注册
+    file: "lib/redteam/index.js", required: true,
+    find: "import { readPresetDefinition } from './preset-composition.js'\n\nfunction readRedteamDefinition",
+    replace: "import { readPresetDefinition } from './preset-composition.js'\nimport { WORKER_PRESETS, installWorkerPresets } from './workers.js'\n\nfunction readRedteamDefinition",
+  }, {
+    file: "lib/redteam/index.js", required: true,
+    find: "  const presetFile = join(target, 'agent.cordis.yml')\n\n  if (existsSync(presetFile) && options.force !== true) {",
+    replace: "  const presetFile = join(target, 'agent.cordis.yml')\n  try { installWorkerPresets(log) } catch (error) { log('执行角色预设安装失败：' + (error && error.message ? error.message : String(error))) }\n\n  if (existsSync(presetFile) && options.force !== true) {",
+  }, {
+    file: "lib/redteam/index.js", required: true,
+    find: "  let releaseDeclared\n  let closed = false\n  const softRegistry = () => {",
+    replace: "  let releaseDeclared\n  const workerDeclared = []\n  let closed = false\n  const softRegistry = () => {",
+  }, {
+    file: "lib/redteam/index.js", required: true,
+    find: "  const undeclare = async () => {\n    const dispose = releaseDeclared\n    releaseDeclared = undefined\n    if (!dispose) return",
+    replace: "  const undeclare = async () => {\n    const dispose = releaseDeclared\n    releaseDeclared = undefined\n    while (workerDeclared.length > 0) {\n      const one = workerDeclared.pop()\n      try { await one() } catch (error) { ctx.logger?.warn?.('redteam-mode: undeclare worker preset failed: %s', error?.message || String(error)) }\n    }\n    if (!dispose) return",
+  }, {
+    file: "lib/redteam/index.js", required: true,
+    find: "    return adaptWorkflowRows(definition, profile, msg => ctx.logger?.warn?.(msg))\n  }\n  const registerOnce = (registry) => {\n    let definition",
+    replace: "    return adaptWorkflowRows(definition, profile, msg => ctx.logger?.warn?.(msg))\n  }\n  const buildWorkerDefinition = (preset) => {\n    const dir = join(userPresetRoot(), preset.id)\n    if (!existsSync(join(dir, 'agent.cordis.yml'))) return null\n    return readPresetDefinition(preset.id, dir)\n  }\n  const registerOnce = (registry) => {\n    let definition",
+  }, {
+    file: "lib/redteam/index.js", required: true,
+    find: "        if (broken) ctx.logger?.warn?.('redteam-mode: declared but broken: %s', broken)\n        else ctx.logger?.info?.('redteam-mode: declared for mode dropdown: %s', definition.name || REDTEAM_PRESET_ID)\n      })\n      .catch((error) => {",
+    replace: "        if (broken) ctx.logger?.warn?.('redteam-mode: declared but broken: %s', broken)\n        else ctx.logger?.info?.('redteam-mode: declared for mode dropdown: %s', definition.name || REDTEAM_PRESET_ID)\n        const workerBroken = []\n        for (const preset of WORKER_PRESETS) {\n          let def = null\n          try { def = buildWorkerDefinition(preset) } catch (error) { workerBroken.push(`${preset.id}: read ${error?.message || String(error)}`); continue }\n          if (def === null) continue\n          try { const dispose = await registry.register(def); workerDeclared.push(dispose) } catch (error) { workerBroken.push(`${preset.id}: ${error?.message || String(error)}`) }\n        }\n        writeStatus({ workerPresets: WORKER_PRESETS.length, workerRegistered: workerDeclared.length, ...(workerBroken.length ? { workerBroken: workerBroken.join(' / ') } : {}) })\n        if (workerBroken.length) ctx.logger?.warn?.('redteam-mode: 执行角色预设未全部注册：%s', workerBroken.join(' / '))\n      })\n      .catch((error) => {",
+  }, {
+    // [dsh-purge-plus] 预设 scope 会重放同一插件，不能覆盖本进程已经成功的注册证据
+    file: "lib/redteam/index.js", required: true,
+    find: "  const writeStatus = (patch) => {\n    try {\n      mkdirSync(redteamDataDir(), { recursive: true })\n      let prev = {}\n      try { prev = JSON.parse(readFileSync(statusFile, 'utf8')) } catch { /* first */ }\n      writeFileSync(statusFile, JSON.stringify({ ...prev, ...patch, at: new Date().toISOString() }, null, 2), 'utf8')\n    } catch { /* ignore */ }\n  }",
+    replace: "  const writeStatus = (patch) => {\n    try {\n      mkdirSync(redteamDataDir(), { recursive: true })\n      let prev = {}\n      try { prev = JSON.parse(readFileSync(statusFile, 'utf8')) } catch { /* first */ }\n      /* [dsh-purge-plus] 只有新进程或真实注册失败才能把本进程的已注册状态降级；预设 scope 重放时的 apply-start/waiting/timeout 不得覆盖。 */\n      if (prev.ok === true && prev.pid === process.pid && ['apply-start', 'waiting-registry', 'timeout-waiting-registry'].includes(patch.phase)) return\n      writeFileSync(statusFile, JSON.stringify({ ...prev, ...patch, pid: process.pid, at: new Date().toISOString() }, null, 2), 'utf8')\n    } catch { /* ignore */ }\n  }",
+  }, {
+    // [dsh-purge-plus] 主预设指向 worker 预设，并允许 7 个执行角色预设
+    file: "presets/redteam/agent.cordis.yml", required: true,
+    find: "        modelSelectionSettings: true\n        backgroundMode: continuable\n        # 子智能体是角色执行者",
+    replace: "        modelSelectionSettings: true\n        backgroundMode: continuable\n        agentPreset: redteam-worker\n        allowedAgentPresets:\n          - redteam-worker\n          - redteam-worker-recon\n          - redteam-worker-assess\n          - redteam-worker-vuln-scan\n          - redteam-worker-exploit\n          - redteam-worker-internal-recon\n          - redteam-worker-internal\n        # 子智能体是角色执行者",
+  }, {
+    file: "presets/redteam/agent.cordis.yml", required: true,
+    find: "code 只能是 \\`recon\\`、\\`assess\\`、\\`vuln-scan\\`、\\`exploit\\`、\\`internal\\`。",
+    replace: "code 只能是 \\`recon\\`、\\`assess\\`、\\`vuln-scan\\`、\\`exploit\\`、\\`internal-recon\\`、\\`internal\\`。",
+  }, {
+    // [dsh-purge-plus] 主预设提示词要求模型按角色传 agent_preset 选择 worker 预设
+    file: "presets/redteam/agent.cordis.yml", required: true,
+    find: "的全文抄进任务。\n      - 第一行之后必须**自包含**",
+    replace: "的全文抄进任务。\n      - 派活时在 \\`subagent\\` 里传 \\`agent_preset\\` 选择按角色裁剪工具的 worker 预设：\\`recon\\`→\\`redteam-worker-recon\\`、\\`assess\\`→\\`redteam-worker-assess\\`、\\`vuln-scan\\`→\\`redteam-worker-vuln-scan\\`、\\`exploit\\`→\\`redteam-worker-exploit\\`、\\`internal-recon\\`→\\`redteam-worker-internal-recon\\`、\\`internal\\`→\\`redteam-worker-internal\\`；不传则用默认 \\`redteam-worker\\`（全部执行工具，仍无委派工具）。\n      - 第一行之后必须**自包含**",
+  }, {
+    file: "presets/redteam/agent.cordis.yml", required: true,
+    find: "再做其它得分项。\n      - `internal` **内网渗透**：用 exploit 建好的隧道做内网渗透",
+    replace: "再做其它得分项。\n      - `internal-recon` **内网信息收集**：只在内网收集/资产落库/可达性/候选评估，不利用、不记分、不建隧道，收集完交 `internal`。\n      - `internal` **内网渗透**：用 exploit 建好的隧道做内网渗透",
+  }, {
+    // [dsh-purge-plus] 角色标签与智能体页角色索引补 internal-recon
+    file: "client.js", required: true,
+    find: "    exploit: \"\\u6F0F\\u6D1E\\u5229\\u7528\",\n    internal: \"\\u5185\\u7F51\\u6E17\\u900F\"",
+    replace: "    exploit: \"\\u6F0F\\u6D1E\\u5229\\u7528\",\n    \"internal-recon\": \"\\u5185\\u7F51\\u4FE1\\u606F\\u6536\\u96C6\",\n    internal: \"\\u5185\\u7F51\\u6E17\\u900F\"",
+  }, {
+    file: "client.js", required: true,
+    find: "            \"\\u2464 \\u5185\\u7F51\\u6E17\\u900F `internal` \\u2014\\u2014 \\u8D70\\u96A7\\u9053\\uFF0C\\u4F9D\\u6B21\\u62C9\\u8D77 \\u2460\\u2461\\u2462\\u2463 \\u505A\\u5185\\u7F51\",\n            h2(\"br\"),\n            \"\\u2465 \\u4E3B\\u4F1A\\u8BDD `plan`",
+    replace: "            \"\\u2464 \\u5185\\u7F51\\u4FE1\\u606F\\u6536\\u96C6 `internal-recon` \\u2014\\u2014 \\u53EA\\u505A\\u5185\\u7F51\\u6536\\u96C6/\\u843D\\u5E93/\\u53EF\\u8FBE\\u6027/\\u5019\\u9009\\u8BC4\\u4F30\\uFF0C\\u4E0D\\u5229\\u7528\\u3001\\u4E0D\\u8BB0\\u5206\\u3001\\u4E0D\\u5EFA\\u96A7\\u9053\",\n            h2(\"br\"),\n            \"\\u2465 \\u5185\\u7F51\\u6E17\\u900F `internal` \\u2014\\u2014 \\u8D70\\u96A7\\u9053\\uFF0C\\u4F9D\\u6B21\\u62C9\\u8D77 \\u2460\\u2461\\u2462\\u2463 \\u505A\\u5185\\u7F51\",\n            h2(\"br\"),\n            \"\\u2466 \\u4E3B\\u4F1A\\u8BDD `plan`",
+  }, {
+    // [dsh-purge-plus] 角色编辑器保存提示补 internal-recon
+    file: "client.js", required: true, count: 2,
+    find: "redteamRole: recon\\u3001assess\\u3001vuln-scan\\u3001exploit \\u6216 internal",
+    replace: "redteamRole: recon\\u3001assess\\u3001vuln-scan\\u3001exploit\\u3001internal-recon \\u6216 internal",
+  }, {
+    file: "client.js", required: true,
+    find: "redteamRole: recon、assess、vuln-scan、exploit 或 internal",
+    replace: "redteamRole: recon、assess、vuln-scan、exploit、internal-recon 或 internal",
+  }, {
+    file: "client.js", required: true,
+    find: "`redteamRole: recon`, `assess`, `vuln-scan`, `exploit`, or `internal`",
+    replace: "`redteamRole: recon`, `assess`, `vuln-scan`, `exploit`, `internal-recon`, or `internal`",
+  }, {
+    // [dsh-purge-plus] redteam_report(finalize) 兼容 Safe 3.0
+    file: "lib/redteam/tools.js", required: true,
+    find: "    parameters: { engagement: { type: 'string' } },\n    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },\n    async execute(args, exec) {\n      const id = resolveEngagement(store, exec, args.engagement)\n      const result = store.report(id)\n      return JSON.stringify({ ok: true, engagement: id, generated_at: result.generated_at, stats: result.stats, markdown: result.markdown }, null, 2)\n    },",
+    replace: "    parameters: {\n      engagement: { type: 'string' },\n      finalize: { type: 'boolean', description: 'true=交付模式：有未清理项或无复现证据时返回 ok:false + blockers' },\n    },\n    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },\n    async execute(args, exec) {\n      const id = resolveEngagement(store, exec, args.engagement)\n      let result\n      try {\n        result = store.scoreReport(id, { finalize: args.finalize === true })\n      } catch (error) {\n        if (error && error.code === 'DELIVER_BLOCKED') {\n          return JSON.stringify({ ok: false, engagement: id, code: error.code, message: error.message, deliverable: error.details }, null, 2)\n        }\n        throw error\n      }\n      return JSON.stringify({ ok: true, engagement: id, summary: result.summary, deliverable: result.deliverable, markdown: result.markdown }, null, 2)\n    },",
   }];
 }
 

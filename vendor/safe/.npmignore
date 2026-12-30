@@ -51,7 +51,6 @@ id_ed25519
 # 与 Git 同步排除本地原文、草稿、备份和安装包
 node_modules/
 *.tgz
-/intel/
 npm-debug.log*
 *.log
 .DS_Store
@@ -66,6 +65,8 @@ dsh-redteam-mode-main/
 choirboy-prompt/
 /choirboy-prompt/
 _archive/
+_tmp/
+_tools/
 lib/default-prompt-inject.zh.md
 lib/default-prompt-inject.en.md
 default-prompt-inject.zh.md
@@ -76,3 +77,10 @@ default-prompt-inject.en.md
 *.asar
 *.asar.bak
 *.bak
+
+# Spec Kit 工作产物，不进仓库也不入包
+specs/
+.specify/
+
+# 本機測試，不進倉庫也不入包
+test/

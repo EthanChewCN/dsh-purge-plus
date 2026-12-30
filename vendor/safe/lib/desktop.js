@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { asarArchiveIsFile, diskFs, hostFs } from "./extract-asar.js";
 import { hostPromptKeepsInject } from "./host-clean.js";
-import { atomicCopyFileSync, atomicWriteSync } from "./core.js";
+import { atomicCopyFileSync, atomicWriteSync } from "./fs-atomic.js";
 import { argvHasBareCommand, detectSurface, looksOfficialDesktopHost, pathLooksDesktop } from "./surface.js";
 
 function restartUniqSuffix() {

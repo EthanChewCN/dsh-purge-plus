@@ -8,6 +8,8 @@
 //
 // 来源标注以 NOTICE-PLUS.md 为准；Safe 派生内容跨 v2.0.0、v2.0.1 与 main 等来源，且含裁剪/改写，不可统一标为 v2.0.0。
 
+import { SAFE3_PATCHES } from "./safe3.mjs";
+
 export const OVERLAY_PATCHES = [
   // ── 201 产品埋点默认关闭 ────────────────────────────────────────────
   // 来源 safe #93。锚点实测：dsh-client-product-analytics/lib/index.js:313
@@ -530,4 +532,5 @@ export const OVERLAY_PATCHES = [
     ],
     markers: ["[dsh-purge-plus-214] compact intro strong"],
   },
+  ...SAFE3_PATCHES,
 ];

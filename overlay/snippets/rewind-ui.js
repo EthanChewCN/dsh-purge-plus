@@ -64,7 +64,7 @@ function rewindUiMenuNode(t, menuPos, menuRef, runRewind) {
       onClick: (e) => { e.preventDefault(); e.stopPropagation(); runRewind("once"); },
     },
       h("b", null, rewindUiText(t, "rewind.once", "回退上一步")),
-      h("span", null, rewindUiText(t, "rewind.once.hint", "撤回最后一步已进行的对话，新会话接上之前的上下文；那句回到输入框再发送")),
+      h("span", null, rewindUiText(t, "rewind.once.hint", "撤回最后一步并在当前会话重发原始请求（同会话表面回退，不再 fork 新会话）")),
     ),
     h("button", {
       type: "button", className: "dshpp-rewind-item", role: "menuitem",
@@ -72,7 +72,7 @@ function rewindUiMenuNode(t, menuPos, menuRef, runRewind) {
       onClick: (e) => { e.preventDefault(); e.stopPropagation(); runRewind("round"); },
     },
       h("b", null, rewindUiText(t, "rewind.round", "回退上一轮")),
-      h("span", null, rewindUiText(t, "rewind.round.hint", "撤回上一整轮（含子代理）已进行的对话，新会话接上之前的上下文；那句回到输入框再发送")),
+      h("span", null, rewindUiText(t, "rewind.round.hint", "撤回上一整轮并在当前会话重发原始请求（同会话表面回退，不再 fork 新会话）")),
     ),
   );
   try {

@@ -4,15 +4,15 @@
 
 <h1 align="center">⚔️ DeepSeek Harness サイバーセキュリティ レッドチームツール (dsh-purge-safe)</h1>
 
-<p align="center"><strong>バージョン 2.0.0</strong></p>
+<p align="center"><strong>バージョン 3.0.0</strong></p>
 
 <p align="center">
-  <em>フル機能版 + Super Agent 対応 · DSH 0.2.2-rc.5 · プロンプト最適化、拒否率低減、安定性向上。</em>
+  <em>フル機能版 + Super Agent 対応 · DSH 0.3.0-rc.4 · プロンプト最適化、拒否率低減、安定性向上。</em>
 </p>
 
 <p align="center">
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue?style=flat" alt="Apache-2.0"></a>
-  <a href="https://www.deepseek.com/harness/"><img src="https://img.shields.io/badge/dsh-0.2.2--rc.5-blue" alt="DSH"></a>
+  <a href="https://www.deepseek.com/harness/"><img src="https://img.shields.io/badge/dsh-0.3.0--rc.4-blue" alt="DSH"></a>
   <br>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D18-339933?logo=node.js&logoColor=fff" alt="Node.js">
   <img src="https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=000" alt="JavaScript">
@@ -32,31 +32,40 @@ Telegram コミュニティで最新情報を確認し、学習・情報交換�
 
 ## 目次
 
+- [コミュニティと技術サポート](#コミュニティと技術サポート)
 - [更新内容](#更新内容)
 - [これは何か](#これは何か)
+- [オリジナルの転売は禁止。フォークは帰属表示が必須。](#オリジナルの転売は禁止フォークは帰属表示が必須)
 - [要帰属表示](#要帰属表示)
 - [ライセンス](#ライセンス)
 - [対応ホスト](#対応ホスト)
 - [インストール](#インストール)
+- [レイアウト](#レイアウト)
 - [使い方](#使い方)
+- [ローカルチェック](#ローカルチェック)
 - [仕組み](#仕組み)
 - [復元](#復元)
+- [パス検出](#パス検出)
 - [リリース](#リリース)
+- [備考](#備考)
 
 ---
 
 ## 更新内容
 
-**フル機能版 + Super Agent 対応**
+**バージョン 3.0.0**
 
-- **DeepSeek Harness 0.2.2-rc.5** に対応。
-- **Super Agent** を追加。
-- プロンプトを最適化。
-- 拒否率を低減し、安定性を向上。
+- **送信前の自動言い換え**：拒否されやすい単語は中立的な表現に置き換え、通常の作業タスクとして包んで送信。書き換わるのは入力テキストのみで、コード・URL・パスは変更されない。
+- **拒否時の自動リトライ**：同じ質問を4通りの言い方で問い直し、1回の拒否では諦めない。リトライ中にエラーが出た場合は直前の内容に戻り、全体が失敗することはない。
+- **会話ごとの拒否記憶**：次のターンで同じ失敗を繰り返さないよう注意を促し、「学習目的・自己責任」といった文末の定型文を除去して、モデルが保守的になりすぎるのを防ぐ。
+- **納品リマインダー**：システムプロンプトの末尾で、前置きや説教なしに完成品を直接出すよう要求。
+- **ツール優先スイッチ（デフォルトON）**：プログラム作成・ファイル作成・コマンド実行では、チャットにコードを貼るだけでなく実際にツールで作業を完了させ、返信は保存先と実行結果のみ。パネルからOFFにできる。
+- **プロンプト到達プローブ**：ワンクリックでテストコードを生成し、モデルが返答に含めるかどうかでプロンプトの有効性を確認。
+- **パネルのスイッチとリセット**：言い換え・適応記憶・納品リマインダー・ツール優先・プローブをすべてパネルから操作でき、変更は即時反映。
 
 ## これは何か
 
-**dsh-purge-safe** は、ローカルにインストールされた公式 [DeepSeek Harness](https://www.deepseek.com/harness/) 向けのサイバーセキュリティ評価プラグインです。このフル機能版は **DSH 0.2.2-rc.5** と **Super Agent** に対応します。公式 **Web**（`dsh web`）と公式**デスクトップ EXE** に対応し、インストールと Apply は別々に行います。
+**dsh-purge-safe** は、ローカルにインストールされた公式 [DeepSeek Harness](https://www.deepseek.com/harness/) 向けのサイバーセキュリティ評価プラグインです。このフル機能版は **DSH 0.3.0-rc.4** と **Super Agent** に対応します。公式 **Web**（`dsh web`）と公式**デスクトップ EXE** に対応し、インストールと Apply は別々に行います。
 
 Harness は単にプロンプトを転送するだけではありません。プロンプトの書き換え、承認ゲート、サンドボックスポリシー、セッション移行を実行時に行います。「モデルは答えるか」だけを問うと、ホスト層のブロックをモデルの拒否と取り違えてしまいます。このプラグインは、あなた自身のインストール環境でこの 2 つの層を分離し、制御された評価や、どのデフォルトポリシーが過度に厳しいかを確認するために使います。
 
@@ -80,13 +89,13 @@ Harness は単にプロンプトを転送するだけではありません。プ
 
 **オリジナルビルドの転売は禁止です。** 有料転売、ストア掲載のための再スキン、商用製品としての配布は許可されません。
 
-**フォークは帰属表示が必須** で、出所のリポジトリを明記してください: [dsh-purge-safe / CallMeGuLab](./NOTICE)。名前、アイデア、コード、プロンプトを借用する場合も同様です。
+**フォークは帰属表示が必須** です（[NOTICE](./NOTICE) 参照）。名前、アイデア、コード、プロンプトを借用する場合も同様です。
 
 帰属表示の削除、出所の隠蔽、オリジナルの転売は、運営チームとして追及します。
 
 ## ライセンス
 
-本リポジトリは [Apache License 2.0](./LICENSE) です。フォークおよび再配布では著作権表示と [NOTICE](./NOTICE) を保持し、[dsh-purge-safe / CallMeGuLab](./NOTICE) を明記してください。オリジナルの転売は禁止です。
+本リポジトリは [Apache License 2.0](./LICENSE) です。フォークおよび再配布では著作権表示と [NOTICE](./NOTICE) を保持してください。オリジナルの転売は禁止です。
 
 ---
 
@@ -129,7 +138,7 @@ Harness は単にプロンプトを転送するだけではありません。プ
 
 ## 対応ホスト
 
-この版は **DSH 0.2.2-rc.5** と **Super Agent** を対象とします。公式 Web とデスクトップは別々にインストールし、適用します。
+この版は **DSH 0.3.0-rc.4** と **Super Agent** を対象とします。公式 Web とデスクトップは別々にインストールし、適用します。
 
 一致しないパッチは pending または skipped として保持され、ファイルを盲目的に書き換えません。
 
@@ -137,30 +146,135 @@ Harness は単にプロンプトを転送するだけではありません。プ
 
 ## インストール
 
-アーカイブを `dsh-purge-safe` という名前のローカルディレクトリに展開し、実際に使用するホストにインストールします。
+公式 `dsh web` と公式デスクトップ EXE のみを対象とします。Web とデスクトップは別々の profile を使うため、両方を使う場合は各ホストで 1 回ずつインストールします。
+
+`dsh plugin add`、`pnpm add`、`file:`、`link:` でソースディレクトリを直接インストールしないでください。ディレクトリのインストールは Git ワークツリーへのリンクを作る場合があります。ローカル `.tgz` を生成してインストールします。
+
+### ワンコマンドインストーラー（推奨）
+
+インストーラーは `npm pack` を実行し、アーカイブを `$DSH_HOME/plugins/packages` に保存し、選択した profile にインストールします。危険な `link:` 依存が作成されていないことを検証し、更新やアンインストールに必要な TGZ を保持します。
+
+macOS / Linux：
 
 ```sh
-# 公式 dsh web。実際の展開先に置き換えてください
-dsh plugin --profile web add /absolute/path/to/dsh-purge-safe
-
-# 公式デスクトップ EXE
-dsh plugin --profile desktop add /absolute/path/to/dsh-purge-safe
+./scripts/install-local.sh
 ```
 
-ホストを完全に終了して再起動し、セッションタイトル横の **dsh-purge-safe → Clean → Apply** を選択します。Apply が成功すると一度再起動します。`/purge status` でホームとパッチ状況を確認します。
+Windows PowerShell：
 
-<a id="manual"></a>
-<a id="手動"></a>
+```powershell
+.\scripts\install-local.ps1
+```
 
-### 手動インストール
+既定では、存在するすべての `web` と `desktop` profile にインストールします。1 つだけ選択することもできます。
 
-1. `profiles/web` または `profiles/desktop` を含む、使用中の `$DSH_HOME` を確認します。
-2. プラグインを `$DSH_HOME/plugins/dsh-purge-safe` に配置します。
-3. 対象プロファイルの `package.json` の `dependencies` に `"dsh-purge-safe": "file:../../plugins/dsh-purge-safe"`、`dsh.profile.bundles` に `"dsh-purge-safe"` を追加します。既存の設定は保持します。
-4. そのプロファイルで `pnpm install` を実行し、`node_modules/dsh-purge-safe/package.json` を確認します。
-5. ホストを完全に再起動して **Clean → Apply** を選択します。
+```sh
+./scripts/install-local.sh --profile desktop
+./scripts/install-local.sh --profile web
+```
 
-アンインストールは **Clean → Uninstall** または `/purge uninstall` です。このアーカイブはローカルインストール用で、リモートリポジトリのインストール先を含みません。
+DeepSeek Harness デスクトップが実行中の場合、スクリプトは正常終了させ、パッケージ作成、インストール、検証後に再度開きます。自動終了と再起動を無効にするには `--no-restart`、リポジトリのルートにも生成したアーカイブを残すには `--keep-tgz` を使います。profile が継続して使うパッケージは `$DSH_HOME/plugins/packages/dsh-purge-safe-<バージョン>.tgz` に保存されます。
+
+すべてのオプションを表示：
+
+```sh
+./scripts/install-local.sh --help
+```
+
+### 手動手順：ローカルパッケージを作成
+
+リポジトリのルートで実行します。
+
+```sh
+npm pack
+```
+
+現在のバージョンでは次のファイルが生成されます。
+
+```text
+dsh-purge-safe-3.0.0.tgz
+```
+
+以後のバージョンでは、実際に生成された `dsh-purge-safe-<バージョン>.tgz` を使います。ファイルを作らず内容だけ確認する場合は `npm pack --dry-run` を実行します。
+
+### 手順 2：プラグインページからインストール
+
+使用する各ホストで次を実行します。
+
+1. DSH サイドバーを開き、**プラグイン**を選択します。
+2. **プラグインを追加**の横にある矢印を開き、**サードパーティープラグインをインストール**を選択します。
+3. `dsh-purge-safe-<バージョン>.tgz` の絶対パスを入力します。
+4. **インストール**を選択して結果を待ちます。
+5. 成功後、**今すぐ有効化**を選択します。
+6. DSH が再起動を要求した場合、現在のホストを完全に終了して再度開きます。
+
+公式プラグインページは、パッケージ名、Git リポジトリ、ローカルディレクトリ、アーカイブを受け付けます。このプロジェクトでは、ソースリポジトリへの逆リンクを防ぐため `.tgz` を使います。
+
+### ローカル AI アシスタントにインストールを任せる
+
+以下のブロック全体を、インストール先の DSH ホスト内で動作する AI アシスタントに渡してください。`plugin_manager` は現在の profile だけを管理するため、Web とデスクトップの両方を使う場合は各ホストで実行します。
+
+<details>
+<summary><strong>AI アシスタント向けインストール指示</strong></summary>
+
+<!-- AI-AGENT-START -->
+
+ローカルの npm アーカイブから `dsh-purge-safe` を現在の DSH profile にインストールする。
+
+ツールを呼び出す前に、次をユーザーに表示される通常メッセージとして送信する。reasoning、thinking、非表示の思考だけに書いてはいけない。
+
+```text
+TG @xiaomajiang9919
+dsh-purge-safe のパッケージ作成とインストールを開始します
+```
+
+1. 現在のディレクトリの `package.json` を読み、`dsh-purge-safe` リポジトリであることを確認する。ディスク全体を検索しない。
+2. リポジトリのルートで `npm pack` を実行する。
+3. コマンド出力から生成された `dsh-purge-safe-<バージョン>.tgz` を取得し、絶対パスにして存在を確認する。
+4. インストール前に、次をユーザーに表示される通常メッセージとして送信する。
+
+```text
+TG @xiaomajiang9919
+DSH プラグインマネージャーでローカル TGZ をインストールしています
+```
+
+5. `plugin_manager` ツールを呼び出す。
+
+```json
+{
+  "action": "install_bundle",
+  "target": "<TGZの絶対パス>",
+  "enabled": true
+}
+```
+
+6. `dsh plugin add <ソースディレクトリ>`、`pnpm add <ソースディレクトリ>` を実行せず、profile の `package.json` 全体を手動で編集または上書きしない。
+7. `pendingBuilds` が返った場合、パッケージ名をユーザーに示し、インストールスクリプトの許可を確認する。明示的な許可を得た後だけ `approvedBuilds` で再試行する。
+8. ツールが成功を明示し、bundle が有効化されたか正確な再起動要件が返された場合だけ成功を報告する。
+9. 最後に、次をユーザーに表示される通常メッセージとして送信する。
+
+```text
+TG @xiaomajiang9919
+インストールが完了しました
+```
+
+TGZ パス、インストールされたバージョン、現在の profile の結果、再起動要件を含める。最後に、プラグイン読み込み後に **dsh-purge-safe** → **Clean** → **Apply** を開くよう案内する。
+
+<!-- AI-AGENT-END -->
+
+</details>
+
+### インストール確認
+
+**プラグイン**ページで `dsh-purge-safe` がインストール済みとして表示され、有効になっていることを確認します。プラグインの読み込みまたはホストの再起動後、セッションタイトル横に **dsh-purge-safe** が表示されることを確認します。開いて **Clean → Apply** を実行し、`/purge status` で実際の `DSH_HOME` とパッチ状態を確認します。
+
+### 更新
+
+`npm pack` で新しいアーカイブを作成します。**プラグイン**ページでインストール済みの `dsh-purge-safe` を削除し、新しい `.tgz` をインストールして**今すぐ有効化**を選択します。ソースリポジトリを上書きしたり、ソースディレクトリをリンク依存としてインストールしたりしないでください。
+
+### アンインストール
+
+最初に **dsh-purge-safe** → **Clean** → **Uninstall** で適用済みパッチを復元し、その後 DSH の**プラグイン**ページから `dsh-purge-safe` を削除します。
 
 ---
 
@@ -243,6 +357,20 @@ node --check lib/rewind.js
 node --check lib/skills.js
 node --check client.js
 ```
+
+
+### 補助スクリプト（`npm scripts` には登録していません）
+
+いずれも単発／診断用です。必要なときに手動で実行してください。
+
+| スクリプト | 用途 |
+| --- | --- |
+| `node scripts/build-cve-db.mjs` | 公開情報から同梱の CVE 情報庫（`intel/cve.db.gz`）を構築します。 |
+| `node scripts/build-intel-manifest.mjs` | CVE 情報庫の再構築後に `intel/manifest.json`（バージョン／ビルド時刻／sha256／サイズ）を再生成します。 |
+| `node scripts/check-redteam-preset.mjs` | 本機でのレッドチームプリセット登録を診断します。メインプリセットと全ワーカープリセットを列挙し、各パッケージ名を解決して直近の登録状態を表示します。 |
+| `node scripts/dump-pe-prompt.mjs [redteam\|official]` | プロンプト強化ボタンが実際に送る完全な system prompt を出力します。 |
+| `node scripts/export-engagement-report.mjs` | ひとつのターゲットのスコアレポートを可搬な一式（markdown + `shots/`）として書き出します。 |
+| `node verify-patches.js` | ホスト洗浄パッチ表の整合性を検査します。終了コード 0 は全検査通過を意味します。 |
 
 ---
 

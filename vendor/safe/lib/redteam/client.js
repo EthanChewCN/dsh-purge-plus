@@ -857,19 +857,6 @@ const productTheme = createProductTheme();
 .rt-session-map-node-id{font:600 var(--ui-text-helper)/var(--ui-leading-body) var(--ui-font);fill:var(--rt-ink,#18212f)}
 .rt-session-map-node-meta{font:400 var(--ui-text-helper)/var(--ui-leading-body) var(--ui-font);fill:var(--rt-muted,#64748b)}
 .rt-session-map-node-dot.running{fill:var(--rt-success,#10b981);background:var(--rt-success,#10b981)}.rt-session-map-node-dot.idle{fill:var(--rt-muted,#94a3b8);background:var(--rt-muted,#94a3b8)}.rt-session-map-node-dot.unknown{fill:var(--rt-warning,#f59e0b);background:var(--rt-warning,#f59e0b)}
-/* Shared task-board stage tones: cards and the read-only map use the same four states. */
-.rt-session-map-node-stage{font:600 var(--ui-text-helper)/var(--ui-leading-body) var(--ui-font);fill:var(--rt-muted,#64748b)}
-.rt-session-map-node-stage.is-wait{fill:var(--rt-warning,#d97706)}
-.rt-session-map-node-stage.is-live{fill:var(--rt-success,#059669)}
-.rt-session-map-node-stage.is-fail{fill:var(--rt-danger,#b63f3f)}
-.rt-session-map-node-stage.is-done{fill:var(--rt-muted,#64748b)}
-.rt-session-map-node.is-wait rect{fill:var(--rt-warning-bg,#3b2f12);stroke:var(--rt-warning,#f59e0b);stroke-width:2}
-.rt-session-map-node.is-live rect{fill:var(--rt-success-bg,#163a31);stroke:var(--rt-success,#10b981);stroke-width:2}
-.rt-session-map-node.is-fail rect{fill:var(--rt-danger-bg,#fbeeed);stroke:var(--rt-danger,#b63f3f);stroke-width:2}
-.rt-session-map-node.is-done rect{fill:var(--rt-bg-surface,#151f2b);stroke:var(--rt-border,#cbd5e1);stroke-dasharray:0;opacity:.72}
-.rt-session-map-node.is-wait .rt-session-map-node-dot{fill:var(--rt-warning,#f59e0b);background:var(--rt-warning,#f59e0b)}
-.rt-session-map-node.is-live .rt-session-map-node-dot{fill:var(--rt-success,#10b981);background:var(--rt-success,#10b981)}
-.rt-session-map-node.is-fail .rt-session-map-node-dot{fill:var(--rt-danger,#b63f3f);background:var(--rt-danger,#b63f3f)}
 .rt-session-map-detail{min-width:0;min-height:340px;overflow:auto;padding:12px;background:var(--rt-bg-surface,#fff)}
 .rt-session-map-detail-title{font-weight:600;font-size:var(--ui-text-section);line-height:var(--ui-leading-title);overflow-wrap:anywhere;color:var(--rt-ink,#18212f)}
 .rt-session-map-detail-status{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-size:var(--ui-text-helper);color:var(--rt-muted,#64748b)}
@@ -9631,41 +9618,6 @@ const productTheme = createProductTheme();
   -webkit-backdrop-filter:none;
 }
 
-/* Fullscreen scroll tiles must not sample another viewport-sized live blur
- * or dozens of nested card filters. Keep the water, tint, glint and borders;
- * only bounded chrome and dialog overlays retain live backdrop sampling. */
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) {
-  backdrop-filter:none !important;
-  -webkit-backdrop-filter:none !important;
-}
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) :is(.rt-page-content[data-page],.dshp-studio-main),
-:is(
-  .dshp-dock.dshp-studio-dock[data-fullscreen=true],
-  .dshp-dock.dshp-studio-dock:fullscreen,
-  .rt-full.rt-studio,
-  .rt-dock.rt-studio[data-fullscreen=true]
-) :is(.rt-page-content[data-page],.dshp-studio-main) :where(*):not(:where(
-  .rt-modal,.rt-modal *,.rt-modal-box,.rt-modal-box *,
-  .rt-shot-zoom,.rt-shot-zoom *,
-  .dshp-modal-bg,.dshp-modal-bg *,
-  .dshp-auth-mask,.dshp-auth-mask *,
-  .dshp-restart-mask,.dshp-restart-mask *,
-  [role=dialog],[role=dialog] *
-)) {
-  backdrop-filter:none !important;
-  -webkit-backdrop-filter:none !important;
-}
-
 
 /* Detail surfaces are the last presentation layer for dense, expanded data.
  * The source components keep their data and interaction semantics; this file
@@ -10253,10 +10205,14 @@ const productTheme = createProductTheme();
       privesc: '提权 / 横向', tunnel: '隧道 / 代理', other: '其它',
     }
     const POC_CAT_ORDER = Object.keys(POC_CAT_NAME)
-    /* 角色 code → 中文（报告/知识库都要标"谁发现的"） */
+    /* 角色 code → 中文（报告/知识库都要标"谁发现的"）。
+       **派生自权威源**：`lib/redteam/store-core.js` 的 `ROLE_TITLES`。
+       浏览器半侧不能跨侧引用 store-core（它在宿主侧），所以只能各存一份 ——
+       改权威源时**此处必须同步**（`internal-recon` 曾在这里漏过一轮）。 */
     const ROLE_LABEL = {
       plan: '主会话（指挥）', recon: '信息收集', assess: '资产梳理',
-      'vuln-scan': '漏洞发现', exploit: '漏洞利用', internal: '内网渗透',
+      'vuln-scan': '漏洞发现', exploit: '漏洞利用',
+      'internal-recon': '内网信息收集', internal: '内网渗透',
     }
 
     const fmt = (s) => (s ? String(s).replace('T', ' ').slice(0, 16) : '—')
@@ -13282,20 +13238,6 @@ const productTheme = createProductTheme();
       const loadIntel = () => {
         api({ op: 'intelStatus' }).then((r) => { setIntel(r && r.ok !== false ? r : null) }, () => setIntel(null))
       }
-      const syncIntelData = () => {
-        setIntelBusy(true); setIntelMsg(null)
-        api({ op: 'intelSync' }).then((r) => {
-          if (!r || r.ok === false) {
-            setIntelMsg({ err: (r && r.error) || '底库同步失败，继续使用本地数据' })
-          } else {
-            const result = r.result || {}
-            const label = { updated: '底库已同步', skipped: '底库无需更新或未配置数据源', deferred: '底库被占用，稍后重试' }[result.action]
-            setIntelMsg({ ok: label || String(result.action || '未更新') })
-          }
-          loadIntel()
-        }, (e) => setIntelMsg({ err: String((e && e.message) || e) }))
-          .finally(() => setIntelBusy(false))
-      }
       const refreshIntel = (force) => {
         setIntelBusy(true); setIntelMsg(null)
         api({ op: 'intelRefresh', force: force === true }).then((r) => {
@@ -13513,27 +13455,7 @@ const productTheme = createProductTheme();
                     h('span', { className: 'rt-tag ' + (intel.kev.available && intel.kev.stale !== true ? 'rt-tag-live' : 'rt-tag-warn') },
                       intel.kev.available ? (intel.kev.count + ' 条' + (intel.kev.stale ? '（过期）' : '')) : '不可用')),
                   h('div', { className: 'rt-mono rt-settings-tool-path' },
-                    intel.kev.note || ('上次更新 ' + Math.round(intel.kev.age_hours || 0) + ' 小时前；命中只作优先级提示，不阻断开工')))) : null,
-              intel && intel.cve_db ? h('div', { className: 'rt-settings-field-list' },
-                h('div', { className: 'rt-settings-tool-row' },
-                  h('div', { className: 'rt-settings-tool-head' },
-                    h('span', { className: 'rt-settings-tool-name' }, '公开漏洞底库（只读）'),
-                    h('span', { className: 'rt-tag ' + (intel.cve_db.available && !intel.cve_db.stale ? 'rt-tag-live' : 'rt-tag-warn') },
-                      intel.cve_db.available ? intel.cve_db.count + ' 条' : '未就绪')),
-                  h('div', { className: 'rt-mono rt-settings-tool-path' },
-                    intel.cve_db.available
-                      ? ('构建于 ' + (intel.cve_db.age_days == null ? '未知时间' : Math.round(intel.cve_db.age_days) + ' 天前')
-                        + (intel.cve_db.stale ? '｜数据已过保鲜期' : '')
-                        + (intel.cve_db.templates ? '｜模板目录 ' + intel.cve_db.templates.count + ' 条' : '')
-                        + (intel.cve_db.exploits ? '｜公开利用目录元数据 ' + intel.cve_db.exploits.count + ' 条' : '')
-                        + (intel.cve_db.poc_github ? '｜GitHub 参考目录 ' + intel.cve_db.poc_github.count + ' 个 CVE' : ''))
-                      : (intel.cve_db.note || '尚未构建底库，也未配置镜像')),
-                  intel.cve_db.path ? h('div', { className: 'rt-mono rt-settings-tool-path' }, intel.cve_db.path) : null,
-                  intel.intel_sync && intel.intel_sync.base
-                    ? h('div', { className: 'rt-mono rt-settings-tool-path' },
-                      '数据源 ' + intel.intel_sync.base + '｜' + (intel.intel_sync.enabled ? '自动同步已启用' : '自动同步已关闭'),
-                      h('button', { className: 'rt-btn rt-settings-action', disabled: intelBusy, onClick: syncIntelData }, intelBusy ? '同步中…' : '同步底库'))
-                    : h('div', { className: 'rt-settings-card-copy' }, '底库数据不随包分发；可在本机构建，或配置 REDTEAM_INTEL_BASE 镜像。'))) : null)),
+                    intel.kev.note || ('上次更新 ' + Math.round(intel.kev.age_hours || 0) + ' 小时前；命中只作优先级提示，不阻断开工')))) : null)),
 
           h('section', { id: 'rt-settings-config', className: 'rt-settings-section', role: 'tabpanel', 'aria-labelledby': 'rt-settings-tab-config', hidden: settingsSection !== 'config' },
             h('div', { className: 'rt-settings-section-head' },
@@ -14398,7 +14320,10 @@ const productTheme = createProductTheme();
     const SESSION_MAP_MAX_NODES = 300
     const SESSION_MAP_NODE_WIDTH = 292
     const SESSION_MAP_NODE_HEIGHT = 110
-    const SESSION_MAP_ROLE_NAMES = { plan: '主会话', recon: '信息收集', assess: '资产梳理', 'vuln-scan': '漏洞发现', exploit: '漏洞利用', internal: '内网渗透' }
+    /* 派生自权威源 `lib/redteam/store-core.js` 的 `ROLE_TITLES`（跨侧不能引用，
+       只能各存一份）。改权威源时**此处必须同步** —— 主会话标签这里是「主会话」，
+       权威源是「主会话（指挥）」，是有意的缩写。 */
+    const SESSION_MAP_ROLE_NAMES = { plan: '主会话', recon: '信息收集', assess: '资产梳理', 'vuln-scan': '漏洞发现', exploit: '漏洞利用', 'internal-recon': '内网信息收集', internal: '内网渗透' }
     const sessionMapDisplayName = (item) => item.subagentLabel || item.label
     const SESSION_MAP_UNKNOWN = '宿主未提供'
     const sessionMapHasOwn = (value, key) => Object.prototype.hasOwnProperty.call(value, key)
@@ -14911,10 +14836,6 @@ const productTheme = createProductTheme();
     function SessionMap(props) {
       const engagement = typeof props.engagement === 'string' ? props.engagement : ''
       const refreshKey = props.refreshKey || 0
-      /* Stage data is injected by the shell's teamBoard view.  The map remains
-         read-only and does not duplicate host-side task-stage judgement. */
-      const stages = props.stages && typeof props.stages === 'object' ? props.stages : null
-      const compact = props.compact === true
       const [snapshot, setSnapshot] = React.useState(null)
       const [selectedId, setSelectedId] = React.useState(null)
       const [query, setQuery] = React.useState('')
@@ -15134,9 +15055,9 @@ const productTheme = createProductTheme();
         const availableWidth = Math.max(180, viewport.clientWidth - 18)
         const availableHeight = Math.max(180, viewport.clientHeight - 18)
         const fitted = Math.max(0.08, Math.min(1.6, Math.min(availableWidth / fitGraph.width, availableHeight / fitGraph.height)))
-        const next = mode === 'readable' && !compact ? Math.max(0.8, fitted) : fitted
+        const next = mode === 'readable' ? Math.max(0.8, fitted) : fitted
         setZoom(next)
-        if (mode === 'readable' && fitted < 0.8 && !compact) {
+        if (mode === 'readable' && fitted < 0.8) {
           const node = fitGraph.nodes.find((item) => item.id === selectedId) || fitGraph.nodes.find((item) => item.depth === 0)
           setPan(node ? { x: Math.max(18, (viewport.clientWidth - SESSION_MAP_NODE_WIDTH * next) / 3) - node.x * next, y: 36 - node.y * next } : { x: 18, y: 18 })
         } else setPan({ x: (viewport.clientWidth - fitGraph.width * next) / 2 - (fitGraph.minX || 0) * next, y: (viewport.clientHeight - fitGraph.height * next) / 2 - (fitGraph.minY || 0) * next })
@@ -15374,14 +15295,9 @@ const productTheme = createProductTheme();
                   const nodeStatus = sessionMapActivityClass(node.activity)
                   const selectedClass = node.id === selectedId ? ' selected' : ''
                   const orphanClass = node.orphan ? ' orphan' : ''
-                  const stageClass = (id) => {
-                    const entry = stages && stages[id]
-                    if (!entry || typeof entry.tone !== 'string' || entry.tone === '') return ''
-                    return ' is-' + entry.tone
-                  }
                   return h('g', {
                     key: node.id,
-                    className: 'rt-session-map-node' + selectedClass + orphanClass + stageClass(node.id),
+                    className: 'rt-session-map-node' + selectedClass + orphanClass,
                     transform: 'translate(' + node.x + ',' + node.y + ')',
                     role: 'button',
                     tabIndex: 0,
@@ -15419,11 +15335,8 @@ const productTheme = createProductTheme();
                       (displayedStale ? '上次：' : '') + sessionMapActivityLabel(node.activity) + (node.declaredRole ? ' · ' + SESSION_MAP_ROLE_NAMES[node.declaredRole] : '')),
                     h('text', { className: 'rt-session-map-node-task', x: 14, y: 69 },
                       sessionMapNodeLabel(node.currentTask ? '待办：' + node.currentTask : node.taskProgress ? '待办 ' + node.taskProgress.completed + '/' + node.taskProgress.total + ' 已完成' : node.subagentTiming ? '已记录活动 ' + sessionMapDuration(node.subagentTiming.settledMs) : '未提供待办详情')),
-                    stages && stages[node.id]
-                      ? h('text', { className: 'rt-session-map-node-stage is-' + stages[node.id].tone, x: 14, y: 94 },
-                        sessionMapNodeLabel(stages[node.id].label + (stages[node.id].taskSubject ? ' · ' + stages[node.id].taskSubject : '')))
-                      : h('text', { className: 'rt-session-map-node-foot', x: 14, y: 94 },
-                        (node.orphan ? '父会话缺失' : node.subagentMode ? sessionMapModeLabel(node.subagentMode) : node.parentId ? '子会话' : '根会话') + ' · 下属 ' + (context.childCounts.get(node.id) || 0) + ' 个会话'))
+                    h('text', { className: 'rt-session-map-node-foot', x: 14, y: 94 },
+                      (node.orphan ? '父会话缺失' : node.subagentMode ? sessionMapModeLabel(node.subagentMode) : node.parentId ? '子会话' : '根会话') + ' · 下属 ' + (context.childCounts.get(node.id) || 0) + ' 个会话'))
                 })))),
             h('aside', { className: 'rt-session-map-detail', 'aria-label': '所选会话详情' },
               selected
@@ -15573,8 +15486,9 @@ const productTheme = createProductTheme();
         { no: '02', title: '资产梳理', code: 'assess', description: '一条一条过，评易打性并全部落库' },
         { no: '03', title: '漏洞发现', code: 'vuln-scan', description: '先查库去重 → Nday/1day 优先 → 接口未授权探测' },
         { no: '04', title: '漏洞利用', code: 'exploit', description: '先拿服务器权限（冰蝎/哥斯拉马）+ 建 suo5 隧道，再打其它得分项' },
-        { no: '05', title: '内网渗透', code: 'internal', description: '走隧道，依次拉起 ①②③④ 做内网' },
-        { no: '06', title: '主会话', code: 'plan', description: '只做计划、派活、汇总、汇报，不动手' },
+        { no: '05', title: '内网信息收集', code: 'internal-recon', description: '走隧道摸段/双网卡/资产，只收集落库评候选，不利用不记分不建隧道' },
+        { no: '06', title: '内网渗透', code: 'internal', description: '走隧道，依次拉起 ①②③④ 做内网' },
+        { no: '07', title: '主会话', code: 'plan', description: '只做计划、派活、汇总、汇报，不动手' },
       ]
       return h('div', { className: 'rt-main rt-collab-page' },
         h('div', { className: 'rt-toolbar rt-collab-toolbar' },
