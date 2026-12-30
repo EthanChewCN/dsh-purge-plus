@@ -7,7 +7,7 @@
 让宿主状态可见，把重复确认收成一次设置；内置授权范围内的红队演练台。
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-0.4.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.4.0--rc.2-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#许可与署名)
 <br>
 [English](README.en.md)
@@ -74,7 +74,7 @@ dsh-purge-plus 做两件事：
 
 ## 安装前准备
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**，并且至少启动过一次。`engines.dsh` 声明的精确范围是 `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`，已在 DSH 0.3.0-rc.4 和 0.4.0-rc.1 上完成真实宿主复验；0.3.0-rc.5 只有历史实测记录，不在当前支持范围。范围外版本不受支持。
+1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2**，并且至少启动过一次。`engines.dsh` 声明的精确范围是 `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2`，已在 DSH 0.3.0-rc.4、0.4.0-rc.1 和 0.4.0-rc.2 上完成真实宿主复验；0.3.0-rc.5 只有历史实测记录。范围外版本不受支持。
 2. **如装过 `dsh-purge-community` 或 `dsh-purge-safe`**：先按下方「从社区版 / safe 迁移」顺序还原并卸载旧包，不要先删除旧包二进制。三个包会改写同一批宿主文件，备份基线会互相污染。
 3. **Node ≥ 22.5**（仅从源码构建需要）。命令行安装使用 `dsh plugin`，由 DSH 调用自带运行时与 pnpm，不需要全局 pnpm。
 

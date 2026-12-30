@@ -2807,8 +2807,8 @@ export function refreshStaleBaksForUpgrade(aiBase) {
 
 // A package may appear or disappear during an upgrade. Only hand a caller
 // the targets covered by a complete scan, including their file-key mappings.
-function refreshAndResolveTargets(aiBase, options = {}) {
-  let files = targetFiles(aiBase);
+function refreshAndResolveTargets(aiBase, options = {}, seedFiles) {
+  let files = seedFiles || targetFiles(aiBase);
   const refreshed = new Set();
   for (let pass = 0; pass < 3; pass++) {
     for (const file of refreshTargetBackups(aiBase, files, options)) refreshed.add(file);
@@ -3318,22 +3318,26 @@ function hasSystemAdmission(prompt) {
     prompt.includes("assembleSystemAdmission(state, sections)") && prompt.includes("rebuildSystemPrompt(previous, eligibleSections, complete)");
 }
 
-// Match exactly one original or already-applied edit. #88 refines #87 in
-// place, so compare its intermediate form as well as the finished one.
+// An upgrade can start at the original text or an earlier applied revision.
+// Several complete inputs can share one output. Count that output only once.
 function splitOwnerMatches(text, history) {
-  const rule = (id, marker) => ALL_PATCHES.find(p => p.id === id)?.replacements
-    .find(r => typeof r.pattern === "string" && r.pattern.includes(marker));
-  const matches = (edit, next) => {
-    if (!edit) return false;
-    const forms = [edit.pattern, edit.replace];
-    if (next) forms.push(edit.replace.replace(next.pattern, next.replace));
-    return forms.reduce((hits, form) => hits + text.split(form).length - 1, 0) === 1;
+  const rules = (id, marker) => ALL_PATCHES.find(p => p.id === id)?.replacements
+    .filter(r => typeof r.pattern === "string" && r.pattern.includes(marker)) ?? [];
+  const matches = (edits, refinements = []) => {
+    const forms = new Set();
+    for (const edit of edits) {
+      forms.add(edit.pattern);
+      forms.add(edit.replace);
+      // #88 refines #87 in place. Either stage can be on disk.
+      for (const next of refinements) forms.add(edit.replace.replace(next.pattern, next.replace));
+    }
+    return [...forms].reduce((hits, form) => hits + text.split(form).length - 1, 0) === 1;
   };
   if (history) return text.includes('from "@deepseek-ai/dsh-session"') &&
     text.includes("for (const seq of nodes.slice(this.derivedNodes))") &&
-    matches(rule(58, "this.deriveEventMessage(this.log[seq])"));
-  return hasSystemAdmission(text) && matches(rule(55, "assembleSystemAdmission")) &&
-    matches(rule(87, '"system-prompt/assemble"'), rule(88, "dshPurgeRepair(transformed.sections, false)"));
+    matches(rules(58, "this.deriveEventMessage(this.log[seq])"));
+  return hasSystemAdmission(text) && matches(rules(55, "assembleSystemAdmission")) &&
+    matches(rules(87, '"system-prompt/assemble"'), rules(88, "dshPurgeRepair(transformed.sections, false)"));
 }
 
 function sessionOwner(file, oldName, newName) {
@@ -3978,7 +3982,7 @@ async function repairPluginCordisYaml() {
 
 // Earlier Web installations used the desktop cookie name. Reverse only our
 // uniquely marked expression; never replace the whole authentication module.
-async function legacyWebCookieStatus(files, patch, repair) {
+async function legacyWebCookieStatus(files, patch, repair, save = saveText) {
   const rows = [];
   const { pattern, replace } = patch.replacements[0];
   for (const fp of pathsOf(files, patch.file)) {
@@ -3987,7 +3991,7 @@ async function legacyWebCookieStatus(files, patch, repair) {
       if (!source.includes(patch.marker)) continue;
       if (source.split(patch.marker).length !== 2 || !source.includes(replace))
         throw Error("unrecognized legacy cookie-name expression");
-      if (repair) await saveText(fp, source.replace(replace, () => pattern));
+      if (repair) await save(fp, source.replace(replace, () => pattern));
       rows.push({ path: fp, status: repair ? "restored" : "pending" });
     } catch (error) { rows.push({ path: fp, status: "unmatched", error: error.message }); }
   }
@@ -4167,34 +4171,43 @@ async function sessionPatchDisposition(patch, files) {
 export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) {
   const surface = desktopResourcesForHost(aiBase) ? "desktop" : targetSurface(aiBase, options.surface);
   const family = patchFamilyOf(aiBase, patches);
-  // 每次整份写入前先做一次 profile 级快照。快照失败不阻断：逐文件 .dshpurge.bak 仍在，
-  // 但要在日志里留痕，方便事后确认"这次没有 profile 快照"。
+  // 首次真正写盘前才做一次 profile 级快照，避免全绿空转 apply 反复复制整份目录（#388）。
+  // 快照失败不阻断：逐文件 .dshpurge.bak 仍在，但要在日志里留痕。
   let snapshot = "skipped";
-  try {
-    const home = findDshHome();
-    if (home) {
-      snapshot = (await new Maintenance({ home, aiBase }).backup("before-host-patches"))?.id || "done";
+  let snapshotPending = true;
+  const ensureSnapshot = async () => {
+    if (!snapshotPending) return;
+    snapshotPending = false;
+    try {
+      const home = findDshHome();
+      if (home) {
+        snapshot = (await new Maintenance({ home, aiBase }).backup("before-host-patches"))?.id || "done";
+      }
+    } catch (e) {
+      snapshot = `error:${e && e.message ? e.message : e}`;
+      console.warn("[dsh-purge] profile snapshot before apply failed:", snapshot);
     }
-  } catch (e) {
-    snapshot = `error:${e && e.message ? e.message : e}`;
-    console.warn("[dsh-purge] profile snapshot before apply failed:", snapshot);
-  }
+  };
+  const saveTextWithSnapshot = async (...args) => {
+    await ensureSnapshot();
+    return saveText(...args);
+  };
   const initialFiles = targetFiles(aiBase);
-  const retired = await checkRetiredPermissions(aiBase, initialFiles, {save: saveText});
+  const retired = await checkRetiredPermissions(aiBase, initialFiles, {save: saveTextWithSnapshot});
   // A missing target disappears from the next scan. Never report success if recovery failed.
   const recovered = restoreMissingOriginalsFromBak(aiBase, { strict: true, preservePersonalPresets:options.preservePersonalPresets });
   if (options.changes) options.changes.restored += retired.length + recovered.length;
-  const { files } = refreshAndResolveTargets(aiBase, options);
+  const { files } = refreshAndResolveTargets(aiBase, options, retired.length === 0 && recovered.length === 0 ? initialFiles : undefined);
   if (!isDeepStrictEqual(initialFiles, files)) await checkRetiredPermissions(aiBase, files);
   const report = [];
   const gate = patchGateOf(options);
-  const migration = await permissionMigration(aiBase, files, patches, gate, saveText);
+  const migration = await permissionMigration(aiBase, files, patches, gate, saveTextWithSnapshot);
   const preserveClientBundles = options.preserveClientBundles === true;
   await repairPluginCordisYaml();
   for (const p of patches) {
     if (!patchAppliesHere(p, surface, family)) {
       if (p.id === 91) {
-        const legacy = await legacyWebCookieStatus(files, p, true);
+        const legacy = await legacyWebCookieStatus(files, p, true, saveTextWithSnapshot);
         if (options.changes) options.changes.restored += legacy.filter(row => row.status === "restored").length;
         const failure = legacy.find(row => row.error);
         if (failure) {
@@ -4304,6 +4317,7 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
         }
         if (changed) {
           try {
+            await ensureSnapshot();
             // The file may have arrived after backupAll, even before the first scan.
             let backup;
             if (!isUserProfilePatchFile(fp)) {
@@ -4313,7 +4327,7 @@ export async function applyPatches(aiBase, patches = ALL_PATCHES, options = {}) 
               validateBackup(file, stat);
               backup = { file, bytes: readBackupBytes(file, stat) };
             }
-            const wrote = await saveText(fp, textOut, text, backup);
+            const wrote = await saveTextWithSnapshot(fp, textOut, text, backup);
             if (wrote) applied += 1;
             else already += 1;
           } catch (e) {

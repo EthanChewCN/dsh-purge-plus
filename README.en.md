@@ -7,7 +7,7 @@
 Make host state visible, turn repeated confirmations into one setting, and run authorized red-team drills from one panel.
 
 [![Release](https://img.shields.io/github/v/release/EthanChewCN/dsh-purge-plus?label=release&color=6E56CF)](https://github.com/EthanChewCN/dsh-purge-plus/releases)
-[![DSH](https://img.shields.io/badge/DSH-0.4.0--rc.1-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.4.0--rc.2-22D3EE)](https://github.com/deepseek-ai/deepseek-harness)
 [![License](https://img.shields.io/badge/license-MIT%20%2B%20Apache--2.0-green)](#license-and-attribution)
 <br>
 [中文](README.md)
@@ -74,7 +74,7 @@ overview · assets · environment · proxy pool · agents · team board · sessi
 
 ## Before you install
 
-1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1**, started at least once. `engines.dsh` declares the exact range `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1`; it has been live-verified on DSH 0.3.0-rc.4 and 0.4.0-rc.1. DSH 0.3.0-rc.5 has only a historical test record and is outside the current supported range. Versions outside the declared range are unsupported.
+1. **DSH >=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2**, started at least once. `engines.dsh` declares the exact range `>=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2`; it has been live-verified on DSH 0.3.0-rc.4, 0.4.0-rc.1, and 0.4.0-rc.2. DSH 0.3.0-rc.5 has only a historical test record. Versions outside the declared range are unsupported.
 2. **If `dsh-purge-community` or `dsh-purge-safe` is installed:** follow "Migrating from community or safe" below to restore and remove the old package first; do not delete its binaries before restoring. All three packages patch the same host files and cannot coexist safely.
 3. **Node ≥ 22.5** for source builds only. Command-line installation uses `dsh plugin`, which runs DSH's bundled runtime and pnpm; a global pnpm is not required.
 

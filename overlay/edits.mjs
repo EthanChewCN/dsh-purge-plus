@@ -228,24 +228,6 @@ export function buildEdits(repo = resolveRepo()) {
         "  }\n",
     },
     {
-      // ④ 模板索引：walk 跳过点目录。.github/workflows/*.yml 里的 CI 文件不该被当 nuclei 模板，
-      //    否则模型会拿到一条必败的 `nuclei -t .github/workflows/x.yml`。
-      //    同库 #countTemplates 早已跳过点目录，两套实现并存是移植留下的债。
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "        const next = rel === '' ? e.name : rel + '/' + e.name\n" +
-        "        if (e.isDirectory()) { walk(base, next); continue }\n" +
-        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n",
-      replace:
-        "        const next = rel === '' ? e.name : rel + '/' + e.name\n" +
-        "        /* [dsh-purge-plus] 跳过点目录：.github/workflows 里的 CI yaml 自带 id: 行，\n" +
-        "           会被当成 nuclei 模板进索引，模型据此生成必败的 nuclei -t 命令。\n" +
-        "           #countTemplates 一直是跳过点目录的，这里对齐。 */\n" +
-        "        if (e.isDirectory()) { if (e.name.startsWith('.')) continue; walk(base, next); continue }\n" +
-        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n",
-    },
-    {
       // ⑤ 红队技能目录：按目标真实类型判，软链目录也认。
       //    官方分支（skill-availability.js 另一支）早已这么写，这一支漏了。
       file: "lib/redteam/skill-availability.js",
@@ -369,19 +351,15 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/core.js",
       required: true,
       find:
-        '    const forms = [edit.pattern, edit.replace];\n' +
-        '    if (next) forms.push(edit.replace.replace(next.pattern, next.replace));\n' +
-        '    return forms.reduce((hits, form) => hits + text.split(form).length - 1, 0) === 1;',
+        '      for (const next of refinements) forms.add(edit.replace.replace(next.pattern, next.replace));',
       replace:
-        '    const forms = [edit.pattern, edit.replace];\n' +
-        '    if (next) {\n' +
-        '      const refined = edit.replace.replace(next.pattern, next.replace);\n' +
-        '      forms.push(refined);\n' +
-        '      // [dsh-purge-plus] #209 改写 #87 产物后仍属于已知布局。\n' +
-        '      const overlay = ALL_PATCHES.find(p => p.id === 209)?.replacements?.[0];\n' +
-        '      if (overlay && refined.includes(overlay.pattern)) forms.push(refined.replace(overlay.pattern, overlay.replace));\n' +
-        '    }\n' +
-        '    return forms.reduce((hits, form) => hits + text.split(form).length - 1, 0) === 1;',
+        '      for (const next of refinements) {\n' +
+        '        const refined = edit.replace.replace(next.pattern, next.replace);\n' +
+        '        forms.add(refined);\n' +
+        '        // [dsh-purge-plus] #209 改写 #87 产物后仍属于已知布局。\n' +
+        '        const overlay = ALL_PATCHES.find(p => p.id === 209)?.replacements?.[0];\n' +
+        '        if (overlay && refined.includes(overlay.pattern)) forms.add(refined.replace(overlay.pattern, overlay.replace));\n' +
+        '      }',
     },
 
     // ══ C. 插件入口：围栏 + 改名 ════════════════════════════════════
@@ -507,6 +485,12 @@ export function buildEdits(repo = resolveRepo()) {
       find: "'user-agent':'dsh-purge-community-update'",
       replace: "'user-agent':'dsh-purge-plus-update'",
     },
+    {
+      file: "lib/update-download.js",
+      required: true,
+      find: "    const row = /^([a-fA-F0-9]{64})[ \\t]+\\*?dsh-purge-community(?:-(\\d+\\.\\d+\\.\\d+))?\\.tgz$/.exec(line.trim());",
+      replace: "    const row = /^([a-fA-F0-9]{64})[ \\t]+\\*?dsh-purge-plus(?:-(\\d+\\.\\d+\\.\\d+))?\\.tgz$/.exec(line.trim()); // [dsh-purge-plus]",
+    },
     // 发行 tag 白名单。上游只认 vX.Y.Z；本仓库当前是 0.1.N（本来就匹配），
     // 但历史发行是 `v1.7.20-plus.N`，不放宽这一条，releases 列表会把那些
     // tag 全部过滤掉，面板「检查更新」永远显示「已是最新」——硬闸门。
@@ -551,14 +535,14 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/update.js",
       required: true,
-      find: "  fetchText,\n} from \"./update-net.js\";",
-      replace: "  fetchText,\n  clearUpdateCache,\n} from \"./update-net.js\";",
+      find: "  listReleaseTagsFromAtom,\n} from \"./update-net.js\";",
+      replace: "  listReleaseTagsFromAtom,\n  clearUpdateCache,\n} from \"./update-net.js\";",
     },
     {
       file: "lib/update.js",
       required: true,
-      find: "export async function listForkReleases({ fresh = false, services = {} } = {}) {\n  const now = Date.now();",
-      replace: "export async function listForkReleases({ fresh = false, services = {} } = {}) {\n  /* 手动强刷也清底层 Atom/tags/head 缓存；只绕 forkCache 会拿到旧 Atom 失败。 */\n  if (fresh) clearUpdateCache();\n  const now = Date.now();",
+      find: "import { updateNetwork, updateOwner } from \"./update-http.js\";",
+      replace: "import { requestUpdate, updateNetwork, updateOwner } from \"./update-http.js\";",
     },
     {
       file: "lib/update.js",
@@ -581,20 +565,20 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/update-net.js",
       required: true,
-      find: "const _cache = new Map();\n\nfunction cacheGet(key) {",
-      replace: "const _cache = new Map();\nconst _requestGeneration = new Map();\nlet _cacheEpoch = 0;\nfunction cacheStart(key) {\n  const generation = (_requestGeneration.get(key) || 0) + 1;\n  _requestGeneration.set(key, generation);\n  return { generation, epoch: _cacheEpoch };\n}\n\nfunction cacheGet(key) {",
+      find: "const CACHE_TTL = { head: 30_000, tags: 60_000, pkg: 300_000 };\n\nfunction cacheGet(key) {",
+      replace: "const CACHE_TTL = { head: 30_000, tags: 60_000, pkg: 300_000 };\nconst _cacheMeta = new WeakMap();\nfunction cacheMeta() {\n  const network = updateNetwork();\n  let meta = _cacheMeta.get(network);\n  if (!meta) _cacheMeta.set(network, meta = { epoch: 0, generations: new Map() });\n  return meta;\n}\nfunction cacheStart(key) {\n  const meta = cacheMeta();\n  const generation = (meta.generations.get(key) || 0) + 1;\n  meta.generations.set(key, generation);\n  return { generation, epoch: meta.epoch };\n}\n\nfunction cacheGet(key) {",
     },
     {
       file: "lib/update-net.js",
       required: true,
-      find: "function cacheSet(key, value, ttl) {\n  _cache.set(key, { value, at: Date.now(), ttl });",
-      replace: "function cacheSet(key, value, ttl, token) {\n  if (token && (token.epoch !== _cacheEpoch || token.generation !== _requestGeneration.get(key))) return value;\n  _cache.set(key, { value, at: Date.now(), ttl });",
+      find: "function cacheSet(key, value, ttl) {\n  updateNetwork().cache.set(key, { value, at: Date.now(), ttl });",
+      replace: "function cacheSet(key, value, ttl, token) {\n  if (token) {\n    const meta = cacheMeta();\n    if (token.epoch !== meta.epoch || token.generation !== meta.generations.get(key)) return value;\n  }\n  updateNetwork().cache.set(key, { value, at: Date.now(), ttl });",
     },
     {
       file: "lib/update-net.js",
       required: true,
-      find: "export function clearUpdateCache() {\n  _cache.clear();",
-      replace: "export function clearUpdateCache() {\n  _cacheEpoch += 1;\n  _cache.clear();",
+      find: "export function clearUpdateCache() {\n  updateNetwork().cache.clear();",
+      replace: "export function clearUpdateCache() {\n  cacheMeta().epoch += 1;\n  updateNetwork().cache.clear();",
     },
     {
       file: "lib/update-net.js",
@@ -636,8 +620,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/update-net.js",
       required: true,
-      find: "if (sha) cacheSet(key, sha, CACHE_TTL.head);",
-      replace: "if (sha) cacheSet(key, sha, CACHE_TTL.head, token);",
+      find: "return cacheSet(key, sha, CACHE_TTL.head);",
+      replace: "return cacheSet(key, sha, CACHE_TTL.head, token);",
     },
     {
       file: "lib/update-net.js",
@@ -716,229 +700,51 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/update.js",
       required: true,
-      find: "    const applied = await applyUpdate(undefined, { ref: \"\", channel: \"stable\", reason: \"auto\" });",
-      replace: "    const applied = await (services.applyUpdate || applyUpdate)(undefined, { ref: \"\", channel: \"stable\", reason: \"auto\" });",
+      find: "    const applied = await applyUpdate(undefined, { ref: targetRef, channel:\"stable\", reason:\"auto\" });",
+      replace: "    const applied = await (services.applyUpdate || applyUpdate)(undefined, { ref: \"\", channel: \"stable\", reason: \"auto\" }); // [dsh-purge-plus] 自动更新二次读取必须重新确认 Latest，不能转成人工显式 ref",
     },
     {
       file: "lib/update.js",
       required: true,
-      find: "let forkCache = { rows: [], at: 0 };",
-      replace: "let forkCache = { rows: [], at: 0, confirmedAt: 0, generation: 0 };\nlet forkGeneration = 0; // [dsh-purge-plus] 只有最新请求可以写缓存",
+      regex: true,
+      find: "function sortReleases\\(items\\) \\{[\\s\\S]*?\\n\\n/\\*\\* 上游历史 tag",
+      replace: SNIP("update-release-cache.js") + "\n/** 上游历史 tag",
     },
     {
       file: "lib/update.js",
       required: true,
-      find: "  if (!fresh && forkCache.at && now - forkCache.at < FORK_CACHE_TTL) {",
-      replace: "  if (!fresh && forkCache.at && now - forkCache.at < FORK_CACHE_TTL\n    && (!forkCache.stale || now - Number(forkCache.confirmedAt || 0) < FORK_STALE_TTL)) {",
+      find: "export async function readPublishedVersion(fetch) {\n  return (await publishedRelease(\"\", fetch)).version;\n}",
+      replace: SNIP("update-published-release.js"),
     },
     {
       file: "lib/update.js",
       required: true,
-      find: "  }\n  let failure = \"\";",
-      replace: "  }\n  const generation = ++forkGeneration;\n  const previousCache = forkCache;\n  const writeCache = (next) => {\n    if (generation !== forkGeneration) return false;\n    forkCache = { ...next, generation };\n    return true;\n  };\n  let failure = \"\";",
+      find: "export async function listRemoteVersions({ stableOnly = false, services = {} } = {}) {",
+      replace: "export async function listRemoteVersions({ stableOnly = false, services = {}, fresh = false } = {}) {",
     },
     {
       file: "lib/update.js",
       required: true,
-      find: "    return { rows: forkCache.rows, error: \"\", cached: true, degraded: forkCache.degraded || \"\" };",
-      replace: "    return { rows: forkCache.rows, error: forkCache.error || \"\", cached: true,\n      stale: Boolean(forkCache.stale), degraded: forkCache.degraded || \"\" };",
+      find: "    ? [await stableReleases(\"\", services), [], \"\", \"\"]",
+      replace: "    ? [await stableReleases(\"\", services, fresh), [], \"\", \"\"]",
     },
     {
       file: "lib/update.js",
       required: true,
-      find:
-        "function sortReleases(items) {\n" +
-        "  const sorted = items.sort((a, b) => (\n" +
-        "    versionIsNewer(a.version, b.version) ? -1 : versionIsNewer(b.version, a.version) ? 1 : 0\n" +
-        "  ));\n" +
-        "  if (sorted.length) sorted[0].latest = true;\n" +
-        "  return sorted;\n" +
-        "}",
-      replace:
-        "function sortReleases(items, latestRef = '') {\n" +
-        "  const sorted = [...items].sort((a, b) => (\n" +
-        "    versionIsNewer(a.version, b.version) ? -1 : versionIsNewer(b.version, a.version) ? 1 : 0\n" +
-        "  ));\n" +
-        "  for (const item of sorted) item.latest = false;\n" +
-        "  /* [dsh-purge-plus] latest 只能由 releases/latest（或有序 Atom 的首项）指定。 */\n" +
-        "  const at = latestRef ? sorted.findIndex((item) => item.ref === latestRef) : -1;\n" +
-        "  if (at >= 0) {\n" +
-        "    const [latest] = sorted.splice(at, 1);\n" +
-        "    latest.latest = true;\n" +
-        "    sorted.unshift(latest);\n" +
-        "  }\n" +
-        "  return sorted;\n" +
-        "}",
+      find: "        listForkReleases(),\n        listGithubTags(),",
+      replace: "        listForkReleases({ fresh, services }),\n        listGithubTags(),",
     },
     {
       file: "lib/update.js",
       required: true,
-      find:
-        "  const rows = await withBudget(attempt, LIST_BUDGET_MS, null);\n" +
-        "  if (Array.isArray(rows)) {\n" +
-        "    const items = sortReleases(rows.map(forkReleaseItem).filter((item) => tagAllowed(item.ref)));\n" +
-        "    forkCache = { rows: items, at: Date.now() };\n" +
-        "    return { rows: items, error: \"\" };\n" +
-        "  }\n" +
-        "  if (!failure) failure = \"读取发行列表超时\";",
-      replace:
-        "  let latestFailure = '';\n" +
-        "  const latestAttempt = (services.latestRelease || readPublishedRelease)().catch((e) => {\n" +
-        "    latestFailure = message(e);\n" +
-        "    return null;\n" +
-        "  });\n" +
-        "  const [rows, latest] = await withBudget(Promise.all([attempt, latestAttempt]), LIST_BUDGET_MS, [null, null]);\n" +
-        "  if (Array.isArray(rows)) {\n" +
-        "    const items = sortReleases(rows.map(forkReleaseItem).filter((item) => tagAllowed(item.ref)));\n" +
-        "    if (!latest) {\n" +
-        "      const latestError = '无法确认 GitHub 最新正式 Release：' + (latestFailure || '读取超时');\n" +
-        "      /* 失败也进入短缓存并保留错误；否则下一次普通读会把刚发生的权威失败抹成成功。 */\n" +
-        "      writeCache({ rows: items, at: Date.now(), confirmedAt: previousCache.confirmedAt || 0, error: latestError, stale: false });\n" +
-        "      return { rows: items, error: latestError };\n" +
-        "    }\n" +
-        "    /* 最新 Release 单独带权威资产元数据；列表短暂没刷新时直接并入，绝不退回旧版。 */\n" +
-        "    const latestItem = forkReleaseItem(latest);\n" +
-        "    const at = items.findIndex((item) => item.ref === latestItem.ref);\n" +
-        "    if (at >= 0) items[at] = latestItem; else items.push(latestItem);\n" +
-        "    const ordered = sortReleases(items, latestItem.ref);\n" +
-        "    const confirmedAt = Date.now();\n" +
-        "    writeCache({ rows: ordered, at: confirmedAt, confirmedAt, error: '', stale: false });\n" +
-        "    return { rows: ordered, error: '', publishedVersion: latestItem.version };\n" +
-        "  }\n" +
-        "  if (!failure) failure = \"读取发行列表超时\";",
+      find: "    listed = services.listVersions ? await services.listVersions()\n      : await listRemoteVersions({ stableOnly: state.channel === \"stable\" && !services.history, services });",
+      replace: "    listed = services.listVersions\n      ? await services.listVersions({ fresh: services.fresh === true })\n      : await listRemoteVersions({ stableOnly: state.channel === \"stable\" && !services.history, services, fresh: services.fresh === true });",
     },
     {
       file: "lib/update.js",
       required: true,
-      find:
-        "  const candidates = sortReleases((Array.isArray(tags) ? tags : [])\n" +
-        "    .map(atomReleaseItem)\n" +
-        "    .filter(Boolean))\n" +
-        "    .slice(0, 12);",
-      replace:
-        "  /* Atom 本身按 GitHub 的最新发行排序；先切前 12 个，再逐条验资产。 */\n" +
-        "  const candidates = (Array.isArray(tags) ? tags : [])\n" +
-        "    .map(atomReleaseItem)\n" +
-        "    .filter(Boolean)\n" +
-        "    .slice(0, 12);",
-    },
-    {
-      file: "lib/update.js",
-      required: true,
-      find:
-        "  if (fallback.length) {\n" +
-        "    const items = sortReleases(fallback);\n" +
-        "    forkCache = { rows: items, at: Date.now(), degraded: `更新列表获取失败（${failure}），已改用 releases.atom 列表` };\n" +
-        "    return { rows: items, error: \"\", degraded: `更新列表获取失败（${failure}），已改用 releases.atom 列表` };\n" +
-        "  }",
-      replace:
-        "  if (fallback.length || latest) {\n" +
-        "    const items = sortReleases(fallback);\n" +
-        "    if (latest) {\n" +
-        "      const latestItem = forkReleaseItem(latest);\n" +
-        "      const at = items.findIndex((item) => item.ref === latestItem.ref);\n" +
-        "      if (at >= 0) items[at] = latestItem; else items.push(latestItem);\n" +
-        "    }\n" +
-        "    const ordered = sortReleases(items, latest ? latest.ref : (fallback[0] && fallback[0].ref) || '');\n" +
-        "    const degraded = `更新列表获取失败（${failure}），已改用 releases.latest + releases.atom 列表`;\n" +
-        "    const confirmedAt = Date.now();\n" +
-        "    writeCache({ rows: ordered, at: confirmedAt, confirmedAt, error: '', stale: false, degraded });\n" +
-        "    return { rows: ordered, error: '', degraded, publishedVersion: latest ? latest.version : '' };\n" +
-        "  }",
-    },
-    {
-      file: "lib/update.js",
-      required: true,
-      find:
-        "export async function readPublishedVersion(fetch) {\n" +
-        "  const url = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;\n" +
-        "  const {body} = await requestUpdate(url, {\n" +
-        "    retryMetadata: true, authoritative: true, allowedHosts: new Set([\"api.github.com\"]), redirects: 0,\n" +
-        "    timeout: NET_TIMEOUT_MS, maxBytes: 512 * 1024, fetch,\n" +
-        "  });\n" +
-        "  const release = JSON.parse(body.toString(\"utf8\"));\n" +
-        "  if (release.draft !== false || release.prerelease !== false ||\n" +
-        "      !FORK_RELEASE_RE.test(release.tag_name) ||\n" +
-        "      release.html_url !== `https://github.com/${REPOSITORY}/releases/tag/${release.tag_name}`) {\n" +
-        "    throw Error(\"正式发行元数据不匹配\");\n" +
-        "  }\n" +
-        "  return release.tag_name.slice(1);\n" +
-        "}",
-      replace:
-        "async function readLatestReleaseMetadata(fetch) {\n" +
-        "  const url = `https://api.github.com/repos/${REPOSITORY}/releases/latest`;\n" +
-        "  const {body} = await requestUpdate(url, {\n" +
-        "    retryMetadata: true, authoritative: true, allowedHosts: new Set([\"api.github.com\"]), redirects: 0,\n" +
-        "    timeout: NET_TIMEOUT_MS, maxBytes: 2 * 1024 * 1024, fetch,\n" +
-        "  });\n" +
-        "  const release = JSON.parse(body.toString(\"utf8\"));\n" +
-        "  if (release.draft !== false || release.prerelease !== false ||\n" +
-        "      !FORK_RELEASE_RE.test(release.tag_name) || !tagAllowed(release.tag_name) ||\n" +
-        "      release.html_url !== `https://github.com/${REPOSITORY}/releases/tag/${release.tag_name}`) {\n" +
-        "    throw Error(\"正式发行元数据不匹配\");\n" +
-        "  }\n" +
-        "  return release;\n" +
-        "}\n\n" +
-        "export async function readPublishedRelease(fetch) {\n" +
-        "  const release = await readLatestReleaseMetadata(fetch);\n" +
-        "  const version = release.tag_name.slice(1);\n" +
-        "  const name = `${PACKAGE}-${version}.tgz`;\n" +
-        "  const asset = release.assets && release.assets.find((a) => a.name === name);\n" +
-        "  const sums = release.assets && release.assets.find((a) => a.name === 'SHA256SUMS.txt');\n" +
-        "  const base = `https://github.com/${REPOSITORY}/releases/download/${release.tag_name}/`;\n" +
-        "  const digest = typeof asset?.digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(asset.digest) ? asset.digest.slice(7) : '';\n" +
-        "  const sumsOk = sums?.state === 'uploaded' && sums.browser_download_url === base + 'SHA256SUMS.txt';\n" +
-        "  if (asset?.state !== 'uploaded' || asset.browser_download_url !== base + name || !(sumsOk || digest)) {\n" +
-        "    throw Error(`GitHub 最新正式版 ${version} 尚未提供可校验的安装资产`);\n" +
-        "  }\n" +
-        "  return { id: release.tag_name, ref: release.tag_name, version, channel: 'stable',\n" +
-        "    label: `dsh-purge-plus ${version}`, url: release.html_url,\n" +
-        "    asset: asset.browser_download_url, sums: sumsOk ? sums.browser_download_url : '' };\n" +
-        "}\n" +
-        "\n" +
-        "export async function readPublishedVersion(fetch) {\n" +
-        "  /* 诊断专用：保持 metadata-only，资产尚未上传时仍能报告 GitHub 当前版本。 */\n" +
-        "  return (await readLatestReleaseMetadata(fetch)).tag_name.slice(1);\n" +
-        "}",
-    },
-    {
-      file: "lib/update.js",
-      required: true,
-      find:
-        "  if (forkCache.at && Date.now() - forkCache.at < FORK_STALE_TTL && forkCache.rows.length) {\n" +
-        "    return { rows: forkCache.rows, error: \"\", stale: true, degraded: `更新列表获取失败（${failure}），沿用最近一次成功列表；降级原因：${fallbackReason}` };\n" +
-        "  }",
-      replace:
-        "  if (previousCache.confirmedAt && Date.now() - previousCache.confirmedAt < FORK_STALE_TTL && previousCache.rows.length) {\n" +
-        "    const degraded = `更新列表获取失败（${failure}），沿用最近一次成功列表；降级原因：${fallbackReason}`;\n" +
-        "    /* at 是最近检查时间；confirmedAt 仍是最后成功时间，stale 窗口不能滑动续期。 */\n" +
-        "    writeCache({ ...previousCache, at: Date.now(), error: '', stale: true, degraded });\n" +
-        "    return { rows: previousCache.rows, error: '', stale: true, degraded };\n" +
-        "  }",
-    },
-    {
-      file: "lib/update.js",
-      required: true,
-      find: "export async function listRemoteVersions() {",
-      replace: "export async function listRemoteVersions({ fresh = false } = {}) {",
-    },
-    {
-      file: "lib/update.js",
-      required: true,
-      find: "    listForkReleases(),\n    listGithubTags(),",
-      replace: "    listForkReleases({ fresh }),\n    listGithubTags(),",
-    },
-    {
-      file: "lib/update.js",
-      required: true,
-      find: "    listed = await (services.listVersions || listRemoteVersions)();",
-      replace: "    listed = services.listVersions\n      ? await services.listVersions({ fresh: services.fresh === true })\n      : await listRemoteVersions({ fresh: services.fresh === true });",
-    },
-    {
-      file: "lib/update.js",
-      required: true,
-      find: "    if (op === \"check\" || op === \"status\" || op === \"versions\") return await checkUpdate();",
-      replace: "    /* [dsh-purge-plus] 用户手动点「检查更新」必须绕过 60 秒列表缓存。 */\n    if (op === \"check\" || op === \"status\" || op === \"versions\") return await checkUpdate({ fresh: true });",
+      find: "    if (op === \"check\" || op === \"status\" || op === \"versions\") return await checkUpdate({history:op === \"versions\"});",
+      replace: "    /* [dsh-purge-plus] 用户手动点「检查更新」必须绕过 60 秒列表缓存。 */\n    if (op === \"check\" || op === \"status\" || op === \"versions\") return await checkUpdate({ history: op === \"versions\", fresh: true });",
     },
     {
       file: "lib/index.js",
@@ -961,7 +767,7 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/update.js",
       required: true,
-      find: "  if (listed.error && !listed.rows.length) throw new Error(`无法读取社区发行列表：${listed.error}`);",
+      find: "  if (listed.stale) throw Error(listed.degraded || \"仅有缓存列表，无法确认安装版本\");\n  if (listed.error && !listed.rows.length) throw new Error(`无法读取社区发行列表：${listed.error}`);",
       replace: "  if ((reason === 'auto' || !ref) && listed.stale) throw new Error('仅有陈旧缓存，尚未确认最新 Release；自动/默认安装已停止，人工显式选择版本仍可回滚');\n  /* 自动更新即使误传 ref 也不许绕过二次读取失败；仅人工显式 ref 可回滚。 */\n  if (listed.error && (reason === 'auto' || !ref || !listed.rows.length)) throw new Error(`无法读取社区发行列表：${listed.error}`);",
     },
     {
@@ -995,7 +801,7 @@ export function buildEdits(repo = resolveRepo()) {
       /* R24：面板「检查更新」列表里的包名，用户直接看到。失配会显示
          「Purge Community x.y.z」，让人以为装的是别人的包。 */
       required: true,
-      count: 2,
+      count: 1,
       find: "label: `Purge Community ${version}`,",
       replace: "label: `dsh-purge-plus ${version}`,"
     },
@@ -1199,80 +1005,14 @@ export function buildEdits(repo = resolveRepo()) {
         "      return { ok: true, items: [], total: 0, stats: null, segments: [], stages: [], roles: [] }",
     },
 
-    // G-4. 模板检索的 category / offset 被静默丢弃，templateStats 缺 byCategory
-    //   tools.js 的 redteam_poc_search 调的是
-    //     store.searchTemplates(q, limit, 0, category)
-    //   而 store 的签名是 searchTemplates(q, limit = 40) —— 第 3、4 个参数进不来，
-    //   「按归类筛模板」这个已写进工具 schema 的参数完全无效。
-    //   同时面板按 `templates.byCategory` 的 { code, n } 画分类计数，
-    //   templateStats() 却只返回 { dir, total, cve } → 分类计数永远是 0。
-    //   归类判定复用 guessPocCategory（推测逻辑只有一份），不再写第二套关键词。
+    // G-4. 1.9.8 已内置 category / offset / byCategory；Plus 在其上保留整份读取、
+    // 顶层 id、CVE 列、cve_ids 与缓存版本/原子写，并继续支持分类筛选。
     {
       file: "lib/redteam/store-core.js",
       required: true,
-      find:
-        "  templateStats() {\n" +
-        "    const { dir, items } = this.#nucleiIndex()\n" +
-        "    const cve = items.filter((x) => /cve-\\d{4}-\\d+/i.test(x[0])).length\n" +
-        "    return { dir: dir || null, total: items.length, cve }\n" +
-        "  }",
-      replace:
-        "  templateStats() {\n" +
-        "    const { dir, items } = this.#nucleiIndex()\n" +
-        "    const cve = items.filter((x) => /cve-\\d{4}-\\d+/i.test(x[0])).length\n" +
-        "    /* [dsh-purge-plus] byCategory：面板按 { code, n } 画分类计数，\n" +
-        "       工具侧按 { name, n } 生成文字，两个键都给出。归类复用 guessPocCategory，\n" +
-        "       与知识库同一套口径。 */\n" +
-        "    const counts = new Map()\n" +
-        "    for (const [path, name, , tags] of items) {\n" +
-        "      const code = guessPocCategory(path + ' ' + name + ' ' + tags)\n" +
-        "      counts.set(code, (counts.get(code) || 0) + 1)\n" +
-        "    }\n" +
-        "    const byCategory = [...counts.entries()]\n" +
-        "      .map(([code, n]) => ({ code, name: pocCategoryName(code), n }))\n" +
-        "      .sort((a, b) => b.n - a.n)\n" +
-        "    return { dir: dir || null, total: items.length, cve, byCategory }\n" +
-        "  }",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "  searchTemplates(q, limit = 40) {\n" +
-        "    const { dir, items } = this.#nucleiIndex()\n" +
-        "    if (dir === null) return { dir: null, total: 0, items: [] }\n" +
-        "    const raw = String(q || '').trim()\n" +
-        "    if (raw === '') return { dir, total: items.length, items: [] }\n" +
-        "    const needle = raw.toLowerCase()\n" +
-        "    const out = []\n" +
-        "    for (const [path, name, severity, tags] of items) {\n" +
-        "      const hay = (path + ' ' + name + ' ' + tags).toLowerCase()\n" +
-        "      if (hay.includes(needle)) out.push({ path, name, severity, tags })\n" +
-        "      if (out.length >= limit) break\n" +
-        "    }\n" +
-        "    return { dir, total: items.length, items: out }\n" +
-        "  }",
-      replace:
-        "  /* [dsh-purge-plus] 补上 offset 与 category：\n" +
-        "     · tools.js 的 redteam_poc_search 一直在传 (q, limit, 0, category)，\n" +
-        "       原签名只有 (q, limit)，后两个参数被静默丢弃；\n" +
-        "     · 面板要 matched / offset 才能显示「第几页 / 命中多少」；\n" +
-        "     · 归类判定复用 guessPocCategory，与知识库同一口径。 */\n" +
-        "  searchTemplates(q, limit = 40, offset = 0, category = '') {\n" +
-        "    const { dir, items } = this.#nucleiIndex()\n" +
-        "    if (dir === null) return { dir: null, total: 0, matched: 0, offset: 0, items: [] }\n" +
-        "    const cap = Math.min(Number(limit) || 40, 200)\n" +
-        "    const skip = Math.max(0, Number(offset) || 0)\n" +
-        "    const cat = String(category || '').trim()\n" +
-        "    const needle = String(q || '').trim().toLowerCase()\n" +
-        "    const out = []\n" +
-        "    for (const [path, name, severity, tags] of items) {\n" +
-        "      if (cat && guessPocCategory(path + ' ' + name + ' ' + tags) !== cat) continue\n" +
-        "      if (needle && !(path + ' ' + name + ' ' + tags).toLowerCase().includes(needle)) continue\n" +
-        "      out.push({ path, name, severity, tags })\n" +
-        "    }\n" +
-        "    return { dir, total: items.length, matched: out.length, offset: skip, items: out.slice(skip, skip + cap) }\n" +
-        "  }",
+      regex: true,
+      find: "  #nucleiIndex\\(force\\) \\{[\\s\\S]*?\\n\\n  pocsDirOf\\(\\) \\{",
+      replace: SNIP("store-nuclei-index.js").replace(/\n$/, "") + "\n\n  pocsDirOf() {",
     },
 
     // ══ H. P1：会话 → 靶标绑定层（sessions.json）═════════════════════
@@ -2253,41 +1993,6 @@ export function buildEdits(repo = resolveRepo()) {
         "      ? { ok: true, id: row.id, code: row.code, deleted: true, removed_files: removedFiles, removed_error: removedError }\n" +
         "      : { ok: true, id: row.id, code: row.code, deleted: true, removed_files: removedFiles }",
     },
-    // ── L-1 模板索引把 `.github/` 下的 CI 文件当模板 ────────────────
-    // 真 nuclei 模板必有顶层 `id:`。这 21 个条目 severity 全为空串，
-    // 智能体「先查本机现成 POC」时会拿到 `.github/workflows/ci.yml` 当命中。
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n" +
-        "        let head = ''\n" +
-        "        try { head = readFileSync(join(base, next), 'utf8').slice(0, 2000) } catch { continue }",
-      replace:
-        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n" +
-        "        let head = ''\n" +
-        "        try { head = readFileSync(join(base, next), 'utf8').slice(0, 2000) } catch { continue }\n" +
-        "        /* [dsh-purge-plus] 没有顶层 id 的不是 nuclei 模板（.github/workflows 之类） */\n" +
-        "        if (!/^\\s*id:\\s*\\S+/m.test(head)) continue",
-    },
-    // 索引缓存要作废重算，否则新过滤规则对已有 .nuclei-index.json 不生效
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "        const fresh = cached && cached.dir === dir && Array.isArray(cached.items)\n" +
-        "          && (Date.now() - Number(cached.built_at || 0) < 7 * 24 * 3600 * 1000)",
-      replace:
-        "        const fresh = cached && cached.dir === dir && Array.isArray(cached.items)\n" +
-        "          && Number(cached.v || 0) === 2 /* [dsh-purge-plus] 过滤规则变了要重建 */\n" +
-        "          && (Date.now() - Number(cached.built_at || 0) < 7 * 24 * 3600 * 1000)",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "      writeFileSync(cachePath, JSON.stringify({ built_at: Date.now(), dir, items }), 'utf8')",
-      replace: "      writeFileSync(cachePath, JSON.stringify({ v: 2, built_at: Date.now(), dir, items }), 'utf8')",
-    },
     // ── L-2 `consoleDigest` 把 SQL 异常吞成 0 ───────────────────────
     {
       file: "lib/redteam/store-core.js",
@@ -2938,6 +2643,13 @@ export function buildEdits(repo = resolveRepo()) {
         "      try { entryIsDir = (await fsp.stat(path.join(dir, entry.name))).isDirectory(); } catch { entryIsDir = false; }\n" +
         "    }\n" +
         '    if (!entryIsDir || entry.name === ".system") continue;',
+    },
+    {
+      file: "lib/skills.js",
+      required: true,
+      regex: true,
+      find: "export async function saveSkill\\(dshHome, id, content, description\\) \\{[\\s\\S]*?\\n\\}\\n\\nexport async function deleteSkill",
+      replace: SNIP("skills-save-preserve.js").replace(/\n$/, "") + "\n\nexport async function deleteSkill",
     },
     {
       file: "lib/redteam/skill-availability.js",
@@ -5041,35 +4753,19 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/redteam/store-core.js",
       required: true,
       find:
-        "      const q = req.q || req.query || req.cve || req.component || ''\n" +
-        "      const templates = q\n",
-      replace:
-        "      const q = req.q || req.query || req.cve || req.component || ''\n" +
-        "      /* [dsh-purge-plus] templateOffset 必须传下去：面板翻页参数一直在发，\n" +
-        "         丢掉的后果是「下一页」永远是同一页，而返回 ok:true 看不出来。 */\n" +
-        "      const tplOffset = Math.max(Number(req.templateOffset) || 0, 0)\n" +
-        "      const templates = q\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "        ? store.searchTemplates(q, Math.min(Number(req.templateLimit) || 20, 100))\n",
-      replace:
-        "        ? store.searchTemplates(q, Math.min(Number(req.templateLimit) || 20, 100), tplOffset)\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "    if (op === 'templateSearch') return Object.assign({ ok: true }, store.searchTemplates(req.q, Math.min(Number(req.limit) || 40, 200)))\n",
+        "    if (op === 'templateSearch') {\n" +
+        "      const limit = Math.min(Math.max(1, Number(req.limit) || 40), 200)\n" +
+        "      const offset = Math.max(0, Number(req.offset) || 0)\n" +
+        "      return Object.assign({ ok: true }, store.searchTemplates(req.q, limit, offset, req.category || ''))\n" +
+        "    }",
       replace:
         "    if (op === 'templateSearch') {\n" +
         "      /* [dsh-purge-plus] cve 与 q 同义（模板库的 haystack 已含 cves 列）：\n" +
-        "         只认 q 的话，调用方传 {cve:'CVE-…'} 会拿到全库 14441 条，看着像「搜到了」。 */\n" +
+        "         只认 q 的话，调用方传 {cve:'CVE-…'} 会拿到全库，看着像「搜到了」。 */\n" +
         "      const tq = req.q || req.cve || ''\n" +
-        "      const toff = Math.max(Number(req.offset) || 0, 0)\n" +
-        "      return Object.assign({ ok: true }, store.searchTemplates(tq, Math.min(Number(req.limit) || 40, 200), toff))\n" +
+        "      const limit = clampLimit(req.limit, 40, 200)\n" +
+        "      const offset = Math.max(Number(req.offset) || 0, 0)\n" +
+        "      return Object.assign({ ok: true }, store.searchTemplates(tq, limit, offset, req.category || ''))\n" +
         "    }\n",
     },
     /* [dsh-purge-plus] proxyPoolImport 的快照返回与 ok 口径已在 store-proxy-ops.js snippet 内实现，此处无需链式编辑。 */
@@ -5277,100 +4973,6 @@ export function buildEdits(repo = resolveRepo()) {
       replace:
         "    /* [dsh-purge-plus] 默认 simple：与 safe 2.0.2 一致。legacy 仍可用 layout:'legacy' 显式要。 */\n" +
         "    if (String(options.layout || 'simple') !== 'legacy') {\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n" +
-        "        let head = ''\n",
-      replace:
-        "        if (!/\\.ya?ml$/i.test(e.name)) continue\n" +
-        "        /* 整份读：只看前 2000 字节会丢掉 info 块后半段的 metadata，\n" +
-        "           也会漏掉只在 examples/description 里出现的 CVE 编号（safe 2.0.2 同口径）。 */\n" +
-        "        let full = ''\n" +
-        "        try { full = readFileSync(join(base, next), 'utf8') } catch { continue }\n" +
-        "        /* [dsh-purge-plus] 没有顶层 id 的不是 nuclei 模板（.github/workflows 之类） */\n" +
-        "        if (!/^\\s*id:\\s*\\S+/m.test(full)) continue\n" +
-        "        /* 优先在 info: 块里找字段；找不到再退回整份（有些模板把 name 写在别处）。 */\n" +
-        "        const infoStart = /^info:\\s*\\n/m.exec(full)\n" +
-        "        let head = ''\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "        try { head = readFileSync(join(base, next), 'utf8').slice(0, 2000) } catch { continue }\n" +
-        "        /* [dsh-purge-plus] 没有顶层 id 的不是 nuclei 模板（.github/workflows 之类） */\n" +
-        "        if (!/^\\s*id:\\s*\\S+/m.test(head)) continue\n" +
-        "        const pick = (re) => { const m = re.exec(head); return m === null ? '' : String(m[1]).trim().replace(/^[\"']|[\"']$/g, '') }\n",
-      replace:
-        "        if (infoStart) {\n" +
-        "          const rest = full.slice(infoStart.index + infoStart[0].length)\n" +
-        "          const nextTop = rest.search(/^\\S/m)\n" +
-        "          head = nextTop >= 0 ? rest.slice(0, nextTop) : rest\n" +
-        "        } else {\n" +
-        "          head = full\n" +
-        "        }\n" +
-        "        const pick = (re) => {\n" +
-        "          const m = re.exec(head) || re.exec(full)\n" +
-        "          return m === null ? '' : String(m[1]).trim().replace(/^[\"']|[\"']$/g, '')\n" +
-        "        }\n" +
-        "        /* CVE 编号：文件名 + 整份正文都扫，大写归一。这是「按 CVE 找模板」的唯一依据。 */\n" +
-        "        const cves = new Set()\n" +
-        "        for (const cve of (e.name + '\\n' + full).match(/CVE-\\d{4}-\\d{4,7}/gi) || []) cves.add(cve.toUpperCase())\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "          pick(/^\\s*tags:\\s*(.+)$/m),\n" +
-        "        ])\n",
-      replace:
-        "          pick(/^\\s*tags:\\s*(.+)$/m),\n" +
-        "          [...cves].join(' '),\n" +
-        "        ])\n",
-    },
-    /* [R30] 同上：writer 侧的 v2→v3 中间态已删除，最终由 v: RedteamStore.NUCLEI_INDEX_VERSION 一条决定。 */
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "    const cve = items.filter((x) => /cve-\\d{4}-\\d+/i.test(x[0])).length\n",
-      replace:
-        "    /* [dsh-purge-plus] cve 的口径与 safe 对齐：有 CVE 列的模板数（不是「文件名里有 CVE」）。\n" +
-        "       另外给 cve_ids = 去重后的编号个数，面板用它显示「覆盖多少个 CVE」。 */\n" +
-        "    const cve = items.filter((x) => String(x[4] || '') !== '').length\n" +
-        "    const cveIdSet = new Set()\n" +
-        "    for (const item of items) for (const id of String(item[4] || '').split(/\\s+/)) if (id) cveIdSet.add(id)\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "    return { dir: dir || null, total: items.length, cve, byCategory }\n",
-      replace:
-        "    return { dir: dir || null, total: items.length, cve, cve_ids: cveIdSet.size, byCategory }\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "    for (const [path, name, severity, tags] of items) {\n",
-      replace:
-        "    for (const [path, name, severity, tags, cves] of items) {\n",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find:
-        "      if (needle && !(path + ' ' + name + ' ' + tags).toLowerCase().includes(needle)) continue\n" +
-        "      out.push({ path, name, severity, tags })\n",
-      replace:
-        "      /* [dsh-purge-plus] haystack 必须含 cves 列（safe 2.0.2 同口径）：\n" +
-        "         否则「按 CVE 编号找模板」只能命中文件名里恰好带编号的那几条。 */\n" +
-        "      if (needle && !(path + ' ' + name + ' ' + tags + ' ' + String(cves || '')).toLowerCase().includes(needle)) continue\n" +
-        "      out.push({ path, name, severity, tags, cves: String(cves || '') })\n",
     },
     {
       file: "lib/redteam/tools.js",
@@ -5722,15 +5324,6 @@ export function buildEdits(repo = resolveRepo()) {
       find: "      const found = store.listPrompts(id).find((p) => p.role === args.role)\n",
       replace: "      const found = store.listPrompts(id, { materialize: false }).find((p) => p.role === args.role)\n",
     },
-    // 模板索引：`^\s*id:` 会命中 .github/workflows 里缩进的 step id
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "        if (!/^\\s*id:\\s*\\S+/m.test(full)) continue\n",
-      replace: "        if (!/^id:\\s*\\S+/m.test(full)) continue\n",
-    },
-    /* [R30] 这条 v3→v4 的中间态也删了：版本号不再写死，读侧与写侧共用 NUCLEI_INDEX_VERSION。 */
-
     /* ==================== R20：空载荷 / 空壳 / 假成功 / 类型污染 ==================== */
     // R19-04：空载荷不再落一条 title=NULL 的漏洞行
     {
@@ -6453,18 +6046,6 @@ export function buildEdits(repo = resolveRepo()) {
         "    state.activeId = latest.activeId\n" +
         "    state.log = latest.log\n" +
         "    state.profiles = state.profiles.map((p) => {",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "          && Number(cached.v || 0) === 2 /* [dsh-purge-plus] 过滤规则变了要重建 */",
-      replace: "          && Number(cached.v || 0) === RedteamStore.NUCLEI_INDEX_VERSION /* [dsh-purge-plus] 过滤规则变了要重建 */",
-    },
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "      writeFileSync(cachePath, JSON.stringify({ v: 2, built_at: Date.now(), dir, items }), 'utf8')",
-      replace: "      atomicWriteSync(cachePath, JSON.stringify({ v: RedteamStore.NUCLEI_INDEX_VERSION, built_at: Date.now(), dir, items }), 'utf8')",
     },
     {
       file: "lib/redteam/store-core.js",
@@ -7948,20 +7529,6 @@ export function buildEdits(repo = resolveRepo()) {
       find: "          limit: Math.min(Number(req.limit) || 30, 200),\n",
       replace: "          limit: clampLimit(req.limit, 30, 200),\n",
     },
-    // redo-20261216: limit clamp: ? store.searchTemplates(q, Math.min(Number(req.templateLimit) || 20, 1
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "        ? store.searchTemplates(q, Math.min(Number(req.templateLimit) || 20, 100), tplOffset)\n",
-      replace: "        ? store.searchTemplates(q, clampLimit(req.templateLimit, 20, 100), tplOffset)\n",
-    },
-    // redo-20261216: limit clamp: return Object.assign({ ok: true }, store.searchTemplates(tq, Math.min(
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "      return Object.assign({ ok: true }, store.searchTemplates(tq, Math.min(Number(req.limit) || 40, 200), toff))\n",
-      replace: "      return Object.assign({ ok: true }, store.searchTemplates(tq, clampLimit(req.limit, 40, 200), toff))\n",
-    },
     // redo-20261216: limit clamp: const limit = Math.min(Number(f.limit) || 100, 500)
     {
       file: "lib/redteam/store-core.js",
@@ -8019,13 +7586,6 @@ export function buildEdits(repo = resolveRepo()) {
       required: true,
       find: "    const items = db.prepare(sql).all(...args, Math.min(Number(f.limit) || 500, 2000))\n",
       replace: "    const items = db.prepare(sql).all(...args, clampLimit(f.limit, 500, 2000))\n",
-    },
-    // redo-20261216: limit clamp: const cap = Math.min(Number(limit) || 40, 200)
-    {
-      file: "lib/redteam/store-core.js",
-      required: true,
-      find: "    const cap = Math.min(Number(limit) || 40, 200)\n",
-      replace: "    const cap = clampLimit(limit, 40, 200)\n",
     },
     // redo-20261216: tool limit: const limit = Math.min(Number(args.limit) || 50, 200)
     {
@@ -8325,7 +7885,7 @@ export function buildEdits(repo = resolveRepo()) {
     {
       "file": "client.js",
       "required": true,
-      "find": "      if (op !== \"check\" && mounted.current) await load();",
+      "find": "      if (op !== \"check\" && op !== \"versions\" && mounted.current) await load();",
       "replace": "      if (mounted.current) await load(); // [dsh-purge-plus] 手动检查也刷新「上次检查」时间"
     },
     {

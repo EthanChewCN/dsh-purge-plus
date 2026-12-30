@@ -155,6 +155,27 @@
       "tarballBytes": 2643549,
       "contentDigest": "f2540bd18777f464c90e36c1d45fbc223c7f4f08df4497bd255fe16517539fd0",
       "note": "2026-12-29 实测：正式 Release API 标 tag v1.9.6（published_at 2026-12-28T16:13:30Z），非草稿非预发布；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 481 个文件，contentDigest 由 scripts/content-digest.mjs 实算；修复 Windows 换包确认、桌面维护与预设隔离，以及桌面默认推理档的保存与撤销边界。"
+    },
+    "dsh-purge-community@1.9.7": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.7/dsh-purge-community-1.9.7.tgz",
+      "tarballSha256": "024462f3954aaca3b4a52828dcd51b66e1c8dfb64ebe3b181f527e4b779bee58",
+      "tarballBytes": 2645347,
+      "contentDigest": "995c6d69f42d5e741542fe34e4fc10bd682dd951a624fb1e0f58531dba8d3e98",
+      "note": "2026-12-29 实测：正式 Release API 标 tag v1.9.7（published_at 2026-12-29T11:44:28Z），非草稿非预发布；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 482 个文件，contentDigest 由 scripts/content-digest.mjs 实算；修复可选预设组件失效链接阻塞后续候选，以及开启拒答重试时原始流异常中断前已缓存片段丢失。"
+    },
+    "dsh-purge-community@1.9.8": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.8/dsh-purge-community-1.9.8.tgz",
+      "tarballSha256": "fce789479c8ee57f02838749cb69c288c88478823ab4cdd495178bcf832e3326",
+      "tarballBytes": 2651774,
+      "contentDigest": "f9011bec09793ee967fe83ac5c7b7e18e8a41b01640bfeafe8db8586d79cfce9",
+      "note": "2026-12-30 实测：正式 Release API 标 tag v1.9.8（published_at 2026-12-29T15:57:39Z），非草稿非预发布；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 483 个文件，contentDigest 由 scripts/content-digest.mjs 实算；稳定版查新与安装限流隔离、本机 nuclei 模板检索与索引缓存、DSH 0.3+/0.4 #55 前缀缓存保护、applyPatches 空转与定位性能优化。"
+    },
+    "dsh-purge-community@1.9.9": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.9/dsh-purge-community-1.9.9.tgz",
+      "tarballSha256": "e6b8a60562906753002dcd72243c7788493cbd2e6eb2ebbe8bf69c7ed98080ed",
+      "tarballBytes": 2653178,
+      "contentDigest": "d52c8fa6c8d744f317b7944d59602569e882ae01c311df86c3b9380ad7076bd5",
+      "note": "2026-12-30 实测：正式 Release API 标 tag v1.9.9（published_at 2026-12-30T02:52:41Z），非草稿非预发布；官方 SHA256SUMS.txt、GitHub API digest 与本地 shasum 一致；解包 484 个文件，contentDigest 由 scripts/content-digest.mjs 实算；适配 DSH Desktop 0.4.0-rc.2（含官方 stable 签名原生模块与 Windows 运行时记录），并修复 splitOwnerMatches 仅核对首条替换规则导致 #55/#87/#88 升级误判。"
     }
   },
   "reference": {
@@ -307,6 +328,24 @@
       "tag": "v1.9.6",
       "commit": "a5d1811237a7f30ea9f4c14f57f66b45fbdb4840",
       "note": "2026-12-29 经 GitHub release API 与 git ref 核对；tag ref 直接指向 commit；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.7": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.7",
+      "commit": "e1fa208058ee8a9b43a9b19d6faa24254f1e157b",
+      "note": "2026-12-29 经 GitHub release API 与 git ls-remote 核对；tag ref 直接指向 commit；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.8": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.8",
+      "commit": "611c394e5b0221c46a9dfe59e9d4ddc0e7d6a9c4",
+      "note": "2026-12-30 经 GitHub release API 核对；annotated tag 对象 d9bd96113b443be7efd340e03120efd2400288b6 解引用为 611c394e5b0221c46a9dfe59e9d4ddc0e7d6a9c4；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.9": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.9",
+      "commit": "a26cfecbac26fc91cf76607ff886cbc3efc2270e",
+      "note": "2026-12-30 经 GitHub release API 与 git ls-remote 核对；annotated tag 对象 e89355dd082d4b17af5784c7e74c870b2d2a5c63 解引用为 a26cfecbac26fc91cf76607ff886cbc3efc2270e；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {
