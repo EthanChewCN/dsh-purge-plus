@@ -9,7 +9,7 @@
 
 ## Current phase
 
-P0-P7 verification slice landed: runtime-policy seam, unified status panel, tiered test entry, docs structure, upstream intake workflow, new `test/verify.mjs`, version 0.3.0 build. Traceability correction is committed as `48f1af8`; Web real-host acceptance passed in an isolated profile. Desktop candidate acceptance and the 0.3.0 tag remain.
+P0-P7 verification slice landed: runtime-policy seam, unified status panel, tiered test entry, docs structure, upstream intake workflow, new `test/verify.mjs`, version 0.3.0 build. Traceability correction is committed as `48f1af8`; Web real-host acceptance passed in an isolated profile. Desktop profile is now installed with 0.3.0 and awaits the user's restart for candidate acceptance; the 0.3.0 tag remains.
 
 ## Progress
 
@@ -18,15 +18,15 @@ P0-P7 verification slice landed: runtime-policy seam, unified status panel, tier
 | P0 baseline/ADR/plan | done | branch `refactor/0.3.0`; current docs + ADR written; commit 916faf1 |
 | P1 policy read-only | done | `overlay/files/lib/runtime-policy.js` readPolicy + 29 capabilities |
 | P2 policy writes/guards | done | applyPolicyChange, exclusive refusal engine, dependencies, resampleMax/thinking/auto-file/rollback guards |
-| P3 unified UI | done (Web host) | `runtime-policy-panel.js` injected; old status cards removed from render; Web host shows 0.3.0/95/95, exclusive engine/compaction writes and summary sync; Desktop candidate pending |
+| P3 unified UI | done (Web host) | `runtime-policy-panel.js` injected; old status cards removed from render; Web host shows 0.3.0/95/95, exclusive engine/compaction writes and summary sync; Desktop 0.3.0 installed, restart acceptance pending |
 | P4 tests migration | in progress | 16 new tests pass; `test/legacy-migration.json`: 86 old tests = 74 migrate / 6 compat-retained / 6 retire; 6 curated legacy regressions pass |
 | P5 docs restructure | in progress | `docs/current`, `docs/adr`, `docs/generated`, `docs/history/README.md` unignored; history snapshots remain local-only; generated legacy-migration page added |
 | P6 upstream workflow | done | `upstream.lock.json`, `scripts/upstream.mjs`, baseline decisions, zero-diff reports |
-| P7 final verification | in progress | `node test/verify.mjs --compat` EXIT=0; Web real-host smoke passed; Desktop candidate smoke and tag pending |
+| P7 final verification | in progress | `node test/verify.mjs --compat` EXIT=0; Web real-host smoke passed; Desktop 0.3.0 installed and awaiting restart smoke; tag pending |
 
 ## Next step
 
-Finish Desktop candidate smoke check when a Desktop restart is allowed, update docs/current progress, and tag 0.3.0 when clean.
+After the user restarts Desktop, run the 0.3.0 candidate smoke check, update docs/current progress, and tag 0.3.0 when clean.
 
 ## Evidence
 
@@ -39,7 +39,7 @@ Finish Desktop candidate smoke check when a Desktop restart is allowed, update d
 - `node scripts/gen-docs.mjs --check`: OK
 - `node test/verify.mjs --compat`: EXIT=0 (16 new tests + 6 curated legacy regressions + build/docs/upstream/package)
 - Web real-host: isolated `smoke` web profile with 0.3.0; page shows 0.3.0/95/95 and four policy cards; exclusive engine/compaction switches sync summary and restore; unified + 4 legacy routes 200; see `docs/current/host-acceptance-0.3.0.md`
-- Desktop: current PID 46794 runs 0.2.5 in desktop profile; candidate smoke not run to avoid interrupting this session
+- Desktop profile installed: `dsh-purge-plus@0.3.0` via `dsh plugin --profile desktop add file:/Users/wheming/Documents/dsh-purge-plus/dist/dsh-purge-plus-0.3.0.tgz`; dependency now points to `dist/dsh-purge-plus-0.3.0.tgz`; 284 installed files byte-identical to `dist/build/package`; running PID 46794 still has 0.2.5 in memory until the user restarts; candidate smoke pending restart
 
 ## Resume checklist
 
