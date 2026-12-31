@@ -42,6 +42,10 @@ write("capabilities.md", `# 能力矩阵（生成物）\n\n> 来源：\`overlay/
 const manifest = readJson(path.join(ROOT, "test", "manifest.json"));
 write("tests.md", `# 测试清单（生成物）\n\n> 来源：\`test/manifest.json\`。不要手改。\n\n| 分类 | 文件 |\n|---|---|\n${manifest.files.map((f) => `| ${f.category} | \`${f.path}\` |`).join("\n")}\n`);
 
+const legacy = readJson(path.join(ROOT, "test", "legacy-migration.json"));
+const legacyRows = legacy.tests.map((t) => `| \`${t.file}\` | ${t.domain} | ${t.disposition} | ${t.target} | ${t.reason} |`);
+write("legacy-migration.md", `# 旧测试迁移/退役清单（生成物）\n\n> 来源：\`test/legacy-migration.json\`。不要手改。\n\n- 基线：${legacy.baseline}\n- 总数：${legacy.tests.length}\n- migrate：${legacy.counts.migrate}\n- compat-retained：${legacy.counts["compat-retained"]}\n- retire：${legacy.counts.retire}\n- 旧 verify 归档：\`${legacy.legacyVerify.path}\`（${legacy.legacyVerify.role}）\n\n| 旧测试 | 领域 | 处置 | 目标 | 理由 |\n|---|---|---|---|---|\n${legacyRows.join("\n")}\n`);
+
 const lock = readJson(path.join(ROOT, "upstream.lock.json"));
 const upRows = [
   "| 上游 | 版本 | ref / commit | vendor | 内容摘要 | 许可 | 决策记录 |",
@@ -50,4 +54,4 @@ const upRows = [
 ];
 write("upstream.md", `# 上游锁（生成物）\n\n> 来源：\`upstream.lock.json\`。不要手改。\n\n${upRows.join("\n")}\n`);
 
-if (!check) console.log("docs generated: capabilities.md, tests.md, upstream.md");
+if (!check) console.log("docs generated: capabilities.md, tests.md, legacy-migration.md, upstream.md");

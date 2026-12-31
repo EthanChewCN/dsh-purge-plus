@@ -30,6 +30,7 @@ function assert(cond, message) {
 }
 
 run("manifest", process.execPath, [path.join(ROOT, "test", "run.mjs"), "--check-manifest"]);
+run("legacy-inventory", process.execPath, [path.join(ROOT, "test", "legacy-migration.mjs")]);
 run("tests", process.execPath, [path.join(ROOT, "test", "run.mjs")]);
 if (!noBuild) run("build", process.execPath, [path.join(ROOT, "scripts", "build.mjs")]);
 run("docs", process.execPath, [path.join(ROOT, "scripts", "gen-docs.mjs"), "--check"]);
@@ -52,15 +53,12 @@ assert(!fs.existsSync(path.join(pkgRoot, "test")), "test directory must not ship
 console.log(`  package ${pkg.name}@${pkg.version}, tgz present, unified policy panel present`);
 
 if (compat) {
-  const regressions = [
-    "scripts/test-safe3-parity.mjs",
-    "scripts/test-community-1912.mjs",
-    "scripts/test-community-194.mjs",
-    "scripts/test-community-196.mjs",
-    "scripts/test-community-197.mjs",
-    "scripts/test-community-198.mjs",
-  ];
-  for (const rel of regressions) run(`compat:${path.basename(rel)}`, process.execPath, [path.join(ROOT, rel)]);
+  const inventory = JSON.parse(fs.readFileSync(path.join(ROOT, "test", "legacy-migration.json"), "utf8"));
+  const regressions = inventory.tests.filter((t) => t.disposition === "compat-retained");
+  assert(regressions.length > 0, "legacy-migration.json has no compat-retained entries");
+  for (const entry of regressions) {
+    run(`compat:${entry.file}`, process.execPath, [path.join(ROOT, entry.source)]);
+  }
 }
 
 console.log(`\nverify: OK${compat ? " (with curated compatibility regressions)" : ""}`);

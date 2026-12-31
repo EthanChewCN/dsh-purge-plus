@@ -19,6 +19,7 @@
 4. 删除测试必须显式改 manifest，不能静默消失。
 5. 关键守卫（拒答引擎互斥、resampleMax、只降不升、auto-file 失败形态、auto-rollback 截断）必须有会红的测试。
 6. 总验收不统计“断言数量”，只检查：manifest、分层测试、构建、生成文档、上游锁、包形状；`--compat` 额外跑精选兼容回归。
+7. 旧 0.2.5 的 86 个 `scripts/test-*.mjs` 的去向记录在 `test/legacy-migration.json`：74 个 `migrate`、6 个 `compat-retained`、6 个 `retire`。修改旧测试处置必须同时更新 JSON、目标测试和 `docs/generated/legacy-migration.md`。
 
 ## 命令
 
@@ -26,6 +27,7 @@
 node test/run.mjs                     # manifest 校验 + 全部新测试
 node test/run.mjs --check-manifest
 node test/run.mjs --update-manifest
+node test/legacy-migration.mjs        # 校验 86 个旧测试去向清单
 node test/verify.mjs                  # 新总验收：manifest + tests + build + docs + upstream + package
 node test/verify.mjs --compat         # 再加精选兼容回归
 node test/verify.mjs --no-build       # 跳过构建，快速验当前产物

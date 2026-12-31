@@ -11,9 +11,15 @@ node_modules/
 *.bak
 ._*
 
-# 维护文档（移植判定、审计报告、发布手册、合规清单）只在本机保留，
-# 不进公开仓库，也不随发行物分发。构建脚本对缺失的 docs/ 是容错的。
-/docs/
+# 当前文档、ADR 与生成物随仓库留痕；历史审计/重构快照仍只在本机归档。
+/docs/*
+!/docs/README.md
+!/docs/current/
+!/docs/adr/
+!/docs/generated/
+!/docs/history/
+/docs/history/*
+!/docs/history/README.md
 
 # CVE 底库构建产物（300MB 级，按需重建；不进仓库也不随包发）
 /intel/
@@ -28,5 +34,12 @@ node_modules/
 /scripts/mutate-check.mjs
 /scripts/gen-runtime-baseline.mjs
 /scripts/test-*.mjs
+# 0.3.0 新验收直接依赖这 6 个精选兼容回归，必须随仓库留痕。
+!/scripts/test-safe3-parity.mjs
+!/scripts/test-community-1912.mjs
+!/scripts/test-community-194.mjs
+!/scripts/test-community-196.mjs
+!/scripts/test-community-197.mjs
+!/scripts/test-community-198.mjs
 /scripts/*-baseline.json
 /scripts/mutations.json

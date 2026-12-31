@@ -1,0 +1,17 @@
+# dsh-purge-plus 文档导航
+
+| 目录 | 用途 |
+|---|---|
+| [current/architecture.md](current/architecture.md) | 当前架构、运行策略层、能力归属 |
+| [current/testing.md](current/testing.md) | 测试分层、入口、manifest |
+| [current/upstream.md](current/upstream.md) | 上游更新流程与决策规则 |
+| [current/0.3.0-progress.md](current/0.3.0-progress.md) | 0.3.0 重构计划与进度 |
+| [adr/0001-runtime-policy.md](adr/0001-runtime-policy.md) | 运行策略层与统一状态页 ADR |
+| [adr/0002-traceability.md](adr/0002-traceability.md) | 文档、兼容脚本与旧测试去向的留痕 ADR |
+| [generated/capabilities.md](generated/capabilities.md) | 能力矩阵（生成物） |
+| [generated/tests.md](generated/tests.md) | 新测试清单（生成物） |
+| [generated/legacy-migration.md](generated/legacy-migration.md) | 86 个旧测试的迁移/退役清单（生成物） |
+| [generated/upstream.md](generated/upstream.md) | 上游锁（生成物） |
+| [history/README.md](history/README.md) | 本机历史归档说明；快照本身不入仓库 |
+
+规则：当前事实只写在 `current/`；生成物只由 `scripts/gen-docs.mjs` 写入 `generated/`；决策只追加到 `adr/`；历史快照冻结在本机 `history/`，不参与当前文档门禁。
