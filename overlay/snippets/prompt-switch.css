@@ -73,7 +73,9 @@
   }
 }
 
-/* [dsh-purge-plus] 会话容错四卡与权限分组：统一强调色，诊断记录跨列 */
+/* [dsh-purge-plus] 权限分组与压缩守卫：统一强调色，诊断记录跨列。
+   1.9.12 起会话容错开关由上游直接作为 .dshpp-tolerance-grid 的网格项排布，
+   Plus 只保留权限分组和压缩守卫诊断跨列的覆盖，不再改写网格列数。 */
 .dshpp-permission {
   margin-top: 16px;
 }
@@ -93,9 +95,4 @@
 .dshpp-cg-details {
   grid-column: 1 / -1;
   margin-top: 0;
-}
-@container purge-page (min-width: 740px) {
-  .dshpp-tolerance-grid.is-quad {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }

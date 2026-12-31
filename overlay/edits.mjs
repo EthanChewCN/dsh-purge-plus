@@ -420,13 +420,13 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/index.js",
       required: true,
       find:
-        "    if (!cfg.enabled || tuning?.refusalRetry !== true || !injectAllowedNow(cfg, requestInjectionContext(ctx, options))) {\n" +
-        "      return observeProbeStream(() => next(), updateHome);\n" +
+        "    if (!cfg.enabled || tuning?.refusalRetry !== true || !injectAllowedNow(cfg, requestInjectionContext(ctx, requestOptions))) {\n" +
+        "      return observeProbeStream(forward, updateHome);\n" +
         "    }",
       replace:
         "    /* [dsh-purge-plus] Safe3 同轮拒答重抽开启时，旧版单次重试永久让位，避免两个 llm/stream 包装叠加重试与预算。 */\n" +
-        "    if (!cfg.enabled || tuning?.refusalRetry !== true || safe3RefusalResampleActive(ctx, updateHome) || !injectAllowedNow(cfg, requestInjectionContext(ctx, options))) {\n" +
-        "      return observeProbeStream(() => next(), updateHome);\n" +
+        "    if (!cfg.enabled || tuning?.refusalRetry !== true || safe3RefusalResampleActive(ctx, updateHome) || !injectAllowedNow(cfg, requestInjectionContext(ctx, requestOptions))) {\n" +
+        "      return observeProbeStream(forward, updateHome);\n" +
         "    }",
     },
     // [dsh-purge-plus] 回退引擎选 A：/dsh-purge/rewind 兼容入口改走 Safe 3.0
@@ -2190,12 +2190,6 @@ export function buildEdits(repo = resolveRepo()) {
       replace: "  const permOn = flags ? flags.permissionPatches !== false : true;\n  const permRows = rows.filter((r) => rowGroup(r) === \"permission\");\n  const permTotal = permRows.length || PERMISSION_PATCH_IDS.length;\n  const permCounts = patchGroupCounts(permRows);\n  const permApplied = permCounts.applied;\n  const permPending = permCounts.pending;\n  const permNa = permCounts.na;\n  const ctxCounts = patchGroupCounts(rows.filter((r) => rowGroup(r) === \"context\"));\n  const contextCounts = ctxCounts;\n  const ctxApplied = ctxCounts.applied;\n  const ctxNa = ctxCounts.na;",
     },
     {
-      "file": "client.js",
-      "required": true,
-      "find": "        onToggle: () => toggle(\"offStartRetry\")\n      }),\n      flags && h(Switch, {\n        on: ctxOn,",
-      "replace": "        onToggle: () => toggle(\"offStartRetry\")\n      }),\n      flags && h(Switch, {\n        on: permOn,\n        busy: busy === \"permissionPatches\",\n        label: t(\"sw.permission\"),\n        desc: t(\"sw.permission.desc\"),\n        hintTitle: t(\"sw.permission\"),\n        hint: t(\"sw.permission.hint\"),\n        chip: kind !== \"detail\" ? t(\"evidence.\" + kind) : permOn ? t(\"sw.chip.on\", {\n          n: permTotal,\n          written: permApplied,\n          pending: permPending\n        }) : t(\"sw.chip.off\", { n: permTotal }),\n        onToggle: () => toggle(\"permissionPatches\")\n      }),\n      flags && h(Switch, {\n        on: ctxOn,"
-    },
-    {
       file: "client.js",
       required: true,
       find: "function PatchGroupSwitches({ state, onSaved }) {",
@@ -2204,73 +2198,27 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: "      if (key === \"contextManagement\") {\n        setNote({ kind: \"ok\", text: t(\"sw.saved\") });\n        if (typeof onSaved === \"function\") onSaved();\n      } else {\n        setNote({\n          kind: \"ok\",\n          text: saved.offStartRetry ? t(\"tolerance.offStartOn\") : t(\"tolerance.offStartOff\", { effort: d.thinkingEffort || \"\\u2014\" })\n        });\n      }",
-      replace: "      if (key === \"contextManagement\") {\n        setNote({ kind: \"ok\", text: t(\"sw.saved\") });\n        if (typeof onSaved === \"function\") onSaved();\n      } else if (key === \"offStartRetry\") {\n        setNote({\n          kind: \"ok\",\n          text: saved.offStartRetry ? t(\"tolerance.offStartOn\") : t(\"tolerance.offStartOff\", { effort: d.thinkingEffort || \"\\u2014\" })\n        });\n      } else {\n        setNote({ kind: \"ok\", text: t(\"sw.saved\") });\n        if (typeof onSaved === \"function\") onSaved();\n      }"
+      find: "      } else if (key === \"neutralizeHostIdentity\") {\n        setNote({\n          kind: \"ok\",\n          text: saved.neutralizeHostIdentity ? t(\"tolerance.neutralizeHostIdentityOn\") : t(\"tolerance.neutralizeHostIdentityOff\")\n        });\n      } else {",
+      replace: "      } else if (key === \"neutralizeHostIdentity\") {\n        setNote({\n          kind: \"ok\",\n          text: saved.neutralizeHostIdentity ? t(\"tolerance.neutralizeHostIdentityOn\") : t(\"tolerance.neutralizeHostIdentityOff\")\n        });\n      } else if (key === \"permissionPatches\") {\n        setNote({ kind: \"ok\", text: t(\"sw.saved\") });\n        if (typeof onSaved === \"function\") onSaved();\n      } else {"
     },
     {
       file: "client.js",
       required: true,
       find: [
+        '  const ctxOn = flags ? flags.contextManagement : false;',
+        '  const retryOn = flags ? flags.refusalRetry : false;',
+        '  const offDefaultOn = flags ? flags.offDefault : false;',
         '  return h(',
-        '    "div",',
+        '    import_react.default.Fragment,',
         '    null,',
-        '    h(',
-        '      "div",',
-        '      { className: "dshpp-switches" },',
-        '      flags && h(Switch, {',
-        '        on: offStartOn,',
-        '        busy: busy === "offStartRetry",',
-        '        label: t("tolerance.offStart"),',
-        '        disabled: !!flags.offStartUnavailable,',
-        '        desc: flags.offStartUnavailable || t("tolerance.offStartDesc"),',
-        '        hintTitle: t("tolerance.offStart"),',
-        '        hint: t("tolerance.offStartHint"),',
-        '        chip: flags.offStartUnavailable ? t("tolerance.unavailable") : offStartOn ? t("maint.enabled") : t("maint.disabled"),',
-        '        effect: t("tolerance.newSessions"),',
-        '        onToggle: () => toggle("offStartRetry")',
-        '      }),',
-        '      flags && h(Switch, {',
-        '        on: permOn,',
-        '        busy: busy === "permissionPatches",',
-        '        label: t("sw.permission"),',
-        '        desc: t("sw.permission.desc"),',
-        '        hintTitle: t("sw.permission"),',
-        '        hint: t("sw.permission.hint"),',
-        '        chip: kind !== "detail" ? t("evidence." + kind) : permOn ? t("sw.chip.on", {',
-        '          n: permTotal,',
-        '          written: permApplied,',
-        '          pending: permPending',
-        '        }) : t("sw.chip.off", { n: permTotal }),',
-        '        onToggle: () => toggle("permissionPatches")',
-        '      }),',
-        '      flags && h(Switch, {',
-        '        on: ctxOn,',
-        '        busy: busy === "contextManagement",',
-        '        label: t("sw.context"),',
-        '        desc: t("sw.context.desc"),',
-        '        hintTitle: t("sw.context"),',
-        '        hint: t("sw.context.hint"),',
-        '        chip: kind !== "detail" ? t("evidence." + kind) : ctxOn ? contextCounts.total !== CONTEXT_PATCH_IDS.length ? t("evidence.unknown") : t("sw.chip.on", {',
-        '          n: contextCounts.total,',
-        '          written: contextCounts.applied,',
-        '          pending: contextCounts.pending',
-        '        }) + (contextCounts.issues ? " \\xB7 " + t("health.verdict.issues", { n: contextCounts.issues }) : "") : t("sw.chip.off", { n: CONTEXT_PATCH_IDS.length }),',
-        '        effect: t("tolerance.applyRestart"),',
-        '        onToggle: () => toggle("contextManagement")',
-        '      })',
-        '    ),',
-        '    note ? h(',
-        '      "p",',
-        '      {',
-        '        className: "dshpp-sw-note" + (note.kind === "error" ? " is-bad" : ""),',
-        '        role: "status"',
-        '      },',
-        '      note.text',
-        '    ) : null',
-        '  );',
-        '}',
+        '    flags && h(Switch, {',
+        '      on: retryOn,',
       ].join("\n"),
       replace: [
+        '  const ctxOn = flags ? flags.contextManagement : false;',
+        '  const retryOn = flags ? flags.refusalRetry : false;',
+        '  const offDefaultOn = flags ? flags.offDefault : false;',
+        '  /* [dsh-purge-plus] 权限总闸独立分组：group="permission" 只渲染权限开关，其余渲染上游会话容错开关。 */',
         '  const permissionSwitch = flags && h(Switch, {',
         '        on: permOn,',
         '        busy: busy === "permissionPatches",',
@@ -2285,42 +2233,10 @@ export function buildEdits(repo = resolveRepo()) {
         '        }) : t("sw.chip.off", { n: permTotal }),',
         '        onToggle: () => toggle("permissionPatches")',
         '      });',
-        '  const toleranceSwitches = h(',
-        '    "div",',
-        '    { className: "dshpp-switches" },',
-        '      flags && h(Switch, {',
-        '        on: offStartOn,',
-        '        busy: busy === "offStartRetry",',
-        '        label: t("tolerance.offStart"),',
-        '        disabled: !!flags.offStartUnavailable,',
-        '        desc: flags.offStartUnavailable || t("tolerance.offStartDesc"),',
-        '        hintTitle: t("tolerance.offStart"),',
-        '        hint: t("tolerance.offStartHint"),',
-        '        chip: flags.offStartUnavailable ? t("tolerance.unavailable") : offStartOn ? t("maint.enabled") : t("maint.disabled"),',
-        '        effect: t("tolerance.newSessions"),',
-        '        onToggle: () => toggle("offStartRetry")',
-        '      }),',
-        '      /* [dsh-purge-plus] 权限总闸已移到独立分组；这里只保留会话容错两卡。 */',
-        '      flags && h(Switch, {',
-        '        on: ctxOn,',
-        '        busy: busy === "contextManagement",',
-        '        label: t("sw.context"),',
-        '        desc: t("sw.context.desc"),',
-        '        hintTitle: t("sw.context"),',
-        '        hint: t("sw.context.hint"),',
-        '        chip: kind !== "detail" ? t("evidence." + kind) : ctxOn ? contextCounts.total !== CONTEXT_PATCH_IDS.length ? t("evidence.unknown") : t("sw.chip.on", {',
-        '          n: contextCounts.total,',
-        '          written: contextCounts.applied,',
-        '          pending: contextCounts.pending',
-        '        }) + (contextCounts.issues ? " \\xB7 " + t("health.verdict.issues", { n: contextCounts.issues }) : "") : t("sw.chip.off", { n: CONTEXT_PATCH_IDS.length }),',
-        '        effect: t("tolerance.applyRestart"),',
-        '        onToggle: () => toggle("contextManagement")',
-        '      })',
-        '  );',
-        '  return h(',
+        '  if (group === "permission") return h(',
         '    "div",',
         '    null,',
-        '    group === "permission" ? permissionSwitch : toleranceSwitches,',
+        '    permissionSwitch,',
         '    note ? h(',
         '      "p",',
         '      {',
@@ -2330,7 +2246,11 @@ export function buildEdits(repo = resolveRepo()) {
         '      note.text',
         '    ) : null',
         '  );',
-        '}',
+        '  return h(',
+        '    import_react.default.Fragment,',
+        '    null,',
+        '    flags && h(Switch, {',
+        '      on: retryOn,',
       ].join("\n")
     },
     {
@@ -2592,12 +2512,6 @@ export function buildEdits(repo = resolveRepo()) {
         '        "section",',
         '        { className: "dshpp-tolerance" },',
       ].join("\n")
-    },
-    {
-      file: "client.js",
-      required: true,
-      find: 'className: "dshpp-tolerance-grid" + (readSettings && !scoped ? " is-triple" : "")',
-      replace: 'className: "dshpp-tolerance-grid" + (readSettings && !scoped ? " is-quad" : "")'
     },
     {
       file: "client.js",
@@ -6431,8 +6345,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "client.js",
       required: true,
-      find: "        }) + (contextCounts.issues ? \" \\xB7 \" + t(\"health.verdict.issues\", { n: contextCounts.issues }) : \"\")",
-      replace: "        }) + (ctxNa ? \" \\xB7 \" + t(\"sw.chip.na\", { n: ctxNa }) : \"\") + (contextCounts.issues ? \" \\xB7 \" + t(\"health.verdict.issues\", { n: contextCounts.issues }) : \"\")",
+      find: "      }) + (contextCounts.issues ? \" \\xB7 \" + t(\"health.verdict.issues\", { n: contextCounts.issues }) : \"\")",
+      replace: "      }) + (ctxNa ? \" \\xB7 \" + t(\"sw.chip.na\", { n: ctxNa }) : \"\") + (contextCounts.issues ? \" \\xB7 \" + t(\"health.verdict.issues\", { n: contextCounts.issues }) : \"\")",
     },
     // ── 面板里的「发行记录」「源码」仍指上游仓库 ──────────────────────
     // 用户点「发行记录」被送到 kingcharleslzy-ai/dsh-purge —— 那是社区版的发行页，
@@ -8034,32 +7948,39 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/refusal-retry.js",
       required: true,
       find:
-        "  const noteRetry = (text, attempt, provider = false) => {\n" +
+        "  const noteRetry = (text, attempt, provider = false, extra = null) => {\n" +
         "    const frame = frameName(attempt, frames[attempt - 1]);\n" +
         "    const chars = text.length;\n" +
-        "    try { onRetry?.({ chars, attempt, frame }); } catch { /* diagnostics only */ }\n" +
+        "    try { onRetry?.({ chars, attempt, frame, ...(extra?.reason ? { reason: extra.reason } : {}) }); } catch { /* diagnostics only */ }\n" +
         "    audit(\"refusal_retry\", {\n" +
         "      chars,\n" +
         "      match: text ? refusalMatchIndex(text) : -1,\n" +
         "      attempt,\n" +
         "      frame,\n" +
         "      ...(provider ? { reason: \"provider_refusal\" } : {}),\n" +
+        "      ...(extra?.reason ? { reason: extra.reason } : {}),\n" +
+        "      ...(Number.isFinite(extra?.reasoningChars) ? { reasoning_chars: extra.reasoningChars } : {}),\n" +
+        "      ...(Number.isFinite(extra?.reasoningMatch) ? { reasoning_match: extra.reasoningMatch } : {}),\n" +
         "      ...([\"off\", \"low\", \"medium\", \"high\", \"max\"].includes(retryEffort) ? { reasoning_effort: retryEffort } : {}),\n" +
         "    });\n" +
         "  };\n",
       replace:
-        "  const noteRetry = (text, attempt, provider = false) => {\n" +
+        "  const noteRetry = (text, attempt, provider = false, extra = null) => {\n" +
         "    const frame = frameName(attempt, frames[attempt - 1]);\n" +
         "    const chars = text.length;\n" +
         "    const nextBase = frames[attempt - 1] === \"seed\" ? withSeedPrime(withNudge(options, RETRY_NUDGE)) : withNudge(options, frames[attempt - 1]);\n" +
-        "    const nextRetryAppliesEffort = [\"off\", \"low\", \"medium\", \"high\", \"max\"].includes(retryEffort) && withTextOnlyRetry(nextBase, retryEffort) !== nextBase;\n" +
-        "    try { onRetry?.({ chars, attempt, frame }); } catch { /* diagnostics only */ }\n" +
+        "    const nextEffort = typeof nextBase.reasoningEffort === \"string\" ? nextBase.reasoningEffort.trim().toLowerCase() : \"\";\n" +
+        "    const nextRetryAppliesEffort = [\"off\", \"low\", \"medium\", \"high\", \"max\"].includes(retryEffort) && withTextOnlyRetry(nextBase, retryEffort) !== nextBase && nextEffort !== retryEffort;\n" +
+        "    try { onRetry?.({ chars, attempt, frame, ...(extra?.reason ? { reason: extra.reason } : {}) }); } catch { /* diagnostics only */ }\n" +
         "    audit(\"refusal_retry\", {\n" +
         "      chars,\n" +
         "      match: text ? refusalMatchIndex(text) : -1,\n" +
         "      attempt,\n" +
         "      frame,\n" +
         "      ...(provider ? { reason: \"provider_refusal\" } : {}),\n" +
+        "      ...(extra?.reason ? { reason: extra.reason } : {}),\n" +
+        "      ...(Number.isFinite(extra?.reasoningChars) ? { reasoning_chars: extra.reasoningChars } : {}),\n" +
+        "      ...(Number.isFinite(extra?.reasoningMatch) ? { reasoning_match: extra.reasoningMatch } : {}),\n" +
         "      ...(nextRetryAppliesEffort ? { reasoning_effort: retryEffort } : {}),\n" +
         "    });\n" +
         "  };\n",
@@ -8075,7 +7996,7 @@ export function buildEdits(repo = resolveRepo()) {
         "    TRAILING_HOST_REMINDER_KINDS.has(message.source?.kind)\n" +
         "  ) return false;\n",
       replace:
-        "const USER_SOURCE_KINDS = new Set([\"user\", \"retry\", \"user-rpc\"]);\n" +
+        "const USER_SOURCE_KINDS = new Set([\"user\", \"retry\", \"user-rpc\", \"agent-message\", \"subagent-settled\"]); // 1.9.12：agent-message / subagent-settled 为上游新增的纯文本 relay 来源\n" +
         "function plainUserText(message) {\n" +
         "  const sourceKind = message?.source?.kind;\n" +
         "  if (\n" +
@@ -8634,8 +8555,8 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/index.js",
       required: true,
-      find: "import { offStartState, readTuning, setOffStartRetry, writeThinkingEffort, writeTuning } from \"./tuning.js?settings=664\";",
-      replace: "import { offStartState, readTuning, rescueTuningPatch, setOffStartRetry, writeThinkingEffort, writeTuning } from \"./tuning.js?settings=664\";",
+      find: "import { offStartState, readTuning, setOffDefault, setOffStartRetry, writeTuning } from \"./tuning.js?settings=709\";",
+      replace: "import { offStartState, readTuning, rescueTuningPatch, setOffDefault, setOffStartRetry, writeTuning } from \"./tuning.js?settings=709\";",
     },
     {
       file: "lib/index.js",

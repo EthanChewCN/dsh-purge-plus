@@ -190,6 +190,13 @@
       "tarballBytes": 2704477,
       "contentDigest": "3497ae30270629aaca8ee3892ff4250a5dec64b6ddf4938f1115142407d819aa",
       "note": "2026-12-30 实测：正式 Release API 标 tag v1.9.11（published_at 2026-12-30T12:11:23Z），非草稿非预发布；GitHub API digest、SHA256SUMS.txt 与本地 shasum 一致；486 个文件，contentDigest 由 scripts/content-digest.mjs 实算；修复技能保存保留配套附件与原子替换、鸿蒙内嵌核心就地回滚、Windows windowsHide 可见性，并同步英文诊断词条。"
+    },
+    "dsh-purge-community@1.9.12": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.12/dsh-purge-community-1.9.12.tgz",
+      "tarballSha256": "47d6cd657e8e694819e752ceba9c3ee4f8f9a3b9088dc84a66423e2c9473410a",
+      "tarballBytes": 2712165,
+      "contentDigest": "f7c189701b38946364c9151c567e1c16b03b37b83b1ad6de93f9603826c16a8b",
+      "note": "2026-12-31 实测：正式 Release API 标 tag v1.9.12（published_at 2026-12-31T11:28:02Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 487 个文件，contentDigest 由 scripts/content-digest.mjs 实算；新增思考链早停（reasoningStop 默认开）、拒答重试尾巴修复（G1–G3）、sdk-preset plan 软化（G4）与默认关闭的去宿主指纹（neutralizeHostIdentity），并更新官方安装器摘要。"
     }
   },
   "reference": {
@@ -385,6 +392,12 @@
       "tag": "v1.9.11",
       "commit": "ebe53f9fc05f99ffa7b28057f86523ce20c41c4f",
       "note": "2026-12-30 经 GitHub Release API 与 git ls-remote 核对；annotated tag 对象 9b6fa3031fda1041f5f4e84bd69939aeffd4cdc0 解引用为 ebe53f9fc05f99ffa7b28057f86523ce20c41c4f；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.12": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.12",
+      "commit": "9faa6c9542ca72d063764e668f178d38e610176b",
+      "note": "2026-12-31 经 GitHub Release API 与 annotated tag 对象 7a6b9e73b8a8a7be403b8e0b298b0cb2816f9462 解引用核对；解引用 commit 与 master HEAD 一致；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {
