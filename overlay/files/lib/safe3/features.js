@@ -80,7 +80,8 @@ export function safe3Log(ctx, name, data) {
 export function safe3RefusalResampleActive(ctx, home) {
   const controller = safe3State(ctx)?.controllers?.["refusal-resample"];
   if (!controller || controller.supported === false) return false;
-  return loadRefusalResampleSettings(home || safe3Home()).enabled !== false;
+  const settings = loadRefusalResampleSettings(home || safe3Home());
+  return settings.enabled !== false && settings.resampleMax > 0;
 }
 
 export function installSafe3Features(ctx, cfg = {}) {

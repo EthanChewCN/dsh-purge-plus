@@ -33,6 +33,15 @@ export const DEFAULT_THINKING_EFFORT = Object.freeze({
 
 export const EFFORT_LEVELS = Object.freeze(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
+/** Auto-orchestration only lowers an explicit user level; never raises it. */
+function canLower(requested, target) {
+  if (requested === null || requested === undefined) return true;
+  const from = EFFORT_LEVELS.indexOf(String(requested).toLowerCase());
+  const to = EFFORT_LEVELS.indexOf(String(target || "").toLowerCase());
+  if (from < 0 || to < 0) return false;
+  return to < from;
+}
+
 const REFUSAL_TURN_TTL_MS = 10 * 60 * 1000;
 const SESSION_STATE_CAP = 200;
 const DECISION_HISTORY_CAP = 24;
@@ -253,7 +262,7 @@ export function decideEffort({ options, events, state, settings, subagent = fals
   const base = { requested, purpose, effort: null, trigger: "user-selection", reason: "" };
   if (!cfg.enabled) return { ...base, trigger: "disabled" };
   if (purpose === "compaction") {
-    return cfg.compactionLow
+    return cfg.compactionLow && canLower(requested, cfg.low)
       ? { ...base, effort: cfg.low, trigger: "compaction", reason: "compaction-summary" }
       : { ...base, trigger: "compaction-low-off" };
   }
@@ -273,7 +282,7 @@ export function decideEffort({ options, events, state, settings, subagent = fals
     const ended = turnEndedAfter(list, refusal.markSeq);
     if (expired || ended) {
       clearRefusalTurn = true;
-    } else if (cfg.refusalTurnLow) {
+    } else if (cfg.refusalTurnLow && canLower(requested, cfg.low)) {
       return {
         ...base,
         effort: cfg.low,
@@ -287,7 +296,7 @@ export function decideEffort({ options, events, state, settings, subagent = fals
   const firstEffects = clearRefusalTurn ? { clearRefusalTurn: true } : undefined;
   if (cfg.firstSendsLow > 0) {
     const sends = countHumanSends(list);
-    if (sends > 0 && sends <= cfg.firstSendsLow) {
+    if (sends > 0 && sends <= cfg.firstSendsLow && canLower(requested, cfg.low)) {
       return {
         ...base,
         effort: cfg.low,
@@ -300,7 +309,7 @@ export function decideEffort({ options, events, state, settings, subagent = fals
 
   // ③ 压缩后第一条主回复 → low 一次。
   const post = st.postCompaction;
-  if (post?.active && !post.lowUsed && cfg.postCompactionLow) {
+  if (post?.active && !post.lowUsed && cfg.postCompactionLow && canLower(requested, cfg.low)) {
     return {
       ...base,
       effort: cfg.low,

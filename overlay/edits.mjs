@@ -2513,6 +2513,50 @@ export function buildEdits(repo = resolveRepo()) {
         '        { className: "dshpp-tolerance" },',
       ].join("\n")
     },
+    // [dsh-purge-plus] 0.3.0: the unified runtime-policy panel replaces the
+    // legacy permission/tolerance/hooks/safe3 status controls.
+    {
+      file: "client.js",
+      required: true,
+      find: [
+        '      page === "status" && !limited && readSettings && !scoped && h(',
+        '        "section",',
+        '        { className: "dshpp-permission" },',
+        '        h(',
+        '          "div",',
+        '          { className: "dshpp-tolerance-head" },',
+        '          h("strong", null, t("permission.title")),',
+        '          h("span", null, t("permission.subtitle"))',
+        '        ),',
+        '        h(PatchGroupSwitches, { state: s, onSaved: refreshStatus, group: "permission" })',
+        '      ),',
+        '      /* [dsh-purge-plus] 权限总闸独立于会话容错。 */',
+        '      page === "status" && !limited && h(',
+        '        "section",',
+        '        { className: "dshpp-tolerance" },',
+        '        h(',
+        '          "div",',
+        '          { className: "dshpp-tolerance-head" },',
+        '          h("strong", null, t("tolerance.title")),',
+        '          h("span", null, t("tolerance.subtitle"))',
+        '        ),',
+        '        h(',
+        '          "div",',
+        '          { className: "dshpp-tolerance-grid" },',
+        '          readSettings && h(PatchGroupSwitches, {',
+        '            key: JSON.stringify([s?.draft_namespace, scoped, refreshKey]),',
+        '            state: s,',
+        '            onSaved: refreshStatus',
+        '          }),',
+        '          h(CompactionGuardSection, {',
+        '            active,',
+        '            namespace: s?.draft_namespace ?? null',
+        '          })',
+        '        )',
+        '      ),',
+      ].join("\n"),
+      replace: '      /* [dsh-purge-plus] 0.3.0 unified runtime-policy panel renders below. */'
+    },
     {
       file: "client.js",
       required: true,
@@ -5972,7 +6016,7 @@ export function buildEdits(repo = resolveRepo()) {
         '      const disposeRoutes = () => {',
       replace:
         '      }, "dsh-purge-plus: prompt-enhance");\n' +
-        '      registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSettings, readJsonBody, sendJson }); // [dsh-purge-plus] safe3 settings/history\n' +
+        '      registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSettings, profileDir, readJsonBody, sendJson }); // [dsh-purge-plus] safe3 settings/history + runtime policy\n' +
         '      const disposeRoutes = () => {',
     },
     // [dsh-purge-plus] 保存提示词时自动留一份快照（Safe 3.0 prompt-history）。

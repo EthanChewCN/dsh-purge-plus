@@ -28,8 +28,9 @@ import {
 } from "./features.js";
 import { testEscapeText } from "./escape.js";
 import { listSnapshots, readSnapshot, saveSnapshot, deleteSnapshot } from "./prompt-history.js";
+import { readPolicy, applyPolicyChange } from "../runtime-policy.js";
 
-export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSettings, readJsonBody, sendJson }) {
+export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSettings, profileDir, readJsonBody, sendJson }) {
   if (typeof registerPluginRoute !== "function") return;
   const home = () => homeForSettings || safe3Home();
 
@@ -225,4 +226,35 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
       }
     },
   }, "dsh-purge-plus: safe3 prompt history");
+
+  // Unified runtime-policy seam for the 0.3.0 status page. Legacy routes above
+  // stay as compatibility adapters until the old cards are fully retired.
+  registerPluginRoute({
+    kind: "exact",
+    path: "/dsh-purge-plus/policy",
+    handler: async (request, response) => {
+      const h = home();
+      try {
+        if (!h) {
+          sendJson(response, 500, { ok: false, error: "未定位 DSH 数据目录" });
+          return;
+        }
+        const options = { profile: profileDir, config: cfg, ctx };
+        if (request.method === "GET") {
+          sendJson(response, 200, readPolicy(h, ctx, options));
+          return;
+        }
+        if (request.method === "POST") {
+          const body = await readJsonBody(request);
+          const result = applyPolicyChange(h, { id: body?.id, value: body?.value }, options);
+          sendJson(response, result.ok ? 200 : 400, result);
+          return;
+        }
+        response.writeHead(405, { allow: "GET, POST" });
+        response.end();
+      } catch (error) {
+        sendJson(response, 500, { ok: false, error: String(error?.message || error) });
+      }
+    },
+  }, "dsh-purge-plus: runtime policy");
 }

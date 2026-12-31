@@ -1083,17 +1083,15 @@ const SNIPPETS = [
     src: "rewind-ui.js",
   },
   {
-    file: "client.js", dialect: "panel", what: "Safe 3.0 增强设置组件",
+    file: "client.js", dialect: "panel", what: "0.3.0 统一运行策略组件",
     anchor: "function HooksDenySection({ onSaved }) {", mode: "before",
-    src: "safe3-settings.js",
+    src: "runtime-policy-panel.js",
   },
   {
-    file: "client.js", dialect: "panel", what: "Safe 3.0 增强设置入口",
+    file: "client.js", dialect: "panel", what: "0.3.0 统一运行策略入口",
     anchor: 'page === "status" && !limited && readSettings && !scoped && h(HooksDenySection, { onSaved: refreshStatus }),',
     mode: "replace",
-    text:
-      'page === "status" && !limited && readSettings && !scoped && h(HooksDenySection, { onSaved: refreshStatus }),\n' +
-      '      page === "status" && !limited && readSettings && !scoped && h(Safe3SettingsSection, { onSaved: refreshStatus }),',
+    text: 'page === "status" && !limited && readSettings && !scoped && h(RuntimePolicySection, { onSaved: refreshStatus }),',
   },
   {
     file: "client.js", dialect: "panel", what: "全量 UI 本地化词表与渲染包装",

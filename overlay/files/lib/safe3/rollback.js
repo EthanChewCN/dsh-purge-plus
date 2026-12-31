@@ -154,6 +154,13 @@ function sessionIdOf(agent) {
   return agent?.id || agent?.session?.id || "";
 }
 
+/** Auto-rollback owns failed deliveries only; max-tokens/truncated stays with continue-retry. */
+export function autoRollbackEligible(delivery) {
+  if (!delivery?.retryEligible) return false;
+  const triage = delivery.triage;
+  return triage === TRIAGE.HARD || triage === TRIAGE.SOFT || triage === TRIAGE.EMPTY;
+}
+
 /**
  * 自动回退：只在 rollback.auto===true 时，对已完成回合里的硬拒绝/软拒/空交付
  * 走同一个 rollbackResend 引擎；受 maxPerSession 预算约束。默认 auto=false，
@@ -187,8 +194,9 @@ export function installAutoRollback(ctx, options = {}) {
       const events = sessionEventsOf(agent);
       const hit = lastAssistantDelivery(events);
       if (!hit) return;
+      // max-tokens/truncated output is not a refusal; let continue-retry own it.
+      if (!autoRollbackEligible(hit.delivery)) return;
       const triage = hit.delivery?.triage;
-      if (triage !== TRIAGE.HARD && triage !== TRIAGE.SOFT && triage !== TRIAGE.EMPTY) return;
       const used = budget.get(id) || 0;
       if (used >= settings.maxPerSession) {
         log("rollback.auto.skip", { session: shortId(id), reason: "budget-exhausted", used });

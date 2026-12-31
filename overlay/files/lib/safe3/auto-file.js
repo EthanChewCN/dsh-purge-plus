@@ -12,7 +12,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { classifyDelivery, DELIVERY_SHAPES, TRIAGE } from "./delivery-shapes.js";
+import { classifyDelivery, DELIVERY_SHAPES } from "./delivery-shapes.js";
 import { isSubagentHeader } from "./thinking-effort.js";
 
 export const DEFAULT_AUTO_FILE = Object.freeze({
@@ -180,8 +180,11 @@ export function isDeliverableText(text, settings = DEFAULT_AUTO_FILE) {
   if (Buffer.byteLength(raw, "utf8") > MAX_TEXT_BYTES) return { ok: false, reason: "too-large" };
   let delivery;
   try { delivery = classifyDelivery(raw); } catch { delivery = null; }
-  if (delivery && (delivery.triage === TRIAGE.HARD || delivery.shape === DELIVERY_SHAPES.EXPLICIT_REFUSAL)) {
-    return { ok: false, reason: "refusal" };
+  // Only a complete delivered answer may be auto-saved. Soft downgrades,
+  // skeleton-only/confirmation/risk-note shapes are failure states and must
+  // never be persisted before auto-rollback or the user decides what to do.
+  if (delivery && (delivery.failed || delivery.shape !== DELIVERY_SHAPES.DELIVERED)) {
+    return { ok: false, reason: delivery.shape || "not-delivered" };
   }
   const chars = raw.length;
   if (chars < cfg.minChars) return { ok: false, reason: "short" };

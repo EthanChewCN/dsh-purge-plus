@@ -9,24 +9,31 @@
 
 ## Current phase
 
-P0 baseline + plan complete; entering P1 runtime-policy read-only inventory.
+P1/P2 runtime-policy seam implemented and contract-tested; unified UI panel injected. Next: route/UI real-host verification, then tests/docs restructure.
 
 ## Progress
 
 | Phase | Status | Evidence |
 |---|---|---|
-| P0 baseline/ADR/plan | done | branch `refactor/0.3.0`; docs/refactor/23 & 24 written |
-| P1 policy read-only | in progress | inventorying routes/settings/UI |
-| P2 policy writes/guards | pending | |
-| P3 unified UI | pending | |
-| P4 tests migration | pending | |
+| P0 baseline/ADR/plan | done | branch `refactor/0.3.0`; docs/refactor/23 & 24 written; commit 916faf1 |
+| P1 policy read-only | done | `overlay/files/lib/runtime-policy.js` readPolicy + 29 capabilities |
+| P2 policy writes/guards | done | applyPolicyChange, exclusive refusal engine, dependencies, resampleMax/thinking/auto-file/rollback guards |
+| P3 unified UI | in progress | `runtime-policy-panel.js` injected; old status cards removed from render; build syntax OK |
+| P4 tests migration | in progress | `test/contract/runtime-policy.test.mjs` 9/9; old tests still passing |
 | P5 docs restructure | pending | |
 | P6 upstream workflow | pending | |
 | P7 final verification | pending | |
 
 ## Next step
 
-Build capability registry and `readPolicy()` from existing settings files; add reconciliation tests against legacy endpoints without changing behavior.
+Verify `/dsh-purge-plus/policy` route and unified panel against a temporary host; then migrate test/doc structure and upstream workflow.
+
+## Evidence
+
+- `node --test test/contract/runtime-policy.test.mjs`: 9 pass / 0 fail
+- `node scripts/test-safe3-parity.mjs`: 105 pass / 0 fail
+- `node scripts/test-community-1912.mjs`: 144 pass / 0 fail
+- `node scripts/build.mjs`: syntax + 880 edits OK; packaging stops only because existing `dist/dsh-purge-plus-0.2.5.tgz` is from the pre-refactor package (version bump pending)
 
 ## Resume checklist
 
