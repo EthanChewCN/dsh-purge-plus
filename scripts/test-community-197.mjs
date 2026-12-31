@@ -26,6 +26,7 @@ const user = (text) => ({ role: "user", content: text });
 async function collect(iter) { const out = []; for await (const chunk of iter) out.push(chunk); return out; }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
+const repoVersion = JSON.parse(fs.readFileSync(path.join(HERE, "..", "overlay", "repo.json"), "utf8")).version;
 const refusal = await import(path.join(PKG, "lib/refusal-retry.js"));
 const presetCompat = await import(path.join(PKG, "lib/preset-compat.js"));
 
@@ -78,7 +79,7 @@ const workflowDefinition = () => ({
 section("[1] 基座与 1.9.10 新增保护面");
 {
   eq(pkg.plus?.base?.version, "1.9.12", "plus.base 指向 Community 1.9.12");
-  eq(pkg.version, "0.3.0", "正式版本为 0.3.0");
+  eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
   const expected = "3abfd95b6d95880a3b7c103137274cef68b32cc317ab45481b842a8c83ff24dc";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
   eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.12");

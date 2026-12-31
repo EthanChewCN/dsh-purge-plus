@@ -48,6 +48,13 @@ assert(fs.existsSync(path.join(pkgRoot, "lib", "safe3", "routes.js")), "safe3/ro
 const client = fs.readFileSync(path.join(pkgRoot, "client.js"), "utf8");
 assert(client.includes("RuntimePolicySection"), "client.js missing RuntimePolicySection");
 assert(client.includes("/dsh-purge-plus/policy"), "client.js missing unified policy endpoint");
+assert(client.includes("dshpp-policy-summary") && client.includes("dshpp-policy-caps"), "client.js missing responsive policy grid");
+assert(client.includes("dshpp-policy-pill") && client.includes("background: #2563eb"), "client.js missing deep-blue policy dots");
+assert(client.includes("Safe 版同轮重抽") && client.includes("Community 版单次重试"), "client.js missing readable refusal engine labels");
+assert(!client.includes("需要 refusal.engine="), "client.js still exposes raw refusal.engine requirement ids");
+const policyLib = fs.readFileSync(path.join(pkgRoot, "lib", "runtime-policy.js"), "utf8");
+assert(policyLib.includes("REFUSAL_ENGINE_LABELS") && policyLib.includes("需开启“") && policyLib.includes("需选择："), "runtime-policy.js missing readable requirement labels");
+assert(!policyLib.includes("需要先开启 ${req}") && !policyLib.includes("需要 ${eq[0]}=${eq[1]}"), "runtime-policy.js still exposes raw requirement ids");
 assert(!client.includes("h(Safe3SettingsSection"), "client.js still renders legacy Safe3SettingsSection");
 assert(!fs.existsSync(path.join(pkgRoot, "test")), "test directory must not ship in package");
 console.log(`  package ${pkg.name}@${pkg.version}, tgz present, unified policy panel present`);

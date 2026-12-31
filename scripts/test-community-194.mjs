@@ -25,6 +25,7 @@ const sys = (text) => ({ role: "system", content: [{ type: "text", text }] });
 async function collect(iter) { const out = []; for await (const chunk of iter) out.push(chunk); return out; }
 
 const pkg = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
+const repoVersion = JSON.parse(fs.readFileSync(path.join(HERE, "..", "overlay", "repo.json"), "utf8")).version;
 const refusal = await import(path.join(PKG, "lib/refusal-retry.js"));
 const drift = await import(path.join(PKG, "lib/runtime-drift.mjs"));
 const atomic = await import(path.join(PKG, "lib/atomic-writers.js"));
@@ -35,7 +36,7 @@ const guard = await import(path.join(PKG, "lib/web-restart-guard.mjs"));
 section("[1] 基座、模块与新增保护面");
 {
   eq(pkg.plus?.base?.version, "1.9.12", "plus.base 指向 Community 1.9.12");
-  eq(pkg.version, "0.3.0", "正式版本为 0.3.0");
+  eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
   eq(pkg.plus?.dshCompat?.claim, "verified", "0.4.0-rc.2 正式声明 claim=verified");
   eq(pkg.dsh?.compatibility?.dshReleases?.["0.4.0-rc.2"], "compatible", "dshReleases 登记 0.4.0-rc.2 compatible");
   ok(pkg.plus?.dshCompat?.verifiedOn?.includes("DSH 0.4.0-rc.2 live verification on 2026-12-30"), "verifiedOn 记录 0.4.0-rc.2 实机验收日期");

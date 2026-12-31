@@ -40,7 +40,9 @@ test("readPolicy exposes unified groups, defaults, and summary", () => withHome(
   assert.equal(p.capabilities["thinking.low"].value, "low");
   assert.equal(p.capabilities["rollback.auto"].value, false);
   assert.equal(p.capabilities["autoFile.enabled"].value, true);
-  assert.match(p.summary.join("\n"), /拒答重试：Safe3 同轮重抽（4 次）/);
+  assert.match(p.summary.join("\n"), /拒答重试：Safe 版同轮重抽（4 次）/);
+  assert.equal(p.capabilities["rollback.maxPerSession"].disabledReason, "需开启“自动回退”");
+  assert.equal(p.capabilities["refusal.reasoningStop"].disabledReason, "拒答重试引擎需选择：Community 版单次重试");
 }));
 
 test("refusal engine is one exclusive slot and writes both legacy stores", () => withHome((home) => {
@@ -49,12 +51,16 @@ test("refusal engine is one exclusive slot and writes both legacy stores", () =>
   assert.equal(r.state.capabilities["refusal.engine"].value, "community");
   assert.equal(r.state.capabilities["refusal.reasoningStop"].disabled, false);
   assert.equal(r.state.capabilities["refusal.stagedFrames"].disabled, true);
+  assert.equal(r.state.capabilities["refusal.stagedFrames"].disabledReason, "拒答重试引擎需选择：Safe 版同轮重抽");
+  assert.match(r.state.summary.join("\n"), /拒答重试：Community 版单次重试/);
 
   r = policy.applyPolicyChange(home, { id: "refusal.engine", value: "safe3" }, {});
   assert.equal(r.ok, true);
   assert.equal(r.state.capabilities["refusal.engine"].value, "safe3");
   assert.equal(r.state.capabilities["refusal.stagedFrames"].disabled, false);
   assert.equal(r.state.capabilities["refusal.reasoningStop"].disabled, true);
+  assert.equal(r.state.capabilities["refusal.reasoningStop"].disabledReason, "拒答重试引擎需选择：Community 版单次重试");
+  assert.match(r.state.summary.join("\n"), /拒答重试：Safe 版同轮重抽（4 次）/);
 
   r = policy.applyPolicyChange(home, { id: "refusal.engine", value: "off" }, {});
   assert.equal(r.ok, true);
@@ -67,17 +73,17 @@ test("dependent options reject illegal writes", () => withHome((home) => {
   assert.equal(r.ok, true);
   r = policy.applyPolicyChange(home, { id: "refusal.stagedFrames", value: false }, {});
   assert.equal(r.ok, false);
-  assert.match(r.error, /Safe3 同轮重抽/);
+  assert.equal(r.error, "拒答重试引擎需选择：Safe 版同轮重抽");
 
   r = policy.applyPolicyChange(home, { id: "rollback.maxPerSession", value: 3 }, {});
   assert.equal(r.ok, false);
-  assert.match(r.error, /rollback\.auto/);
+  assert.equal(r.error, "需开启“自动回退”");
 
   r = policy.applyPolicyChange(home, { id: "history.enabled", value: false }, {});
   assert.equal(r.ok, true);
   r = policy.applyPolicyChange(home, { id: "history.refusalDrop", value: false }, {});
   assert.equal(r.ok, false);
-  assert.match(r.error, /history\.enabled/);
+  assert.equal(r.error, "需开启“历史清洗”");
 }));
 
 test("enum and numeric bounds are enforced", () => withHome((home) => {

@@ -24,6 +24,7 @@ const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 const rm = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 const pkg = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
+const repoVersion = JSON.parse(fs.readFileSync(path.join(HERE, "..", "overlay", "repo.json"), "utf8")).version;
 const refusal = await import(path.join(PKG, "lib/refusal-retry.js"));
 const identity = await import(path.join(PKG, "lib/identity.js"));
 const tuning = await import(path.join(PKG, "lib/tuning.js"));
@@ -39,7 +40,7 @@ const collect = async (iter) => { const out = []; for await (const c of iter) ou
 section("[1] 基座、版本与官方安装器摘要");
 {
   eq(pkg.plus?.base?.version, "1.9.12", "plus.base 指向 Community 1.9.12");
-  eq(pkg.version, "0.3.0", "正式版本为 0.3.0");
+  eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
   const expected = "3abfd95b6d95880a3b7c103137274cef68b32cc317ab45481b842a8c83ff24dc";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
   eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.12");

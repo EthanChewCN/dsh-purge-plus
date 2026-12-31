@@ -33,6 +33,11 @@ const COMPACTION_MODES = ["off", "observe", "fallback"];
 const NOTATION_MODES = ["auto", "plain", "topic", "index", "gloss", "raw"];
 const THINKING_LOW_LEVELS = ["off", "minimal", "low", "medium"];
 const ROLLBACK_MODES = ["round", "step"];
+const REFUSAL_ENGINE_LABELS = {
+  safe3: "Safe 版同轮重抽",
+  community: "Community 版单次重试",
+  off: "关闭",
+};
 
 function requireHome(home) {
   if (!home || typeof home !== "string") throw new Error("未定位 DSH 数据目录");
@@ -184,7 +189,7 @@ function buildCapabilities(home, ctx, options = {}) {
   // ③ Failure recovery
   add("refusal.engine", "recovery", "拒答重试引擎", "select", refusal.engine, {
     effect: "next-turn", options: REFUSAL_ENGINES, exclusiveGroup: "refusal-engine",
-    description: "同一请求只能有一个重试 owner：Safe3 同轮重抽 / 旧版单次重试 / 关闭。",
+    description: "同一请求只能有一个重试 owner：Safe 版同轮重抽 / Community 版单次重试 / 关闭。",
   });
   add("refusal.stagedFrames", "recovery", "四段换框重抽", "switch", refusal.safe3.stagedFrames !== false, {
     effect: "next-turn", advanced: true, requires: ["refusal.engine=safe3"], description: "Safe3 重抽时按四段框架换写法。",
@@ -245,11 +250,17 @@ function disabledReasonFor(cap, caps) {
   for (const req of cap.requires || []) {
     const eq = String(req).split("=");
     if (eq.length === 2) {
-      const target = caps[eq[0]];
-      if (!target || String(target.value) !== eq[1]) return `需要 ${eq[0]}=${eq[1]}`;
+      const [id, expected] = eq;
+      const target = caps[id];
+      if (!target || String(target.value) !== expected) {
+        if (id === "refusal.engine") {
+          return `${target ? target.title : id}需选择：${REFUSAL_ENGINE_LABELS[expected] || expected}`;
+        }
+        return `需选择“${target ? target.title : id}”：${expected}`;
+      }
     } else {
       const target = caps[req];
-      if (!target || !target.value) return `需要先开启 ${req}`;
+      if (!target || !target.value) return `需开启“${target ? target.title : req}”`;
     }
   }
   return "";
@@ -257,8 +268,8 @@ function disabledReasonFor(cap, caps) {
 
 function buildSummary(caps) {
   const refusal = caps["refusal.engine"].value === "safe3"
-    ? `Safe3 同轮重抽（${caps["refusal.resampleMax"].value} 次）`
-    : caps["refusal.engine"].value === "community" ? "旧版单次重试" : "关闭";
+    ? `Safe 版同轮重抽（${caps["refusal.resampleMax"].value} 次）`
+    : caps["refusal.engine"].value === "community" ? "Community 版单次重试" : "关闭";
   const guard = caps.compactionGuard.value === "fallback" ? "自动兜底"
     : caps.compactionGuard.value === "observe" ? "仅记录" : "关闭";
   const thinking = `新会话 Off ${caps["thinking.offDefault"].value ? "开" : "关"}；自动编排 ${caps["thinking.auto"].value ? `开（前 ${caps["thinking.firstSendsLow"].value} 次 ${caps["thinking.low"].value}）` : "关"}`;
@@ -327,11 +338,14 @@ export function applyPolicyChange(home, change = {}, options = {}) {
   const requireCap = (req) => {
     const cap = caps[req];
     if (!cap) throw new Error(`未知依赖 ${req}`);
-    if (!cap.value) throw new Error(`需要先开启 ${req}`);
+    if (!cap.value) throw new Error(`需开启“${cap.title}”`);
   };
-  const requireEq = (reqId, expected, label) => {
+  const requireEq = (reqId, expected) => {
     const cap = caps[reqId];
-    if (!cap || String(cap.value) !== expected) throw new Error(`需要先选择 ${label}`);
+    if (!cap || String(cap.value) !== expected) {
+      const label = REFUSAL_ENGINE_LABELS[expected] || expected;
+      throw new Error(`${cap ? cap.title : reqId}需选择：${label}`);
+    }
   };
 
   try {
@@ -433,14 +447,14 @@ export function applyPolicyChange(home, change = {}, options = {}) {
     }
     if (id.startsWith("refusal.")) {
       if (id === "refusal.reasoningStop" || id === "refusal.rescue") {
-        requireEq("refusal.engine", "community", "旧版单次重试");
+        requireEq("refusal.engine", "community");
         const tuning = readTuning(h);
         if (id === "refusal.reasoningStop") writeTuning({ reasoningStop: bool(value, id) }, h);
         else writeTuning({ refusalRetryEffort: bool(value, id) ? "off" : "" }, h);
         changed.push(id);
         return done();
       }
-      requireEq("refusal.engine", "safe3", "Safe3 同轮重抽");
+      requireEq("refusal.engine", "safe3");
       const cur = loadRefusalResampleSettings(h);
       if (id === "refusal.stagedFrames") cur.stagedFrames = bool(value, id);
       else if (id === "refusal.resampleMax") cur.resampleMax = intInRange(value, 1, 5, "重抽次数");

@@ -15,7 +15,7 @@
 
 - 执行边界：Community（权限补丁、Hooks deny、上下文管理、去宿主指纹）。
 - 请求改写与交付：Safe3（交付提醒、任务重构、词表/信封、历史清洗、自适应、自动落盘）与 Community（新会话默认 Off）。
-- 失败恢复：拒答重试引擎单选（Safe3 同轮重抽 / Community 旧版 / 关闭）；自动回退由 Safe3 `rollbackResend`；压缩保护三态由 Community；异常中断继续由 Community。
+- 失败恢复：拒答重试引擎单选（Safe 版同轮重抽 / Community 版单次重试 / 关闭）；自动回退由 Safe3 `rollbackResend`；压缩保护三态由 Community；异常中断继续由 Community。
 - 运行期守卫：`safe3RefusalResampleActive` 要求 `resampleMax > 0`；`thinking-effort` 只降不升；`auto-file` 只保存 `delivered`；`auto-rollback` 跳过 `max-tokens` 截断。
 
 完整能力表见 [generated/capabilities.md](../generated/capabilities.md)。

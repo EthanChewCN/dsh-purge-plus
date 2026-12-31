@@ -28,7 +28,7 @@ test("diffTrees is zero against itself and reports added files", () => {
     assert.ok(diff.added.includes("lib/new-capability.js"));
     assert.ok(diff.candidates.some((c) => c.kind === "file" && c.path === "lib/new-capability.js" && c.decision === "unreviewed"));
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 

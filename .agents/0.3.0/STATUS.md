@@ -9,7 +9,7 @@
 
 ## Current phase
 
-P0-P7 verification slice landed: runtime-policy seam, unified status panel, tiered test entry, docs structure, upstream intake workflow, new `test/verify.mjs`, version 0.3.0 build. Traceability correction is committed as `48f1af8`; Web real-host acceptance passed in an isolated profile. Desktop profile is now installed with 0.3.0 and awaits the user's restart for candidate acceptance; the 0.3.0 tag remains.
+P0-P7 verification slice landed: runtime-policy seam, unified status panel, tiered test entry, docs structure, upstream intake workflow, new `test/verify.mjs`. User restarted Desktop 0.3.0 and gave five UI corrections; the 0.3.1 candidate now has deep-blue summary dots, responsive policy grids, multi-column advanced options, readable refusal-engine labels and human dependency reasons. Web real-host recheck passed in an isolated profile; Desktop profile is installed with 0.3.1 and awaits the user's restart for re-acceptance; the 0.3.x tag remains.
 
 ## Progress
 
@@ -18,15 +18,15 @@ P0-P7 verification slice landed: runtime-policy seam, unified status panel, tier
 | P0 baseline/ADR/plan | done | branch `refactor/0.3.0`; current docs + ADR written; commit 916faf1 |
 | P1 policy read-only | done | `overlay/files/lib/runtime-policy.js` readPolicy + 29 capabilities |
 | P2 policy writes/guards | done | applyPolicyChange, exclusive refusal engine, dependencies, resampleMax/thinking/auto-file/rollback guards |
-| P3 unified UI | done (Web host) | `runtime-policy-panel.js` injected; old status cards removed from render; Web host shows 0.3.0/95/95, exclusive engine/compaction writes and summary sync; Desktop 0.3.0 installed, restart acceptance pending |
+| P3 unified UI | done (Web host), Desktop 0.3.1 restart pending | `runtime-policy-panel.js` injected; old status cards removed; 0.3.1 adds 5-column summary pills with `#2563eb` dots, 4-column policy tiles at 1800 wide, multi-column advanced grids, readable engine labels and dependency reasons; Web host verified; Desktop 0.3.1 installed |
 | P4 tests migration | in progress | 16 new tests pass; `test/legacy-migration.json`: 86 old tests = 74 migrate / 6 compat-retained / 6 retire; 6 curated legacy regressions pass |
 | P5 docs restructure | in progress | `docs/current`, `docs/adr`, `docs/generated`, `docs/history/README.md` unignored; history snapshots remain local-only; generated legacy-migration page added |
 | P6 upstream workflow | done | `upstream.lock.json`, `scripts/upstream.mjs`, baseline decisions, zero-diff reports |
-| P7 final verification | in progress | `node test/verify.mjs --compat` EXIT=0; Web real-host smoke passed; Desktop 0.3.0 installed and awaiting restart smoke; tag pending |
+| P7 final verification | in progress | `node test/verify.mjs --compat` EXIT=0 on 0.3.1; Web real-host recheck passed; Desktop 0.3.1 installed and awaiting restart recheck; tag pending |
 
 ## Next step
 
-After the user restarts Desktop, run the 0.3.0 candidate smoke check, update docs/current progress, and tag 0.3.0 when clean.
+After the user restarts Desktop, recheck the 0.3.1 policy panel UI (blue dots, wide layout, readable labels/reasons), update docs/current progress, and tag the 0.3.x release when clean.
 
 ## Evidence
 
@@ -37,9 +37,10 @@ After the user restarts Desktop, run the 0.3.0 candidate smoke check, update doc
 - `node scripts/build.mjs`: exit 0; 880 edits; `dist/dsh-purge-plus-0.3.0.tgz`
 - `node scripts/upstream.mjs check`: OK
 - `node scripts/gen-docs.mjs --check`: OK
-- `node test/verify.mjs --compat`: EXIT=0 (16 new tests + 6 curated legacy regressions + build/docs/upstream/package)
+- `node test/verify.mjs --compat`: EXIT=0 on 0.3.1 (16 new tests + 6 curated legacy regressions + build/docs/upstream/package)
 - Web real-host: isolated `smoke` web profile with 0.3.0; page shows 0.3.0/95/95 and four policy cards; exclusive engine/compaction switches sync summary and restore; unified + 4 legacy routes 200; see `docs/current/host-acceptance-0.3.0.md`
-- Desktop profile installed: `dsh-purge-plus@0.3.0` via `dsh plugin --profile desktop add file:/Users/wheming/Documents/dsh-purge-plus/dist/dsh-purge-plus-0.3.0.tgz`; dependency now points to `dist/dsh-purge-plus-0.3.0.tgz`; 284 installed files byte-identical to `dist/build/package`; running PID 46794 still has 0.2.5 in memory until the user restarts; candidate smoke pending restart
+- Web 0.3.1 UI recheck: isolated `smoke` web profile; 5 summary pills (computed dot `rgb(37,99,235)`), 4-column policy grid at 1800×1052, readable labels/reasons, no raw `refusal.engine=` / `rollback.auto` hints; temporary host stopped and `/tmp/dsh-purge-031-smoke` removed
+- Desktop profile installed: `dsh-purge-plus@0.3.1` via `dsh plugin --profile desktop add file:/Users/wheming/Documents/dsh-purge-plus/dist/dsh-purge-plus-0.3.1.tgz`; dependency points to `dist/dsh-purge-plus-0.3.1.tgz`; 284 installed files byte-identical to `dist/build/package`; running Desktop still has 0.3.0 in memory until the user restarts; 0.3.1 recheck pending restart
 
 ## Resume checklist
 

@@ -26,6 +26,7 @@ const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pr
 const rm = (dir) => fs.rmSync(dir, { recursive: true, force: true });
 
 const pkg = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
+const repoVersion = JSON.parse(fs.readFileSync(path.join(HERE, "..", "overlay", "repo.json"), "utf8")).version;
 const tuning = await import(path.join(PKG, "lib/tuning.js"));
 const presetInjection = await import(path.join(PKG, "lib/preset-injection.js"));
 const handoff = await import(path.join(PKG, "lib/windows-asar-handoff.js"));
@@ -34,7 +35,7 @@ const instance = await import(path.join(PKG, "lib/instance.js"));
 section("[1] 基座与新增保护面");
 {
   eq(pkg.plus?.base?.version, "1.9.12", "plus.base 指向 Community 1.9.12");
-  eq(pkg.version, "0.3.0", "正式版本为 0.3.0");
+  eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
   ok(typeof tuning.offStartState === "function", "tuning 导出 offStartState");
   ok(typeof tuning.setOffStartRetry === "function", "tuning 导出 setOffStartRetry");
   ok(typeof tuning.restorePresetDefault === "function", "tuning 导出 restorePresetDefault");
