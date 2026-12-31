@@ -1,0 +1,25 @@
+{
+  "name": "safe",
+  "upstream": {
+    "name": "dsh-purge-safe",
+    "version": "3.0.0"
+  },
+  "vendor": {
+    "name": "dsh-purge-safe",
+    "version": "3.0.0"
+  },
+  "counts": {
+    "added": 0,
+    "removed": 0,
+    "modified": 0
+  },
+  "added": [],
+  "removed": [],
+  "modified": [],
+  "routes": {
+    "upstream": [],
+    "vendor": [],
+    "added": []
+  },
+  "candidates": []
+}

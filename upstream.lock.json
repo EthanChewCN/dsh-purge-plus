@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "upstreams": {
+    "community": {
+      "name": "dsh-purge-community",
+      "version": "1.9.12",
+      "repo": "https://github.com/kingcharleslzy-ai/dsh-purge",
+      "ref": "v1.9.12",
+      "commit": null,
+      "vendor": "vendor/community",
+      "contentDigest": "f7c189701b38946364c9151c567e1c16b03b37b83b1ad6de93f9603826c16a8b",
+      "license": "MIT",
+      "decisions": "upstream-decisions/community-1.9.12.json"
+    },
+    "safe": {
+      "name": "dsh-purge-safe",
+      "version": "3.0.0",
+      "repo": "https://github.com/CallMeGuLab/dsh-purge-safe",
+      "ref": "main",
+      "commit": "8302b2e28672e55a6ad61acd30bea465333e1d5e",
+      "vendor": "vendor/safe",
+      "contentDigest": "70964645dfd602f71033ad393765cb7dc6b24706b60e497dbae2cf2ed6ee46b0",
+      "license": "Apache-2.0",
+      "decisions": "upstream-decisions/safe-3.0.0.json"
+    }
+  }
+}

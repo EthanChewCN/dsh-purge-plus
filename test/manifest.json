@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "files": [
+    {
+      "path": "test/contract/runtime-policy.test.mjs",
+      "category": "contract"
+    },
+    {
+      "path": "test/contract/upstream.test.mjs",
+      "category": "contract"
+    }
+  ]
+}
