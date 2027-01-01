@@ -127,6 +127,8 @@ test("policy panel posts switch changes, keeps numeric drafts until blur, and br
   const b = createPanel(shared);
   await a.mount();
   await b.mount();
+  assert.ok(textOf(a.tree).includes("下一轮生效"), "next-turn capabilities must not claim immediate effect");
+  assert.ok(!textOf(a.tree).includes("立即生效"), "next-turn label must replace the fallback immediate label");
   const checkbox = findAll(a.tree, (n) => n.type === "input" && n.props.type === "checkbox")[0];
   assert.ok(checkbox, "switch control rendered; tree=" + textOf(a.tree));
   checkbox.props.onChange({ target: { checked: true } });

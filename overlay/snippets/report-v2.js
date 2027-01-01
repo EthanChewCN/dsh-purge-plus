@@ -253,21 +253,23 @@
       const [view, setView] = React.useState('v2')
       React.useEffect(() => {
         if (!eng) { setV2(null); return }
+        setV2err(null)
         let alive = true
         api({ op: 'reportV2', engagement: eng }).then((r) => {
           if (!alive) return
           if (!r || r.ok === false) { setV2err((r && r.error) || '四段式报告生成失败'); setV2(null); return }
           setV2err(null)
-          setV2(r)
+          setV2({ engagement: eng, data: r })
         }, (e) => { if (alive) { setV2err(String((e && e.message) || e)); setV2(null) } })
         return () => { alive = false }
       }, [eng, refreshKey])
-      if (view === 'v2' && v2) {
-        return h(ReportV2, { data: v2, eng: eng, onSwitch: () => setView('v1') })
+      const v2data = v2 && v2.engagement === eng ? v2.data : null
+      if (view === 'v2' && v2data) {
+        return h(ReportV2, { data: v2data, eng: eng, onSwitch: () => setView('v1') })
       }
       return h('div', { className: 'rt-r2-fallback' },
         v2err ? h('div', { className: 'rt-mono rt-r2-gap' }, '四段式报告不可用，已退回条目式：' + v2err) : null,
-        v2 ? h('div', { className: 'rt-toolbar' },
+        v2data ? h('div', { className: 'rt-toolbar' },
           h('button', { className: 'rt-btn', onClick: () => setView('v2') }, '切回四段式')) : null,
         h(ReportTab, props))
     }

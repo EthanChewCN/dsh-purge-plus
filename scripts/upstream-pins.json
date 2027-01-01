@@ -197,6 +197,13 @@
       "tarballBytes": 2712165,
       "contentDigest": "f7c189701b38946364c9151c567e1c16b03b37b83b1ad6de93f9603826c16a8b",
       "note": "2026-12-31 实测：正式 Release API 标 tag v1.9.12（published_at 2026-12-31T11:28:02Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 487 个文件，contentDigest 由 scripts/content-digest.mjs 实算；新增思考链早停（reasoningStop 默认开）、拒答重试尾巴修复（G1–G3）、sdk-preset plan 软化（G4）与默认关闭的去宿主指纹（neutralizeHostIdentity），并更新官方安装器摘要。"
+    },
+    "dsh-purge-community@1.9.13": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.13/dsh-purge-community-1.9.13.tgz",
+      "tarballSha256": "3e779e04edca84a30dc5fd8501ff3f3b5ecb5858b266929a31e14a3700ff77d6",
+      "tarballBytes": 2713002,
+      "contentDigest": "93ac28e1a17d49134971f0dff0278918297e31c33a6311e90ba74f614f102696",
+      "note": "2027-01-01 实测：正式 Release API 标 tag v1.9.13（published_at 2027-01-01T07:35:07Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 489 个文件，contentDigest 由 scripts/content-digest.mjs 实算；both 注入去重（头部全文 + 尾部短锚 TAIL_ANCHOR_TEXT）、移除 askNoBlock/permissionPatches 旧 tuning 字段、refusal-retry 抽出 classifyRequestTail() 统一尾判定；官方安装器摘要更新。"
     }
   },
   "reference": {
@@ -398,6 +405,12 @@
       "tag": "v1.9.12",
       "commit": "9faa6c9542ca72d063764e668f178d38e610176b",
       "note": "2026-12-31 经 GitHub Release API 与 annotated tag 对象 7a6b9e73b8a8a7be403b8e0b298b0cb2816f9462 解引用核对；解引用 commit 与 master HEAD 一致；正式 Release，非草稿非预发布。"
+    },
+    "community@v1.9.13": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.13",
+      "commit": "e6e142128210d70eca821bb5cda41ad8e4ae21d5",
+      "note": "2027-01-01 经 GitHub Release API 与 annotated tag 对象 327126d43f9633a000c9fdff9a5f4ad786831d1c 解引用核对；解引用 commit 与 master HEAD 一致；正式 Release，非草稿非预发布。"
     }
   },
   "partialPorts": {

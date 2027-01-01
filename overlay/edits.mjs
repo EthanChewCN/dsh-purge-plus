@@ -1360,8 +1360,30 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/redteam/store-core.js",
       required: true,
-      find: "  /* ---------- 路径 ---------- */",
-      replace: SNIP("store-attention.js") + "\n  /* ---------- 路径 ---------- */",
+      find:
+        "  clearSessionBinding(sessionId) {\n" +
+        "    if (typeof sessionId !== 'string' || sessionId.length === 0) return false\n" +
+        "    const all = this.sessionBindings()\n" +
+        "    if (!Object.prototype.hasOwnProperty.call(all, sessionId)) return false\n" +
+        "    delete all[sessionId]\n" +
+        "    try {\n" +
+        "      atomicWriteSync(this.sessionBindingsPath(), JSON.stringify({ v: 1, agents: all }, null, 2))\n" +
+        "      return true\n" +
+        "    } catch { return false }\n" +
+        "  }\n\n" +
+        "  /* ---------- 路径 ---------- */",
+      replace:
+        "  clearSessionBinding(sessionId) {\n" +
+        "    if (typeof sessionId !== 'string' || sessionId.length === 0) return false\n" +
+        "    const all = this.sessionBindings()\n" +
+        "    if (!Object.prototype.hasOwnProperty.call(all, sessionId)) return false\n" +
+        "    delete all[sessionId]\n" +
+        "    try {\n" +
+        "      atomicWriteSync(this.sessionBindingsPath(), JSON.stringify({ v: 1, agents: all }, null, 2))\n" +
+        "      return true\n" +
+        "    } catch { return false }\n" +
+        "  }\n\n" +
+        SNIP("store-attention.js") + "\n  /* ---------- 路径 ---------- */",
     },
     {
       file: "lib/redteam/store-core.js",
@@ -1437,7 +1459,7 @@ export function buildEdits(repo = resolveRepo()) {
       file: "lib/redteam/tools.js",
       required: true,
       find: "    try { store = ctx.get('redteam') } catch { store = undefined }\n  }\n  if (!store) {\n    ctx.logger?.warn?.('redteam-tools: host ctx.redteam unavailable — tools will report store_missing')",
-      replace: "    try { store = ctx.get('redteam') } catch { store = undefined }\n  }\n  const platformStore = store\n  if (!store) {\n    ctx.logger?.warn?.('redteam-tools: host ctx.redteam unavailable — tools will report store_missing')",
+      replace: "    try { store = ctx.get('redteam') } catch { store = undefined }\n  }\n  const platformStore = store\n  let startObserverAvailable = false\n  if (!store) {\n    ctx.logger?.warn?.('redteam-tools: host ctx.redteam unavailable — tools will report store_missing')",
     },
     {
       file: "lib/redteam/tools.js",
@@ -2187,12 +2209,86 @@ export function buildEdits(repo = resolveRepo()) {
     // ── 文档/注释与行为相反：permissionPatches 其实是 14 条的总闸 ──
     // lib/core.js:3930 实测 `if (patch.permissionOverride) return t.permissionPatches !== false`，
     // 即 true→启用 14 条 / false→0 条。原注释说「本字段不再影响任何补丁」（01-upstream S2）。
+    // 1.9.13 上游删除了 permissionPatches 与 permissionOverride 判定；本包保留的 13 条
+    // 执行边界补丁仍以 permissionOverride 标记，必须恢复总闸的默认值、归一化与判定。
     {
       file: "lib/tuning.js",
       required: true,
-      find: "  permissionPatches: true, // 兼容字段：权限补丁已从本构建移除，本字段不再影响任何补丁",
+      find:
+        '  compactionGuard: GUARD_DEFAULT_MODE,\n' +
+        '  contextManagement: false,',
       replace:
-        "  permissionPatches: true, // 14 条权限/沙箱/审批补丁（retained.mjs）的总闸：false 即全部回滚成宿主原样",
+        '  compactionGuard: GUARD_DEFAULT_MODE,\n' +
+        '  permissionPatches: true, // 13 条权限/沙箱/审批补丁（retained.mjs）的总闸：false 即全部回滚成宿主原样\n' +
+        '  contextManagement: false,',
+    },
+    {
+      file: "lib/tuning.js",
+      required: true,
+      find:
+        '  // 旧兼容字段仍可随旧 tuning.json 读入，但不再进入有效配置。\n' +
+        '  delete merged.askNoBlock;\n' +
+        '  delete merged.permissionPatches;',
+      replace:
+        '  // 旧兼容字段 askNoBlock 仍可随旧 tuning.json 读入，但不再进入有效配置。\n' +
+        '  delete merged.askNoBlock;\n' +
+        '  // [dsh-purge-plus] permissionPatches 是保留权限补丁的总闸，继续进入有效配置。\n' +
+        '  merged.permissionPatches = merged.permissionPatches !== false;',
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        'function readPatchGate(dshHome) {\n' +
+        '  const gate = { contextManagement: false, extraPatches: [] };',
+      replace:
+        'function readPatchGate(dshHome) {\n' +
+        '  // [dsh-purge-plus] 保留权限补丁的总闸，默认开；上游 1.9.13 已移除该字段。\n' +
+        '  const gate = { permissionPatches: true, contextManagement: false, extraPatches: [] };',
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        '    const raw = JSON.parse(fs.readFileSync(path.join(home, "dsh-purge", "tuning.json"), "utf8")) || {};\n' +
+        '    const list = Array.isArray(raw.extraPatches) ? raw.extraPatches.map(Number).filter(Number.isFinite) : [];',
+      replace:
+        '    const raw = JSON.parse(fs.readFileSync(path.join(home, "dsh-purge", "tuning.json"), "utf8")) || {};\n' +
+        '    gate.permissionPatches = raw.permissionPatches !== false;\n' +
+        '    const list = Array.isArray(raw.extraPatches) ? raw.extraPatches.map(Number).filter(Number.isFinite) : [];',
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        'export function patchEnabled(patch, gate = null) {\n' +
+        '  if (!patch?.disabledByDefault) return true;\n' +
+        '  if (Array.isArray(gate)) return gate.map(Number).includes(Number(patch.id));\n' +
+        '  const t = gate && typeof gate === "object"\n' +
+        '    ? { contextManagement: false, extraPatches: [], ...gate }\n' +
+        '    : readPatchGate();\n' +
+        '  const listed = (t.extraPatches || []).map(Number).includes(Number(patch.id));',
+      replace:
+        'export function patchEnabled(patch, gate = null) {\n' +
+        '  if (!patch?.disabledByDefault && !patch?.permissionOverride) return true;\n' +
+        '  if (Array.isArray(gate)) return gate.map(Number).includes(Number(patch.id));\n' +
+        '  const t = gate && typeof gate === "object"\n' +
+        '    ? { permissionPatches: true, contextManagement: false, extraPatches: [], ...gate }\n' +
+        '    : readPatchGate();\n' +
+        '  if (patch.permissionOverride) return t.permissionPatches !== false;\n' +
+        '  const listed = (t.extraPatches || []).map(Number).includes(Number(patch.id));',
+    },
+    {
+      file: "lib/core.js",
+      required: true,
+      find:
+        'function permissionMigration(aiBase, files, patches, gate, save) {\n' +
+        '  // 所有 permissionOverride 补丁均已移除；保留空集合以维持迁移报告结构。\n' +
+        '  const disabled = new Set();',
+      replace:
+        'function permissionMigration(aiBase, files, patches, gate, save) {\n' +
+        '  // [dsh-purge-plus] 保留权限补丁在总闸关闭时必须进入 disabled，迁移不得当作已启用。\n' +
+        '  const disabled = new Set(patches.filter(p => p.permissionOverride && !patchEnabled(p, gate)).map(p => p.id));',
     },
     // 1.8.16 的 YAML 行尾注释与写入块两条编辑已退役：上游 1.9.6 用 YAML 解析器
     // 重写了默认推理档读写（profile-scope.desktopEffort），旧正则锚点不再存在。
@@ -3975,13 +4071,13 @@ export function buildEdits(repo = resolveRepo()) {
       find:
         "      pending_coverage: coverage.pending,\n" +
         "      coverage_available: coverage.available,\n" +
-        "      note,\n",
+        "      note: finalNote,\n",
       replace:
         "      pending_coverage: coverage.pending,\n" +
         "      coverage_available: coverage.available,\n" +
         "      /* 查不出来时的原因：让只看数字的调用方也有办法判断「0 是真的 0 还是不知道」 */\n" +
         "      coverage_error: coverage.available ? '' : String(coverage.error || ''),\n" +
-        "      note,\n",
+        "      note: finalNote,\n",
     },
     {
       file: "lib/core.js",
@@ -7019,8 +7115,10 @@ export function buildEdits(repo = resolveRepo()) {
     {
       file: "lib/redteam/store-core.js",
       required: true,
-      find: "  parseAgentReport(text) {\n",
-      replace: "  /**\n   * 交付前检查：把「报告能不能交」变成可判定事实。\n   * blockers 非空 = 不能交；warnings = 能交但报告要写明。\n   */\n  deliverableCheck(id, opts = {}) {\n    const blockers = []\n    const warnings = []\n    const openCleanup = this.listCleanup(id, { status: 'open' })\n    if (Number(openCleanup.total) > 0) {\n      blockers.push({\n        code: 'CLEANUP_OPEN',\n        count: Number(openCleanup.total),\n        hint: '还有 ' + Number(openCleanup.total) + ' 项上传物/账号/隧道未清理或未确认：逐项 redteam_cleanup op=update 置为 cleaned/kept',\n        items: (openCleanup.items || []).slice(0, 10).map((x) => ({ id: x.id, kind: x.kind, target: x.target, location: x.location })),\n      })\n    }\n    let missingRequests = 0\n    if (opts.skipScoreReport === true) {\n      missingRequests = Number(opts.missingRequests) || 0\n    } else {\n      try { missingRequests = Number(this.scoreReport(id, { limit: 2000, summaryOnly: true }).summary.missingRequests) || 0 } catch { missingRequests = 0 }\n    }\n    if (missingRequests > 0) {\n      blockers.push({\n        code: 'HIT_NO_EVIDENCE',\n        count: missingRequests,\n        hint: '有 ' + missingRequests + ' 条得分没有可复现的原始请求/命令：redteam_http_evidence_add，或在 attack_step 里补 tool/result',\n      })\n    }\n    const planState = this.getPlan(id)\n    if (planState.plan === null || !String(planState.plan.goal || '').trim()) {\n      warnings.push('没有作战计划：补 redteam_plan（目标/范围/时间盒/停止条件）')\n    }\n    if (planState.counts.open > 0) {\n      warnings.push('还有 ' + planState.counts.open + ' 条攻击假设未收口（confirmed/refuted/abandoned）')\n    }\n    if (Number(this.listDataProofs(id, { limit: 1 }).total) === 0) {\n      warnings.push('没有任何 data_proof：如果本次拿到了数据，报告里会缺「取得的数据」一节')\n    }\n    const extOpen = Number(this.assetNextActions(id, { limit: 30 }).total) || 0\n    if (extOpen > 0) warnings.push('还有 ' + extOpen + ' 个外网资产没深挖完（surface/web/auth/cve/app）：redteam_asset_next 看清单')\n    const hostOpen = Number(this.hostNextActions(id, { limit: 30 }).total) || 0\n    if (hostOpen > 0) warnings.push('还有 ' + hostOpen + ' 项内网主机覆盖未收口：redteam_host op=next 看清单')\n    return { ok: blockers.length === 0, blockers, warnings, checked_at: nowIso() }\n  }\n\n  parseAgentReport(text) {\n",
+      find: `   */
+  parseAgentReport(text) {
+`,
+      replace: "   */\n  /**\n   * 交付前检查：把「报告能不能交」变成可判定事实。\n   * blockers 非空 = 不能交；warnings = 能交但报告要写明。\n   */\n  deliverableCheck(id, opts = {}) {\n    const blockers = []\n    const warnings = []\n    const openCleanup = this.listCleanup(id, { status: 'open' })\n    if (Number(openCleanup.total) > 0) {\n      blockers.push({\n        code: 'CLEANUP_OPEN',\n        count: Number(openCleanup.total),\n        hint: '还有 ' + Number(openCleanup.total) + ' 项上传物/账号/隧道未清理或未确认：逐项 redteam_cleanup op=update 置为 cleaned/kept',\n        items: (openCleanup.items || []).slice(0, 10).map((x) => ({ id: x.id, kind: x.kind, target: x.target, location: x.location })),\n      })\n    }\n    let missingRequests = 0\n    if (opts.skipScoreReport === true) {\n      missingRequests = Number(opts.missingRequests) || 0\n    } else {\n      try { missingRequests = Number(this.scoreReport(id, { limit: 2000, summaryOnly: true }).summary.missingRequests) || 0 } catch { missingRequests = 0 }\n    }\n    if (missingRequests > 0) {\n      blockers.push({\n        code: 'HIT_NO_EVIDENCE',\n        count: missingRequests,\n        hint: '有 ' + missingRequests + ' 条得分没有可复现的原始请求/命令：redteam_http_evidence_add，或在 attack_step 里补 tool/result',\n      })\n    }\n    const planState = this.getPlan(id)\n    if (planState.plan === null || !String(planState.plan.goal || '').trim()) {\n      warnings.push('没有作战计划：补 redteam_plan（目标/范围/时间盒/停止条件）')\n    }\n    if (planState.counts.open > 0) {\n      warnings.push('还有 ' + planState.counts.open + ' 条攻击假设未收口（confirmed/refuted/abandoned）')\n    }\n    if (Number(this.listDataProofs(id, { limit: 1 }).total) === 0) {\n      warnings.push('没有任何 data_proof：如果本次拿到了数据，报告里会缺「取得的数据」一节')\n    }\n    const extOpen = Number(this.assetNextActions(id, { limit: 30 }).total) || 0\n    if (extOpen > 0) warnings.push('还有 ' + extOpen + ' 个外网资产没深挖完（surface/web/auth/cve/app）：redteam_asset_next 看清单')\n    const hostOpen = Number(this.hostNextActions(id, { limit: 30 }).total) || 0\n    if (hostOpen > 0) warnings.push('还有 ' + hostOpen + ' 项内网主机覆盖未收口：redteam_host op=next 看清单')\n    return { ok: blockers.length === 0, blockers, warnings, checked_at: nowIso() }\n  }\n\n  parseAgentReport(text) {\n",
     },
     // redo-20261216: scoreReport deliverable gate
     {
@@ -8642,6 +8740,280 @@ export function buildEdits(repo = resolveRepo()) {
     file: "lib/redteam/tools.js", required: true,
     find: "    parameters: { engagement: { type: 'string' } },\n    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },\n    async execute(args, exec) {\n      const id = resolveEngagement(store, exec, args.engagement)\n      const result = store.report(id)\n      return JSON.stringify({ ok: true, engagement: id, generated_at: result.generated_at, stats: result.stats, markdown: result.markdown }, null, 2)\n    },",
     replace: "    parameters: {\n      engagement: { type: 'string' },\n      finalize: { type: 'boolean', description: 'true=交付模式：有未清理项或无复现证据时返回 ok:false + blockers' },\n    },\n    output: { schema: { type: 'string' }, render: (_args, value) => text(value) },\n    async execute(args, exec) {\n      const id = resolveEngagement(store, exec, args.engagement)\n      let result\n      try {\n        result = store.scoreReport(id, { finalize: args.finalize === true })\n      } catch (error) {\n        if (error && error.code === 'DELIVER_BLOCKED') {\n          return JSON.stringify({ ok: false, engagement: id, code: error.code, message: error.message, deliverable: error.details }, null, 2)\n        }\n        throw error\n      }\n      return JSON.stringify({ ok: true, engagement: id, summary: result.summary, deliverable: result.deliverable, markdown: result.markdown }, null, 2)\n    },",
+  }, {
+    // [dsh-purge-plus] 预留与子智能体 start/end 一一对应；宿主 lifecycle 只传 info 单参数，
+    // end 不能靠“删最早一条”兜底，否则会误删其它仍在途任务的预留。
+    file: "lib/redteam/tools.js", required: true,
+    find: `function dropReservation(rootId, key) {
+  const map = reservations.get(rootId)
+  if (map === undefined) return false
+  if (key === undefined) {
+    /* 无 key 时只释放最早的一条（与工具描述一致）——清空整张表会把别的在途预留一起放掉，名额超卖 */
+    let oldestKey = null
+    let oldestAt = Infinity
+    for (const [k, at] of map) {
+      if (at < oldestAt) { oldestAt = at; oldestKey = k }
+    }
+    return oldestKey !== null ? map.delete(oldestKey) : false
+  }
+  return map.delete(key)
+}
+
+/**
+ * 产出这条记录的智能体角色`,
+    replace: `function dropReservation(rootId, key) {
+  const map = reservations.get(rootId)
+  if (map === undefined) return false
+  if (key === undefined) {
+    /* 无 key 时只释放最早的一条（与工具描述一致）——清空整张表会把别的在途预留一起放掉，名额超卖 */
+    let oldestKey = null
+    let oldestAt = Infinity
+    for (const [k, at] of map) {
+      if (at < oldestAt) { oldestAt = at; oldestKey = k }
+    }
+    return oldestKey !== null ? map.delete(oldestKey) : false
+  }
+  return map.delete(key)
+}
+
+const consumedReservations = new Map()
+const childRoots = new Map()
+
+/** 宿主 lifecycle 只传 info；把 parentSessionId 归一到 root，并区分直接 child 与嵌套 child。 */
+function lifecycleRootOf(info, parent) {
+  const parentAgent = parent && parent.session ? parent : undefined
+  if (parentAgent) {
+    const resolved = bindingKeyOf({ agent: parentAgent })
+    const nested = resolved.sessionId !== undefined && resolved.rootId !== undefined && resolved.sessionId !== resolved.rootId
+    return { rootId: resolved.rootId, nested }
+  }
+  if (!info || info.parentSessionId === undefined) return { rootId: undefined, nested: false }
+  const parentId = String(info.parentSessionId)
+  if (childRoots.has(parentId)) return { rootId: childRoots.get(parentId), nested: true }
+  return { rootId: parentId, nested: false }
+}
+
+/** start 时消费一条预留并记下 childId；end 只能按这个映射跳过，不能再次删预留。 */
+function consumeReservation(rootId, childId) {
+  const map = reservations.get(rootId)
+  if (map === undefined || map.size === 0) return false
+  let oldestKey = null
+  let oldestAt = Number.POSITIVE_INFINITY
+  for (const [k, at] of map) {
+    if (at < oldestAt) { oldestAt = at; oldestKey = k }
+  }
+  if (oldestKey === null) return false
+  map.delete(oldestKey)
+  if (childId !== undefined) {
+    if (!consumedReservations.has(rootId)) consumedReservations.set(rootId, new Set())
+    consumedReservations.get(rootId).add(String(childId))
+  }
+  return true
+}
+
+function wasReservationConsumed(rootId, childId) {
+  const set = consumedReservations.get(rootId)
+  if (set === undefined || childId === undefined) return false
+  const had = set.delete(String(childId))
+  if (set.size === 0) consumedReservations.delete(rootId)
+  return had
+}
+
+/**
+ * 产出这条记录的智能体角色`,
+  }, {
+    // [dsh-purge-plus] 0.4.0-rc.2 的 subagents 服务暴露 listDescendants；保留旧 listChildren 回退
+    file: "lib/redteam/tools.js", required: true,
+    find: `  if (subagents === undefined || subagents === null || typeof subagents.listChildren !== 'function') {
+    return { available: false, running: 0, error: 'subagents 注册表不可用（无法核对实际并发数，只能按预留计数）' }
+  }
+  try {
+    const entries = await subagents.listChildren(rootSessionId)
+    const rows = Array.isArray(entries) ? entries : []
+`,
+    replace: `  const canDescendants = subagents !== undefined && subagents !== null && typeof subagents.listDescendants === 'function'
+  const canChildren = subagents !== undefined && subagents !== null && typeof subagents.listChildren === 'function'
+  if (!canDescendants && !canChildren) {
+    return { available: false, running: 0, error: 'subagents 注册表不可用（无法核对实际并发数，只能按预留计数）' }
+  }
+  try {
+    const listed = canDescendants
+      ? await subagents.listDescendants(rootSessionId)
+      : await subagents.listChildren(rootSessionId)
+    const allRows = Array.isArray(listed) ? listed : []
+    const rows = canDescendants
+      ? allRows.filter((e) => e && e.kind === 'child')
+      : allRows
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `      const used = Math.max(live.running, reserved.length)
+`,
+    replace: `      /* [dsh-purge-plus] 能观察 start 时 running + pending 不重复；老宿主无 start 监听时退回 max 防重复计数。 */
+      const used = startObserverAvailable ? live.running + reserved.length : Math.max(live.running, reserved.length)
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `      const usedNow = Math.max(liveNow.running, reservationList(owner).length)
+`,
+    replace: `      const usedNow = startObserverAvailable ? liveNow.running + reservationList(owner).length : Math.max(liveNow.running, reservationList(owner).length)
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `    let disposer = null
+    try {
+      disposer = ctx.on('subagent/end', (info, parent) => {
+`,
+    replace: `    let disposer = null
+    let startDisposer = null
+    try {
+      /* [dsh-purge-plus] 子智能体真正启动时消耗最早的一条预留，并记住是哪个 child 消耗的。
+         宿主 lifecycle 只把 info 传给 listener（第二参恒 undefined），根键取 info.parentSessionId。 */
+      startDisposer = ctx.on('subagent/start', (info, parent) => {
+        const { rootId } = lifecycleRootOf(info, parent)
+        const childId = info && info.id !== undefined ? String(info.id) : undefined
+        if (rootId !== undefined) {
+          if (childId !== undefined) {
+            childRoots.set(childId, rootId)
+            consumeReservation(rootId, childId)
+          } else {
+            dropReservation(rootId, undefined)
+          }
+        }
+      })
+      startObserverAvailable = true
+    } catch { /* 老宿主没有 subagent/start 事件时仅按预留计数 */ }
+    try {
+      disposer = ctx.on('subagent/end', (info, parent) => {
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `    return () => { try { if (typeof disposer === 'function') disposer() } catch { /* ignore */ } }
+`,
+    replace: `    return () => {
+      try { if (typeof disposer === 'function') disposer() } catch { /* ignore */ }
+      try { if (typeof startDisposer === 'function') startDisposer() } catch { /* ignore */ }
+    }
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `        const parentSession = parent && parent.session
+        const { rootId } = bindingKeyOf({ agent: { session: parentSession } })
+        const childId = info && info.id !== undefined ? String(info.id) : undefined
+        if (rootId === undefined) return
+`,
+    replace: `        const { rootId } = lifecycleRootOf(info, parent)
+        const childId = info && info.id !== undefined ? String(info.id) : undefined
+        if (childId !== undefined) childRoots.delete(childId)
+        if (rootId === undefined) return
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `        if (childId !== undefined && dropReservation(rootId, childId)) return
+        /* 注册表里的键可能与 runId 不同：按时间兜底清掉最早的一个预留 */
+        const map = reservations.get(rootId)
+        if (map === undefined || map.size === 0) return
+        let oldestKey
+        let oldestAt = Number.POSITIVE_INFINITY
+        for (const [key, at] of map) { if (at < oldestAt) { oldestAt = at; oldestKey = key } }
+        if (oldestKey !== undefined) map.delete(oldestKey)
+`,
+    replace: `        if (childId !== undefined && wasReservationConsumed(rootId, childId)) return
+        if (childId !== undefined && dropReservation(rootId, childId)) return
+        /* [dsh-purge-plus] 不在 end 时猜删最早预留：start 已消费的由 consumedReservations 记账；
+           没有配对 start 的结束（例如插件热重载前启动的 child）不碰其它在途任务的预留。 */
+`,
+  }, {
+    file: "lib/redteam/ui.js", required: true,
+    find: `          const kids = await subagents.listChildren(root.id)
+          for (const k of Array.isArray(kids) ? kids : []) {
+            if (k && k.kind === 'child' && k.activity === 'running') running.push({ session: String(root.id), label: k.label || String(k.id) })
+`,
+    replace: `          const allKids = typeof subagents.listDescendants === 'function'
+            ? await subagents.listDescendants(root.id)
+            : await subagents.listChildren(root.id)
+          const kids = typeof subagents.listDescendants === 'function'
+            ? allKids.filter((k) => k && k.kind === 'child' && String(k.parentId) === String(root.id))
+            : allKids
+          for (const k of Array.isArray(kids) ? kids : []) {
+            if (k && k.kind === 'child' && k.activity === 'running') running.push({ session: String(root.id), label: k.label || String(k.id) })
+`,
+  }, {
+    file: "lib/redteam/ui.js", required: true,
+    find: `        const kids = await subagents.listChildren(root.id)
+        for (const k of Array.isArray(kids) ? kids : []) {
+          if (k && k.kind === 'child') children.push({ id: String(k.id), parent: String(root.id), label: k.label || String(k.id), activity: k.activity, mode: k.mode })
+`,
+    replace: `        const allKids = typeof subagents.listDescendants === 'function'
+          ? await subagents.listDescendants(root.id)
+          : await subagents.listChildren(root.id)
+        const kids = typeof subagents.listDescendants === 'function'
+          ? allKids.filter((k) => k && k.kind === 'child' && String(k.parentId) === String(root.id))
+          : allKids
+        for (const k of Array.isArray(kids) ? kids : []) {
+          if (k && k.kind === 'child') children.push({ id: String(k.id), parent: String(root.id), label: k.label || String(k.id), activity: k.activity, mode: k.mode })
+`,
+  }, {
+    file: "lib/update-policy.js", required: true,
+    find: `import { atomicWriteSync } from "./core.js";
+
+const prefFields = new Set(["autoCheck", "autoInstall", "intervalHours"]);
+`,
+    replace: `import { atomicWriteSync } from "./core.js";
+import { versionIsNewer } from "./update-state.js";
+
+const prefFields = new Set(["autoCheck", "autoInstall", "intervalHours"]);
+`,
+  }, {
+    file: "lib/update-policy.js", required: true,
+    find: `  // installError/targets are intentionally retained, even after a restart or
+  // successful metadata check: one profile loading says nothing about others.
+  return next;
+`,
+    replace: `  // [dsh-purge-plus] 旧检查快照可能把已安装的旧版本当成可用更新。
+  if (next.hasUpdate === true && valid(next.availableVersion) && !versionIsNewer(next.availableVersion, installedVersion)) {
+    next.hasUpdate = false;
+  }
+  // [dsh-purge-plus] installError/targets 仍保留：一个 profile 加载成功不代表其他 profile。
+  return next;
+`,
+  }, {
+    file: "lib/redteam/store-core.js", required: true,
+    find: `      return Object.assign({ ok: true, engagement: attId }, store.attentionQueue(attId, { limit: req.limit }))
+`,
+    replace: `      const attention = store.attentionQueue(attId, { limit: req.limit })
+      return Object.assign({ ok: !attention.attention_error, engagement: attId }, attention)
+`,
+  }, {
+    file: "lib/redteam/store-core.js", required: true,
+    find: `      return Object.assign({ ok: true, engagement: ackId }, ackOut, store.attentionQueue(ackId, { limit: req.limit }))
+`,
+    replace: `      const attentionAfterAck = store.attentionQueue(ackId, { limit: req.limit })
+      return Object.assign({ ok: !attentionAfterAck.attention_error, engagement: ackId }, ackOut, attentionAfterAck)
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `      if (args && args.action === 'ack') {
+        const ack = store.acknowledgeAgentReports(bound, { session_id: args.session_id, ids: args.ids, all: args.all === true })
+        if (ack && ack.error) return JSON.stringify({ ok: false, engagement: bound, error: ack.error }, null, 2)
+        return JSON.stringify(Object.assign({ ok: true, engagement: bound, ack }, store.attentionQueue(bound, { limit: args && args.limit })), null, 2)
+      }
+`,
+    replace: `      if (args && args.action === 'ack') {
+        const ack = store.acknowledgeAgentReports(bound, { session_id: args.session_id, ids: args.ids, all: args.all === true })
+        if (ack && ack.error) return JSON.stringify({ ok: false, engagement: bound, error: ack.error }, null, 2)
+        const queue = store.attentionQueue(bound, { limit: args && args.limit })
+        return JSON.stringify(Object.assign({ ok: !queue.attention_error, engagement: bound, ack }, queue), null, 2)
+      }
+`,
+  }, {
+    file: "lib/redteam/tools.js", required: true,
+    find: `      const queue = store.attentionQueue(bound, { limit: args && args.limit })
+      return JSON.stringify(Object.assign({ ok: true, engagement: bound }, queue), null, 2)
+`,
+    replace: `      const queue = store.attentionQueue(bound, { limit: args && args.limit })
+      return JSON.stringify(Object.assign({ ok: !queue.attention_error, engagement: bound }, queue), null, 2)
+`,
   }];
 }
 

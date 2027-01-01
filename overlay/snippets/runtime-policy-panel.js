@@ -250,7 +250,7 @@ function RuntimePolicySection({ onSaved } = {}) {
         ? h("div", { className: "dshpp-empty" }, "加载中…")
         : h("button", { type: "button", className: "dshpp-btn", onClick: load }, "重试"));
   }
-  const effectLabel = (e) => e === "apply-restart" ? "需应用并重启" : e === "restart" ? "重启后生效" : e === "new-session" ? "新会话生效" : "立即生效";
+  const effectLabel = (e) => e === "apply-restart" ? "需应用并重启" : e === "restart" ? "重启后生效" : e === "new-session" ? "新会话生效" : e === "next-turn" ? "下一轮生效" : "生效时机未知";
   const optionLabel = (id, v) => {
     if (id === "refusal.engine") return v === "safe3" ? "Safe 版同轮重抽" : v === "community" ? "Community 版单次重试" : "关闭";
     if (id === "compactionGuard") return v === "off" ? "关闭" : v === "observe" ? "仅记录" : "自动兜底";

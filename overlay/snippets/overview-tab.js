@@ -77,6 +77,7 @@
           for (const item of out) if (item && item.__dshFailed) failed[item.__dshFailed] = true
           const clean = function (v) { return v && v.__dshFailed ? null : v }
           setData({
+            engagement: engagement,
             snap: clean(out[0]), cov: clean(out[1]), att: clean(out[2]),
             ext: clean(out[3]), host: clean(out[4]), intel: clean(out[5]),
             failed: failed,
@@ -97,10 +98,9 @@
             h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
               '先在「资产台账」创建靶标，首页才有东西可看。')))
       }
-      if (busy && !data) return h('div', { className: 'rt-empty' }, '正在汇总…')
       if (err) return h('div', { className: 'rt-err' }, err)
-
-      const d = data || {}
+      const d = data && data.engagement === engagement ? data : null
+      if (!d) return h('div', { className: 'rt-empty' }, '正在汇总…')
       const snap = d.snap || {}
       const cov = d.cov || {}
       const att = d.att || {}
@@ -135,12 +135,12 @@
       const whoWaits = att.items || []
       const whoBody = failed.attention
         ? h('div', { className: 'rt-err' },
-          '「现在在等谁」查询失败 —— 这**不能**当成「没有人等」，本轮是否打完仍是未知。')
+          '「现在在等谁」查询失败 —— 这', h('strong', null, '不能'), '当成「没有人等」，本轮是否打完仍是未知。')
         : whoWaits.length === 0
         ? h('div', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } },
           att.coverage_available === false
             ? (att.coverage_error
-              ? '没有人等，但覆盖度**查不出来**（' + att.coverage_error + '）：不能据此认为这一轮打完了。'
+              ? h('span', null, '没有人等，但覆盖度', h('strong', null, '查不出来'), '（' + att.coverage_error + '）：不能据此认为这一轮打完了。')
               : '没有人等。覆盖度引擎未启用，无法判断是否还有缺口。')
             : (Number(att.pending_coverage) > 0
               ? '没有人等，但还有 ' + att.pending_coverage + ' 个覆盖度缺口 —— 该派下一个智能体了。'

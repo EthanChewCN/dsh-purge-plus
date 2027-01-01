@@ -22,6 +22,15 @@ const DEFAULT_AUTO_FILE = Object.freeze({
   dir: "dsh-output",
 });
 
+/** 只允许会话工作目录下的相对目录；绝对路径、盘符、UNC 与 .. 一律拒绝。 */
+export function isSafeAutoFileDir(value) {
+  if (typeof value !== "string") return false;
+  const raw = value.trim();
+  if (!raw || raw.length > 120 || raw.includes("\0")) return false;
+  if (path.isAbsolute(raw) || /^[A-Za-z]:[\\/]/.test(raw) || raw.startsWith("\\\\")) return false;
+  return !raw.split(/[\\/]+/).some((part) => part === "..");
+}
+
 const AUTO_FILE_HISTORY_CAP = 12;
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 const MAX_SPLIT_FILES = 12;
@@ -245,16 +254,76 @@ function stampOf(now = new Date()) {
   return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
 }
 
-function uniquePath(dir, baseName) {
+/**
+ * 逐段创建并校验输出目录：拒绝符号链接组件，最终 realpath 必须仍在会话工作目录内。
+ * 这样 cwd/dsh-output -> outside 不会把成品写到目录外。
+ */
+function prepareSafeOutDir(baseDir, dir) {
+  let baseReal;
+  try { baseReal = fs.realpathSync(baseDir); } catch { return null; }
+  let current = baseReal;
+  for (const part of String(dir).split(/[\\/]+/)) {
+    if (!part || part === ".") continue;
+    current = path.join(current, part);
+    try {
+      const st = fs.lstatSync(current);
+      if (st.isSymbolicLink() || !st.isDirectory()) return null;
+    } catch (error) {
+      if (!error || error.code !== "ENOENT") return null;
+      /* 另一个进程可能刚创建了同一目录（EEXIST）：继续用 lstat 核对它确实是真目录。 */
+      try { fs.mkdirSync(current); } catch { /* 交给下面的 lstat 判定 */ }
+      try {
+        const st = fs.lstatSync(current);
+        if (st.isSymbolicLink() || !st.isDirectory()) return null;
+      } catch { return null; }
+    }
+  }
+  let outReal;
+  try { outReal = fs.realpathSync(current); } catch { return null; }
+  const rel = path.relative(baseReal, outReal);
+  if (!rel || rel === ".." || rel.startsWith(".." + path.sep) || path.isAbsolute(rel)) return null;
+  const st = fs.lstatSync(outReal);
+  if (st.isSymbolicLink() || !st.isDirectory()) return null;
+  return { baseReal, outDir: outReal, dev: st.dev, ino: st.ino };
+}
+
+/** 原子独占创建：exists 与写入之间不再有可被另一个进程覆盖的窗口。 */
+function outDirUnchanged(dir, expected) {
+  try {
+    const st = fs.lstatSync(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    if (st.dev !== expected.dev || st.ino !== expected.ino) return false;
+    return fs.realpathSync(dir) === expected.real;
+  } catch { return false; }
+}
+
+function dirChangedError() {
+  const error = new Error("落盘目录在写入期间发生变化");
+  error.code = "AUTOFILE_DIR_CHANGED";
+  return error;
+}
+
+function writeUniqueFile(dir, baseName, content, expected) {
   const ext = path.extname(baseName);
   const stem = baseName.slice(0, baseName.length - ext.length);
-  let candidate = path.join(dir, baseName);
-  let n = 2;
-  while (fs.existsSync(candidate)) {
-    candidate = path.join(dir, `${stem}-${n}${ext}`);
-    n += 1;
+  for (let n = 1; ; n += 1) {
+    const candidate = path.join(dir, n === 1 ? baseName : `${stem}-${n}${ext}`);
+    if (expected && !outDirUnchanged(dir, expected)) throw dirChangedError();
+    let fd;
+    try {
+      fd = fs.openSync(candidate, "wx");
+    } catch (error) {
+      if (error && error.code === "EEXIST") continue;
+      throw error;
+    }
+    if (expected && !outDirUnchanged(dir, expected)) {
+      /* 不按可能已变向的路径 unlink：宁可留下一个刚创建的空文件，也不误删外部同名文件。 */
+      try { fs.closeSync(fd); } catch { /* ignore */ }
+      throw dirChangedError();
+    }
+    try { fs.writeFileSync(fd, content, "utf8"); } finally { fs.closeSync(fd); }
+    return candidate;
   }
-  return candidate;
 }
 
 function buildStem(turn) {
@@ -345,25 +414,39 @@ export function materializeDeliverable({
   now = new Date(),
 } = {}) {
   const cfg = normalizeAutoFileSettings(settings);
+  if (!isSafeAutoFileDir(cfg.dir)) {
+    return { ok: false, saved: false, reason: "invalid_dir", error: "落盘目录必须是会话工作目录下的相对路径" };
+  }
   const verdict = isDeliverableText(text, cfg);
   if (!verdict.ok) return { ok: true, saved: false, reason: verdict.reason };
   const finalText = String(text || "").replace(/\r\n?/g, "\n").trimEnd() + "\n";
   const baseDir = path.resolve(String(cwd || os.homedir()));
-  const outDir = path.isAbsolute(cfg.dir) ? path.resolve(cfg.dir) : path.resolve(baseDir, cfg.dir);
+  const prepared = prepareSafeOutDir(baseDir, cfg.dir);
+  if (prepared === null) {
+    return { ok: false, saved: false, reason: "invalid_dir", error: "落盘目录超出会话工作目录或包含符号链接" };
+  }
+  const outDir = prepared.outDir;
+  const expectedDir = { real: outDir, dev: prepared.dev, ino: prepared.ino };
   const stamp = stampOf(now);
   const stem = buildStem({ ...(turn || {}), assistantText: text });
-  fs.mkdirSync(outDir, { recursive: true });
-  const fullPath = uniquePath(outDir, `${stamp}-${stem}.md`);
-  fs.writeFileSync(fullPath, finalText, "utf8");
-  const files = [fullPath];
-  const blocks = extractNamedCodeBlocks(finalText);
-  for (const block of blocks) {
-    const clean = sanitizeFileName(block.name);
-    if (!clean) continue;
-    if (Buffer.byteLength(block.content, "utf8") > MAX_TEXT_BYTES) continue;
-    const target = uniquePath(outDir, clean);
-    fs.writeFileSync(target, block.content.replace(/\s+$/, "") + "\n", "utf8");
-    files.push(target);
+  let fullPath;
+  let files;
+  try {
+    fullPath = writeUniqueFile(outDir, `${stamp}-${stem}.md`, finalText, expectedDir);
+    files = [fullPath];
+    const blocks = extractNamedCodeBlocks(finalText);
+    for (const block of blocks) {
+      const clean = sanitizeFileName(block.name);
+      if (!clean) continue;
+      if (Buffer.byteLength(block.content, "utf8") > MAX_TEXT_BYTES) continue;
+      const target = writeUniqueFile(outDir, clean, block.content.replace(/\s+$/, "") + "\n", expectedDir);
+      files.push(target);
+    }
+  } catch (error) {
+    if (error && error.code === "AUTOFILE_DIR_CHANGED") {
+      return { ok: false, saved: false, reason: "invalid_dir", error: "落盘目录在写入期间发生变化" };
+    }
+    throw error;
   }
   return {
     ok: true,

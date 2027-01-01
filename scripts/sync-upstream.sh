@@ -9,8 +9,8 @@
 #   ./scripts/sync-upstream.sh ~/.dsh/dsh-purge-community/pkgs/<hash>/dsh-purge-community-1.7.21.tgz
 #
 # 设计：vendor 整目录替换，不做 git merge。
-#   本仓库对上游的改动面是 176 条锚点编辑（overlay/edits.mjs）+ 86 处
-#   snippet 注入，冲突会以「锚点命中 0 次 / 2 次」的形式在 build 阶段
+#   本仓库对上游的改动面是 overlay/edits.mjs 的锚点编辑与 snippet 注入，
+#   冲突会以「锚点命中 0 次 / 2 次」的形式在 build 阶段
 #   硬失败，不会静默跑歪。
 #
 # 完整性（2026-11-23 新增）：替换 vendor 之前先验明正身 ——

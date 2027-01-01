@@ -11,6 +11,7 @@
 | [current/0.3.2-cleanup-ledger.md](current/0.3.2-cleanup-ledger.md) | 0.3.2 清理台账与体积对比 |
 | [current/0.3.2-progress.md](current/0.3.2-progress.md) | 0.3.2 执行进度与验收记录 |
 | [current/host-acceptance-0.3.2.md](current/host-acceptance-0.3.2.md) | 0.3.2 真实 Web/Desktop 验收记录与当前候选状态 |
+| [current/0.3.4-audit-fixes.md](current/0.3.4-audit-fixes.md) | 0.3.4–0.3.5 全量审计、修复与原班复验记录 |
 | [adr/0001-runtime-policy.md](adr/0001-runtime-policy.md) | 运行策略层与统一状态页 ADR |
 | [adr/0002-traceability.md](adr/0002-traceability.md) | 文档、兼容脚本与旧测试去向的留痕 ADR |
 | [generated/capabilities.md](generated/capabilities.md) | 能力矩阵（生成物） |

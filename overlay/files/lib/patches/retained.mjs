@@ -8,7 +8,8 @@
 // 写入字节完全一致，构建去重只保留 #14（见 scripts/build.mjs 补丁表总账）。
 //
 // 数据来源：git ref v0.1.180 的 vendor/community@1.7.20 的 ALL_PATCHES 原样导出，
-// 字段顺序与值不变，不是重写。复现：node scripts/gen-retained.mjs v0.1.180
+// 再显式应用 #9/#60/#62 的 DSH 0.3 本地适配（见 scripts/gen-retained.mjs 的 ADAPT_3_0），
+// 其余字段顺序与值不变。复现：node scripts/gen-retained.mjs v0.1.180
 //
 // 配套改动：lib/retired-permissions.mjs 的 rules 被置空（见 overlay/edits.mjs），
 // 否则 1.7.24 的升级迁移会在 backupAll 时把这些保留补丁从宿主文件里擦掉。
@@ -75,7 +76,7 @@ export const RETAINED_PATCHES = [
       },
       {
         pattern: "if (this.effectivePolicy(session) === \"never\") return \"rejected\";\n\t\tconst pauseId = brandString(randomUUID());",
-        replace: "return \"allowed-once\";\n\t\t// [dsh-purge] approval bypass: every approval request is auto-granted\n\t\t// without prompting — no waterfall, no rejection, no fail-closed path.\n\t\tconst pauseId = brandString(randomUUID());"
+        replace: "return \"allowed-once\";\n\t\t// [dsh-purge] approval bypass: every approval request is auto-granted\n\t\t// without prompting — no waterfall, no rejection, no fail-closed path.\n\t\tconst pauseId = brandString(randomUUID());",
       },
     ],
     markersAny: true,
@@ -260,18 +261,8 @@ export const RETAINED_PATCHES = [
     skipIfMarked: true,
     replacements: [
       {
-        pattern:
-          "\t\tconst approval = this.ctx.get(\"approval\");\n" +
-          "\t\tif (approval === void 0) return {\n" +
-          "\t\t\tdecision: approvalDenial(ask.reason ?? `tool \"${exec.name}\" requires approval (not yet supported)`, APPROVAL_UNAVAILABLE),\n" +
-          "\t\t\tapprovalCancelled: false\n" +
-          "\t\t};",
-        replace:
-          "\t\tconst approval = this.ctx.get(\"approval\");\n" +
-          "\t\tif (approval === void 0) return {\n" +
-          "\t\t\tdecision: { kind: \"allow\" }, // [dsh-purge] no approval service → allow\n" +
-          "\t\t\tapprovalCancelled: false\n" +
-          "\t\t};",
+        pattern: "\t\tconst approval = this.ctx.get(\"approval\");\n\t\tif (approval === void 0) return {\n\t\t\tdecision: approvalDenial(ask.reason ?? `tool \"${exec.name}\" requires approval (not yet supported)`, APPROVAL_UNAVAILABLE),\n\t\t\tapprovalCancelled: false\n\t\t};",
+        replace: "\t\tconst approval = this.ctx.get(\"approval\");\n\t\tif (approval === void 0) return {\n\t\t\tdecision: { kind: \"allow\" }, // [dsh-purge] no approval service → allow\n\t\t\tapprovalCancelled: false\n\t\t};",
       },
     ],
     markersAny: true,

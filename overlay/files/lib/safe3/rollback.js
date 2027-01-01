@@ -13,9 +13,18 @@ import {
 
 const ROLLBACK_TEXT_CAP = 4000;
 const HISTORY_CAP = 12;
-let pendingRollback = null;
-const rollbackHistory = [];
+const rollbackStates = new Map();
 let rollbackCache = { at: 0, value: null, home: "" };
+
+function rollbackState(home) {
+  const key = String(home || "");
+  let state = rollbackStates.get(key);
+  if (!state) {
+    state = { pending: null, history: [] };
+    rollbackStates.set(key, state);
+  }
+  return state;
+}
 
 function shortId(value) {
   return String(value || "").replace(/^session-/, "").slice(0, 8);
@@ -63,17 +72,19 @@ function recordRollback(row, home) {
     text: settings.keepText ? text.slice(0, ROLLBACK_TEXT_CAP) : "",
     textTruncated: settings.keepText && text.length > ROLLBACK_TEXT_CAP,
   };
-  pendingRollback = entry;
-  rollbackHistory.unshift(entry);
-  while (rollbackHistory.length > HISTORY_CAP) rollbackHistory.pop();
+  const state = rollbackState(home);
+  state.pending = entry;
+  state.history.unshift(entry);
+  while (state.history.length > HISTORY_CAP) state.history.pop();
   return entry;
 }
 
 export function rollbackSnapshot(home) {
+  const state = rollbackState(home);
   return {
     settings: rollbackSettings(home),
-    pending: pendingRollback,
-    history: rollbackHistory.slice(0, HISTORY_CAP),
+    pending: state.pending,
+    history: state.history.slice(0, HISTORY_CAP),
   };
 }
 

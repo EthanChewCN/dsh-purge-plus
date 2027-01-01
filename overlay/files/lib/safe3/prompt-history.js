@@ -47,7 +47,7 @@ export function saveSnapshot(dshHome, content, { label = "", keep = DEFAULT_KEEP
     }
   }
   pruneSnapshots(dshHome, keep);
-  return { id, name: path.basename(fp), bytes: text.length, at: new Date(now).toISOString(), path: fp };
+  return { id, name: path.basename(fp), bytes: Buffer.byteLength(text, "utf8"), at: new Date(now).toISOString(), path: fp };
 }
 
 export function listSnapshots(dshHome) {

@@ -28,6 +28,7 @@ import {
   safe3State,
 } from "./safe3/features.js";
 import { sanitizeTriggerMap } from "./safe3/escape.js";
+import { isSafeAutoFileDir } from "./safe3/auto-file.js";
 import { atomicWriteFileSync } from "./redteam/atomic-write.js";
 
 const POLICY_VERSION = 1;
@@ -71,7 +72,8 @@ function hookKeyOf(settings) {
 }
 
 function continueConfig(home, options = {}) {
-  return mergeContinueConfig(options.continueConfig || {}, loadContinueSettings(home));
+  /* routes 传的是插件 config；保留 continueConfig 供旧调用方与测试显式覆盖。 */
+  return mergeContinueConfig(options.continueConfig || options.config || {}, loadContinueSettings(home));
 }
 
 function refusalState(home, ctx) {
@@ -553,7 +555,7 @@ export function applyPolicyChange(home, change = {}, options = {}) {
         requireCap("autoFile.enabled");
         if (id === "autoFile.minChars") cur.minChars = intInRange(value, 100, 20000, "落盘最短字符数");
         else {
-          if (typeof value !== "string" || !value.trim() || value.trim().length > 120) throw new Error("落盘目录必须是非空字符串且不超过 120 字符");
+          if (!isSafeAutoFileDir(value)) throw new Error("落盘目录必须是会话工作目录下的相对路径，不能使用绝对路径或 ..");
           cur.dir = value.trim();
         }
       }

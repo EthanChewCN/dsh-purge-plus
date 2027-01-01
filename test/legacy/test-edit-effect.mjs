@@ -2,10 +2,10 @@
 // [dsh-purge-plus] 「编辑进产物」门禁自己的回归（R27）
 //
 // scripts/check-edit-effect.mjs 判的是「overlay/edits.mjs 里的每条锚点编辑，
-// 在产物里到底有没有效果」。判定器自己不判的话，验收会显示「391 条全落进产物」
+// 在产物里到底有没有效果」。判定器自己不判的话，验收会显示「全部编辑落进产物」
 // 而实际没人核对 —— 和它要防的东西同形。
 //
-// 全程用合成夹具，不碰真仓库的 391 条：真仓库的用例放在 [7]（跑一次真判定器）。
+// 全程用合成夹具，不碰真仓库的全部编辑：真仓库的用例放在 [7]（跑一次真判定器）。
 
 import fs from "node:fs";
 import os from "node:os";
@@ -160,7 +160,7 @@ console.log("[14] 产物新增数必须扣除 vendor 里本来就有的替换文
     : bad(`预存替换文本造成假绿：${r.out.trim()}`);
 }
 
-console.log("[7] 真仓库：391 条编辑必须全部落进产物");
+console.log("[7] 真仓库：全部编辑必须全部落进产物");
 {
   let r;
   try {
@@ -300,6 +300,30 @@ console.log("[17] 真实编辑集共用 replace 时，缺一条 count=4 也必�
   packaged.code !== 0 && /包内多处编辑重放哈希不匹配/.test(packaged.out)
     ? ok("包内无 vendor 时，同一真实故障由随包重放哈希判红")
     : bad(`包内共享 replace 缺失仍判绿：${packaged.out.trim()}`);
+}
+
+console.log("[18] 正确包 + vendor 不在场：随包重放基线必须判绿");
+{
+  const inRepo = fs.existsSync(path.join(ROOT, "vendor", "community"))
+    && fs.existsSync(path.join(ROOT, "dist", "build", "package"));
+  const realPkg = path.join(tmp, "real-ok-pkg");
+  fs.cpSync(inRepo ? path.join(ROOT, "dist", "build", "package") : ROOT,
+    realPkg, { recursive: true, verbatimSymlinks: true });
+  let r;
+  try {
+    const out = execFileSync(process.execPath, [CHECKER, `--pkg=${realPkg}`,
+      `--edits=${path.join(ROOT, "overlay", "edits.mjs")}`,
+      `--vendor=${path.join(tmp, "vendor-absent")}`, "--json"],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    r = { code: 0, out };
+  } catch (e) {
+    r = { code: e.status ?? 1, out: `${e.stdout || ""}${e.stderr || ""}` };
+  }
+  let parsed = null;
+  try { parsed = JSON.parse(r.out); } catch { /* 保持 null */ }
+  r.code === 0 && parsed?.ok === true && parsed?.vendorAvailable === false
+    ? ok("正确包在没有 vendor 时用随包重放哈希通过")
+    : bad(`正确包无 vendor 仍误报：${r.out.trim()}`);
 }
 
 fs.rmSync(tmp, { recursive: true, force: true });

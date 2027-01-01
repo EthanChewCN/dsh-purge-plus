@@ -35,7 +35,7 @@ const guard = await import(path.join(PKG, "lib/web-restart-guard.mjs"));
 
 section("[1] 基座、模块与新增保护面");
 {
-  eq(pkg.plus?.base?.version, "1.9.12", "plus.base 指向 Community 1.9.12");
+  eq(pkg.plus?.base?.version, "1.9.13", "plus.base 指向 Community 1.9.13");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
   eq(pkg.plus?.dshCompat?.claim, "verified", "0.4.0-rc.2 正式声明 claim=verified");
   eq(pkg.dsh?.compatibility?.dshReleases?.["0.4.0-rc.2"], "compatible", "dshReleases 登记 0.4.0-rc.2 compatible");

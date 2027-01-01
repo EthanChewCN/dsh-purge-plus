@@ -64,13 +64,14 @@ const { apply } = await import(path.join(PKG, "lib", "redteam", "tools.js"));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "plus-r15-tools-"));
 const store = new RedteamStore(path.join(tmp, "redteam"));
 const tools = [];
+const listeners = new Map();
 const ctx = {
   tools: { register: (t) => tools.push(t) },
-  get: (n) => (n === "redteam" ? store : undefined),
+  get: (n) => (n === "redteam" ? store : n === "subagents" ? ctx.subagents : undefined),
   redteam: store,
-  effect: () => {}, on: () => () => {},
+  effect: (fn) => fn(), on: (name, fn) => { listeners.set(name, fn); return () => listeners.delete(name); },
   logger: { warn() {}, info() {}, error() {} },
-  subagents: { listChildren: async () => ({ children: [] }) },
+  subagents: { listChildren: async () => [] },
 };
 apply(ctx);
 
@@ -142,7 +143,101 @@ console.log("[2] 无靶标：目标相关工具必须是 ok:false");
   eq(attention.no_target === true || attention.reason === "engagement_ambiguous", true, "并且说清是「没靶标」而不是空数据");
 }
 
-console.log("[3] 平台配置工具：写入走共享 dispatch");
+console.log("[3] 并发闸门：当前宿主 listDescendants 与预留计数");
+{
+  const main2 = { agent: { session: { id: "MAIN2" } } };
+  ctx.subagents = {
+    listDescendants: async (root) => ([
+      { kind: "child", id: "c1", parentId: root, depth: 1, activity: "running", label: "a" },
+      { kind: "child", id: "c2", parentId: root, depth: 1, activity: "running", label: "b" },
+      { kind: "child", id: "c3", parentId: root, depth: 1, activity: "inactive", label: "c" },
+      { kind: "child", id: "grand", parentId: "c1", depth: 2, activity: "inactive", label: "grand" },
+    ]),
+  };
+  const status1 = await call({ action: "status" }, main2);
+  eq(status1.registry_available, true, "listDescendants 被识别为可用注册表");
+  eq(status1.running_from_registry, 2, "只统计 running 子会话，不含 inactive");
+  eq(status1.used, 2, "初始占用等于真实运行数");
+  eq(status1.free, 1, "2 个运行中时剩余 1 个名额");
+  const a = await call({ action: "acquire", label: "pending-a" }, main2);
+  eq(a.ok, true, "占第一个预留成功");
+  eq(a.used, 3, "运行中 2 + 预留 1 = 3");
+  const b = await call({ action: "acquire", label: "pending-b" }, main2);
+  eq(b.ok, false, "已满时第二个 acquire 被拒");
+  const status2 = await call({ action: "status" }, main2);
+  eq(status2.used, 3, "满额后仍报告 3");
+  eq(status2.free, 0, "满额后 free 为 0");
+  const start = listeners.get("subagent/start");
+  eq(typeof start, "function", "subagent/start 监听已注册");
+  if (typeof start === "function") start({ id: "c3", parentSessionId: "MAIN2" });
+  const status3 = await call({ action: "status" }, main2);
+  eq(status3.reservations.length, 0, "子智能体启动消耗预留，避免与 running 重复计数");
+  eq(status3.used, 2, "启动后只按 registry running 计数");
+}
+
+console.log("[3b] start/end 配对不误删其它预留（真实单参数 lifecycle 载荷）");
+{
+  const main3 = { agent: { session: { id: "MAIN3" } } };
+  let running3 = [];
+  ctx.subagents = { listDescendants: async () => running3 };
+  const a3 = await call({ action: "acquire", label: "A" }, main3);
+  const b3 = await call({ action: "acquire", label: "B" }, main3);
+  eq([a3.ok, b3.ok], [true, true], "MAIN3 占两个预留");
+  running3 = [{ kind: "child", id: "child-A", parentId: "MAIN3", depth: 1, activity: "running", label: "A" }];
+  const start3 = listeners.get("subagent/start");
+  if (typeof start3 === "function") start3({ id: "child-A", parentSessionId: "MAIN3" });
+  const s1 = await call({ action: "status" }, main3);
+  eq([s1.running_from_registry, s1.reservations.length, s1.used], [1, 1, 2], "start 后只消耗 A 的预留，B 仍保留");
+  running3 = [];
+  const end3 = listeners.get("subagent/end");
+  if (typeof end3 === "function") end3({ id: "child-A", parentSessionId: "MAIN3", stopReason: "completed" });
+  const s2 = await call({ action: "status" }, main3);
+  eq([s2.running_from_registry, s2.reservations.length, s2.used], [0, 1, 1], "end 不会再次扣减 B 的预留");
+  const c3 = await call({ action: "acquire", label: "C" }, main3);
+  const d3 = await call({ action: "acquire", label: "D" }, main3);
+  const e3 = await call({ action: "acquire", label: "E" }, main3);
+  eq([c3.ok, d3.ok, e3.ok], [true, true, false], "上限 3：B 保留后最多再占 C/D，E 被拒");
+  eq((await call({ action: "status" }, main3)).used, 3, "最终占用不超过 cap");
+  for (const key of [b3.slot, c3.slot, d3.slot]) await call({ action: "release", key }, main3);
+}
+
+console.log("[3c] nested child 也消费/释放 root 预留");
+{
+  const main4 = { agent: { session: { id: "MAIN4" } } };
+  const childA = { agent: { session: { id: "CHILD-A", header: { parentSession: "MAIN4" } } } };
+  let running4 = [];
+  ctx.subagents = { listDescendants: async () => running4 };
+  const direct = await call({ action: "acquire", label: "direct-A" }, main4);
+  const nestedSlot = await call({ action: "acquire", label: "nested-B" }, childA);
+  eq([direct.ok, nestedSlot.ok], [true, true], "root 占 direct-A 与 nested-B 两个预留");
+  running4 = [{ kind: "child", id: "CHILD-A", parentId: "MAIN4", depth: 1, activity: "running", label: "A" }];
+  const start4 = listeners.get("subagent/start");
+  if (typeof start4 === "function") start4({ id: "CHILD-A", parentSessionId: "MAIN4" });
+  const s1 = await call({ action: "status" }, main4);
+  eq([s1.running_from_registry, s1.reservations.length, s1.used], [1, 1, 2], "direct A start 后 nested-B 预留仍在");
+  if (typeof start4 === "function") start4({ id: "CHILD-N", parentSessionId: "CHILD-A" });
+  running4 = [
+    { kind: "child", id: "CHILD-A", parentId: "MAIN4", depth: 1, activity: "running", label: "A" },
+    { kind: "child", id: "CHILD-N", parentId: "CHILD-A", depth: 2, activity: "running", label: "N" },
+  ];
+  const s2 = await call({ action: "status" }, main4);
+  eq([s2.running_from_registry, s2.reservations.length, s2.used], [2, 0, 2], "nested 运行计入 running，不重复计数");
+  const c4 = await call({ action: "acquire", label: "C" }, main4);
+  const d4 = await call({ action: "acquire", label: "D" }, main4);
+  eq([c4.ok, d4.ok], [true, false], "nested 运行占用 cap：只剩 1 个名额，再占被拒");
+  await call({ action: "release", key: c4.slot }, main4);
+  const end4 = listeners.get("subagent/end");
+  running4 = [{ kind: "child", id: "CHILD-A", parentId: "MAIN4", depth: 1, activity: "running", label: "A" }];
+  if (typeof end4 === "function") end4({ id: "CHILD-N", parentSessionId: "CHILD-A", stopReason: "completed" });
+  const s3 = await call({ action: "status" }, main4);
+  eq([s3.running_from_registry, s3.reservations.length, s3.used], [1, 0, 1], "nested end 不泄漏 root 预留");
+  if (typeof end4 === "function") end4({ id: "CHILD-A", parentSessionId: "MAIN4", stopReason: "completed" });
+  running4 = [];
+  const s4 = await call({ action: "status" }, main4);
+  eq([s4.running_from_registry, s4.reservations.length, s4.used], [0, 0, 0], "direct end 后全部归零");
+}
+
+console.log("[4] 平台配置工具：写入走共享 dispatch");
 const platformTool = tools.find((t) => t.name === "redteam_platform_config");
 eq(platformTool?.name, "redteam_platform_config", "平台配置写工具已注册");
 if (platformTool) {

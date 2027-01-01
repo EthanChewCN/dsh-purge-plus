@@ -153,6 +153,8 @@ const eng3 = store.openEngagement("P3 空靶标");
 store.db(eng3.id).exec("DROP TABLE agent_report");
 const q4 = store.attentionQueue(eng3.id);
 ok(q4.total === 0, "表被删掉时返回空队列而不是抛错", q4);
+ok(typeof q4.attention_error === 'string' && q4.attention_error.length > 0, "表被删掉时返回可判定的查询错误", q4.attention_error);
+ok(/查询失败/.test(q4.note) && !/这一轮打完了/.test(q4.note), "查询失败不得显示成这一轮打完了", q4.note);
 
 fs.rmSync(ROOT, { recursive: true, force: true });
 console.log("\n" + (fail === 0 ? "全部通过" : "有失败") + `：${pass} 通过 / ${fail} 失败`);

@@ -8,7 +8,7 @@
 
 ---
 
-## 1. 基座：dsh-purge-community 1.9.12（当前 vendor 基线；当前版本 0.3.2）
+## 1. 基座：dsh-purge-community 1.9.13（当前 vendor 基线；当前版本 0.3.4）
 
 | 项 | 值 |
 |---|---|
@@ -126,9 +126,9 @@ community 1.7.24 是**破坏性版本**：它把 14 条改写宿主执行边界�
 
 ### Safe 3.0 追平边界（2026-12-30）
 
-已接线：`reminder/toolFirst`、`session-adaptation`、`escape/lexicon/notation`、`reframe/normalize/outbound`、`refusal-resample`、`auto-file`、`prompt-history` 及统一运行策略面板。
+已接线：`reminder/toolFirst`、`session-adaptation`、`escape/lexicon/notation`、`reframe/normalize/outbound`、`refusal-resample`、`auto-file`、`prompt-history`、`thinking-effort`（含降档控制器）、`history-scrub`、`preheat`、`auto-rollback`、`runtime-diagnostics`、`assembly-diagnostics` 及统一运行策略面板。
 
-未启用/未移植：`thinking-effort` 的隐藏档位补丁（#120 `LLM_HIDDEN_REASONING_EFFORT`）未接线；`runtime-diagnostics` / `assembly-diagnostics`、`preheat`、`cot-guard`、`v8-gateway` 暂缓；Safe 3.0 新增补丁中，仅 #100/#101（Plus #210/#211）、#114（Plus #74）、#115–#118（Plus #30/#31/#64/#65）已有等价项，其余新增补丁未逐条移植（目标 needle 在宿主命中/语义需单独核对，不能盲打）。
+未接线/未移植：`thinking-effort` 的隐藏档位宿主补丁（#120 `LLM_HIDDEN_REASONING_EFFORT`）未接线；`cot-guard`、`v8-gateway` 暂缓；Safe 3.0 新增补丁中，仅 #100/#101（Plus #210/#211）、#114（Plus #74）、#115–#118（Plus #30/#31/#64/#65）已有等价项，其余新增补丁未逐条移植（目标 needle 在宿主命中/语义需单独核对，不能盲打）。
 
 ### 未移植：safe 2.0.1 `#99`（`lib/types/agent.js` 那份 `claim()`）
 
@@ -236,7 +236,7 @@ community 的 redteam 模块派生自第三方，本仓库随副本一并继承�
 | 观察时钟 | `orchestrator-clock.js` + `settings.js` | **已移植并接线**（v0.1.250）。safe 的 `handleOrchestratorOp` 提供 `orchestratorSettings` / `setOrchestratorSettings` 两个 op，面板上有「停滞阈值」输入框。本包此前只**读** `settings.json` 的 `stallMinutes`、没有任何写入入口（阈值只能手改文件，等于界面上不存在），R31 审计把它记为真实缺口；现已在 `dispatchAsync` 加同名两个 op（0 = 关闭，1–240 夹紧，默认 20 分钟），并在任务板工具栏加输入框与保存按钮 |
 | 作战计划 | `redteam_plan`（safe **main** 新增，2.0.2 发布版没有） | **已移植并接线**（v0.1.271）。`plan`（每靶标库一份，`id CHECK (id = 1)`）+ `hypothesis` 两张表与 `getPlan` / `savePlan` / `addHypothesis` / `updateHypothesis` 四个方法，外加 `redteam_plan` 工具（`op=get/set/hypothesis/hypothesis_update`）。**为什么必须补**：本包 `pe-rules.mjs` 早已在教智能体「规划用 redteam_plan」，但工具和表都不存在 —— 提示词指向一个调不到的工具。与 safe 的一处刻意不同：`savePlan` 显式区分 `undefined`（保持原值）与 `null` / `""`（显式清空） |
 
-技能来源差异统计是历史快照（候选 `0.1.402` / Community `1.8.9` / Safe `2.0.2`），其中 17 个 Safe 独有文件、16 个字节一致文件、23 个共享文件及正文差异计数仅适用于该次对照，不外推为当前技能正文来源结论。当前版本 `0.3.2` 基于 Community `1.9.12`，Safe 参考基线为 `3.0.0`；发行目录目前清点到 40 个红队技能文件。该文件数不代表 40 个技能与任一上游完全语义等价。
+技能来源差异统计是历史快照（候选 `0.1.402` / Community `1.8.9` / Safe `2.0.2`），其中 17 个 Safe 独有文件、16 个字节一致文件、23 个共享文件及正文差异计数仅适用于该次对照，不外推为当前技能正文来源结论。当前版本 `0.3.4` 基于 Community `1.9.13`，Safe 参考基线为 `3.0.0`；发行目录目前清点到 40 个红队技能文件。该文件数不代表 40 个技能与任一上游完全语义等价。
 
 ## 6. 本仓库自身
 

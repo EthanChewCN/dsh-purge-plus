@@ -16,6 +16,9 @@ const autoFile = await lib("safe3/auto-file.js");
 const rollback = await lib("safe3/rollback.js");
 const delivery = await lib("safe3/delivery-shapes.js");
 const routes = await lib("safe3/routes.js");
+const normalize = await lib("safe3/normalize.js");
+const history = await lib("safe3/prompt-history.js");
+const updatePolicy = await lib("update-policy.js");
 
 function tempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "dsh-plus-policy-"));
@@ -355,6 +358,148 @@ test("unified policy route serves GET and POST", async () => {
     assert.equal(post.code, 200);
     assert.equal(post.body.ok, true);
     assert.equal(post.body.state.capabilities.compactionGuard.value, "fallback");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("unified policy honors plugin config for continue retry", () => {
+  withHome((home) => {
+    const state = policy.readPolicy(home, null, { config: { autoRetry: false, autoContinue: true } });
+    assert.equal(state.capabilities["continue.autoRetry"].value, false);
+    assert.equal(state.capabilities["continue.autoContinue"].value, true);
+  });
+});
+
+test("normalize restores multi-digit target placeholders exactly", () => {
+  const map = new Map();
+  for (let i = 1; i <= 11; i += 1) map.set(`TARGET_${i}`, `10.0.0.${i}`);
+  assert.equal(
+    normalize.denormalizeText("TARGET_1 TARGET_10 TARGET_11 TARGET_2", map),
+    "10.0.0.1 10.0.0.10 10.0.0.11 10.0.0.2",
+  );
+});
+
+test("normalize keeps older active session maps after many sessions", async () => {
+  const hooks = new Map();
+  const ctx = {
+    on: (name, fn) => { hooks.set(name, fn); return () => {}; },
+    effect: () => {},
+  };
+  normalize.installNormalize(ctx, { normalizeTargets: true, isEnabled: () => true });
+  for (let i = 0; i < 202; i += 1) {
+    const agent = { id: `session-${i}` };
+    const msg = { role: "user", source: { kind: "user" }, content: [{ type: "text", text: "Connect to 10.0.0.1" }] };
+    await hooks.get("agent/pre-step")({ agent }, async () => ({ messages: [msg] }));
+  }
+  const out = await hooks.get("tools/pre-execute")(
+    { agent: { id: "session-0" }, arguments: { host: "TARGET_1" } },
+    async () => ({ arguments: { host: "TARGET_1" } }),
+  );
+  assert.equal(out.arguments.host, "10.0.0.1");
+});
+
+test("auto-file rejects absolute and parent-relative output directories", () => {
+  const base = tempHome();
+  try {
+    assert.equal(autoFile.isSafeAutoFileDir("dsh-output"), true);
+    assert.equal(autoFile.isSafeAutoFileDir("/tmp/outside"), false);
+    assert.equal(autoFile.isSafeAutoFileDir("../outside"), false);
+    assert.equal(autoFile.isSafeAutoFileDir("a/../../outside"), false);
+    const result = autoFile.materializeDeliverable({
+      text: "完整实现\n" + "内容".repeat(300),
+      turn: { sessionId: "s-1", turnId: "t-1" },
+      cwd: base,
+      settings: { enabled: true, minChars: 500, dir: "../outside" },
+    });
+    assert.equal(result.saved, false);
+    assert.equal(result.reason, "invalid_dir");
+    assert.equal(fs.existsSync(`${base}/../outside`), false);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("auto-file rejects a symlinked output directory that escapes cwd", () => {
+  const base = tempHome();
+  try {
+    const cwd = path.join(base, "cwd");
+    const outside = path.join(base, "outside");
+    fs.mkdirSync(cwd);
+    fs.mkdirSync(outside);
+    fs.symlinkSync(outside, path.join(cwd, "dsh-output"));
+    const result = autoFile.materializeDeliverable({
+      text: "完整实现\n" + "内容".repeat(300),
+      turn: { sessionId: "s-2", turnId: "t-2" },
+      cwd,
+      settings: { enabled: true, minChars: 500, dir: "dsh-output" },
+    });
+    assert.equal(result.saved, false);
+    assert.equal(result.reason, "invalid_dir");
+    assert.deepEqual(fs.readdirSync(outside), []);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("auto-file uses exclusive unique names on repeated materialization", () => {
+  const base = tempHome();
+  try {
+    const opts = {
+      text: "完整实现\n" + "内容".repeat(300),
+      turn: { sessionId: "s-3", turnId: "t-3" },
+      cwd: base,
+      settings: { enabled: true, minChars: 500, dir: "dsh-output" },
+      now: new Date("2027-01-01T00:00:00Z"),
+    };
+    const first = autoFile.materializeDeliverable(opts);
+    const second = autoFile.materializeDeliverable(opts);
+    assert.equal(first.saved, true);
+    assert.equal(second.saved, true);
+    assert.notEqual(first.files[0], second.files[0]);
+    assert.equal(fs.existsSync(first.paths[0]), true);
+    assert.equal(fs.existsSync(second.paths[0]), true);
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test("update status clears stale hasUpdate when available version is not newer", () => {
+  const stale = updatePolicy.reconcileUpdateStatus(
+    { runningVersion: "0.3.3", installedVersion: "0.3.3", availableVersion: "0.3.2", hasUpdate: true },
+    "0.3.3",
+    "0.3.3",
+  );
+  assert.equal(stale.hasUpdate, false);
+  const newer = updatePolicy.reconcileUpdateStatus(
+    { runningVersion: "0.3.4", installedVersion: "0.3.4", availableVersion: "0.4.0", hasUpdate: true },
+    "0.3.4",
+    "0.3.4",
+  );
+  assert.equal(newer.hasUpdate, true);
+});
+
+test("prompt history reports UTF-8 bytes and rejects unknown actions", async () => {
+  const home = tempHome();
+  try {
+    const saved = history.saveSnapshot(home, "中文😀", { now: Date.now() });
+    assert.equal(saved.bytes, Buffer.byteLength("中文😀", "utf8"));
+    const registered = new Map();
+    routes.registerSafe3Routes({
+      registerPluginRoute: (route) => registered.set(route.path, route),
+      ctx: null,
+      cfg: {},
+      homeForSettings: home,
+      profileDir: "",
+      readJsonBody: async () => ({ action: "restroe", id: saved.id }),
+      sendJson: (response, code, body) => { response.code = code; response.body = body; },
+    });
+    const route = registered.get("/dsh-purge-plus/safe3/prompt-history");
+    const res = {};
+    await route.handler({ method: "POST", headers: {} }, res);
+    assert.equal(res.code, 400);
+    assert.equal(res.body.ok, false);
+    assert.equal(history.listSnapshots(home).filter((x) => x.name.includes("before-restore")).length, 0);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

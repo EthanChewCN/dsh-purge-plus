@@ -186,10 +186,7 @@ export function installSafe3Features(ctx, cfg = {}) {
   }));
 
   attempt("preheat", () => installPreheat(ctx, {
-    getSettings: () => {
-      const saved = loadPreheatSettings(safe3Home());
-      return cfg.preheat === true ? { enabled: true } : saved;
-    },
+    getSettings: () => loadPreheatSettings(safe3Home()),
     log: (name, data) => safe3Log(ctx, name, data),
   }));
 

@@ -36,7 +36,7 @@ const historyProto = await import(path.join(PKG, "lib/refusal-history.js"));
 const prefillProto = await import(path.join(PKG, "lib/refusal-prefill.js"));
 
 section("[1] 基座 1.9.10 与新增模块");
-eq(pkg.plus?.base?.version, "1.9.12", "plus.base 指向 Community 1.9.12");
+eq(pkg.plus?.base?.version, "1.9.13", "plus.base 指向 Community 1.9.13");
 for (const rel of ["lib/runtime-evidence.js", "lib/refusal-shapes.js", "lib/refusal-history.js", "lib/refusal-prefill.js", "lib/checked-path.js"]) {
   ok(fs.existsSync(path.join(PKG, rel)), rel + " 随包");
 }

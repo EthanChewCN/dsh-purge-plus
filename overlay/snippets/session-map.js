@@ -162,6 +162,7 @@
       const manualPendingRef = React.useRef(0)
       const autoInFlightRef = React.useRef(null)
       if (autoInFlightRef.current === null) autoInFlightRef.current = new Set()
+      const switchSeq = React.useRef(0)
       const dragRef = React.useRef(null)
 
       const load = (manual) => {
@@ -335,12 +336,14 @@
          后端的「当前靶标」指针没动 —— 智能体下一次工具调用仍然打在旧靶标上。
          下拉框走的就是这个 op，两条路径必须同一口径。 */
       const switchEngagement = (id, label) => {
+        const seq = ++switchSeq.current
         api({ op: 'activateEngagement', engagement: id, session: props.sessionId || '' }).then((r) => {
+          if (seq !== switchSeq.current) return
           if (!r || r.ok === false) { setMsg({ bad: (r && r.error) || '切换靶标失败' }); return }
           setMsg({ ok: '已切到靶标 ' + (label || id) })
           if (typeof props.onPick === 'function') props.onPick(id)
           load(true)
-        }, (e) => setMsg({ bad: String((e && e.message) || e) }))
+        }, (e) => { if (seq === switchSeq.current) setMsg({ bad: String((e && e.message) || e) }) })
       }
       const pick = (node) => {
         if (node.kind === 'engagement') { switchEngagement(node.engagement, node.label); return }
@@ -516,6 +519,14 @@
                       + (node.subagent ? ' is-subagent' : ''),
                     style: { left: node.x + 'px', top: node.y + 'px', width: SM_NODE_W + 'px', height: SM_NODE_H + 'px' },
                     title: node.kind === 'engagement' ? '点一下切到这个靶标' : '点一下看详情',
+                    role: 'button',
+                    tabIndex: 0,
+                    'aria-label': (node.kind === 'engagement' ? '靶标：' : '会话：') + (node.label || node.id),
+                    onKeyDown: (ev) => {
+                      if (ev.key !== 'Enter' && ev.key !== ' ') return
+                      ev.preventDefault()
+                      pick(node)
+                    },
                     onPointerDown: (ev) => onDown(node, ev),
                     onPointerMove: onMove,
                     onPointerUp: () => onUp(node),

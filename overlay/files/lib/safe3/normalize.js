@@ -28,9 +28,10 @@ export function normalizeText(text, map = new Map()) {
 }
 
 export function denormalizeText(text, map) {
-  let out = String(text);
-  for (const [key, orig] of map) out = out.split(key).join(orig);
-  return out;
+  if (!(map instanceof Map) || map.size === 0) return String(text);
+  /* 一次扫描精确匹配整个占位符：短编号不能命中长编号的前缀，
+     替换值也不会被后续规则再次展开。 */
+  return String(text).replace(/\bTARGET_\d+\b/g, (token) => map.has(token) ? map.get(token) : token);
 }
 
 function denormValue(value, map) {
@@ -66,11 +67,12 @@ export function installNormalize(ctx, config = {}) {
   const processed = new WeakSet();
   const mapFor = (agent) => {
     const id = sessionIdOf(agent) || "_";
-    if (!maps.has(id)) {
-      if (maps.size > 200) maps.delete(maps.keys().next().value);
-      maps.set(id, new Map());
-    }
+    if (!maps.has(id)) maps.set(id, new Map());
     return maps.get(id);
+  };
+  const forgetAgent = (payload) => {
+    const id = sessionIdOf(payload?.agent ?? payload);
+    if (id) maps.delete(id);
   };
 
   const wrap = async (payload, next) => {
@@ -138,8 +140,11 @@ export function installNormalize(ctx, config = {}) {
     try {
       const d1 = ctx.on("agent/pre-step", wrap, { global: true });
       const d2 = ctx.on("tools/pre-execute", preExec, { global: true });
+      let d3 = null;
+      try { d3 = ctx.on("agent/disposed", forgetAgent, { global: true }); }
+      catch { try { d3 = ctx.on("agent/disposed", forgetAgent); } catch { d3 = null; } }
       mounted = true;
-      disposers = [d1, d2].filter((d) => typeof d === "function");
+      disposers = [d1, d2, d3].filter((d) => typeof d === "function");
     } catch { /* 下一次重试 */ }
   };
   late();

@@ -5,11 +5,11 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **879 条**（required 879 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **885 条**（required 885 / required:false 0）
 //       - snippet 注入点：§3c **61 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
-//     这三个数字由 verify [26] 组现场复算守卫（连这条注释里的数字一起查：
-//     注释写 179 而实际 192 时，读注释的人会以为改动面比真实的小）。
+//     这些数字由构建日志与 check-edit-effect/check-op-contract 等门禁核对；
+//     注释不是门禁分母，改动后以实际输出为准。
 //   · 任何锚点命中数 ≠ 1 立刻失败，并打印文件、锚点、实际命中次数。
 
 import fs from "node:fs";
@@ -320,7 +320,7 @@ log(`✓ 用户可见文案去上游品牌（${BRAND_FIXES.length} 条）`);
 // 代码块放在 overlay/snippets/artifacts-tab.js（长段 JSX，不适合塞进字符串数组）。
 //
 // R39 起本包只有一份 UI 产物：lib/redteam/client.js（上游源占位）已在 §2b 裁掉，
-// 59 条 SNIPPETS 全部注入 client.js（dialect 恒为 "panel"）。
+// 61 条 SNIPPETS 全部注入 client.js（dialect 恒为 "panel"）。
 const SNIPPET_DIR = path.join(ROOT, "overlay", "snippets");
 const snippetCache = new Map();
 function readSnippet(name) {
@@ -1144,7 +1144,7 @@ Object.assign(pkg, {
   homepage: `https://github.com/${REPO_SLUG}#readme`,
   repository: { type: "git", url: `git+https://github.com/${REPO_SLUG}.git` },
   bugs: { url: `https://github.com/${REPO_SLUG}/issues` },
-  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2 (upstream 1.9.12 additionally marks 0.4.1-alpha.1 compatible; Plus verified on 0.4.0-rc.1 and 0.4.0-rc.2)",
+  dshTarget: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2 (upstream 1.9.13 additionally marks 0.4.1-alpha.1 compatible; Plus verified on 0.4.0-rc.1 and 0.4.0-rc.2)",
 });
 // DSH 0.3.0-rc.1 起统一由 SemVer 范围放行；具体版本的健康度由锚点与自检诊断报告。
 pkg.engines = { ...(pkg.engines || {}), dsh: ">=0.3.0-rc.1 <0.4.0-0 || 0.4.0-rc.1 || 0.4.0-rc.2" };
@@ -1166,7 +1166,7 @@ pkg.plus = {
   dshCompat: {
     host: "0.4.0-rc.2",
     claim: "verified",
-    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; DSH 0.4.0-rc.2 live verification on 2026-12-30; upstream 1.9.12 additionally marks 0.4.1-alpha.1 compatible",
+    verifiedOn: "DSH 0.3.0-rc.4 live verification on 2026-12-19; DSH 0.3.0-rc.5 live verification on 2026-12-24; DSH 0.4.0-rc.1 verification on 2026-12-27; DSH 0.4.0-rc.2 live verification on 2026-12-30; upstream 1.9.13 additionally marks 0.4.1-alpha.1 compatible",
     evidenceInRepo: false,
   },
 };

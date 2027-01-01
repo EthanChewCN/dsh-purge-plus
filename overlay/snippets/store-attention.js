@@ -192,6 +192,7 @@
    */
   attentionQueue(id, opts = {}) {
     const db = this.db(id)
+    let queueError = ''
     /* 只取「每个会话的最新一条、且未确认」——在 SQL 里收窄，不把整表拉进 JS 再自己去重。
        与 safe 的差异：safe 是 `SELECT * FROM agent_report` 全表读出来再 Map 去重，
        会话一多就是每次都全表扫描；这里交给 SQLite 的 GROUP BY + 索引。 */
@@ -201,7 +202,7 @@
           'SELECT r.* FROM agent_report r ' +
           'JOIN (SELECT session_id, MAX(id) AS max_id FROM agent_report GROUP BY session_id) m ' +
           'ON m.max_id = r.id WHERE r.acknowledged_at IS NULL').all()
-      } catch { return [] }
+      } catch (error) { queueError = String((error && error.message) || error); return [] }
     })()
     const ranked = { waiting: 0, ready: 1, blocked: 2, failed: 3, progress: 4, dropped: 5 }
     const items = []
@@ -241,12 +242,16 @@
           ? '没有人等、也没有队列缺口：这一轮打完了。'
           : '没有人等。覆盖度引擎未移植，无法判断是否还有缺口 —— 这条结论只覆盖「智能体回报」这一路。')
       : '按「最需要人」排序；连带 needs 一次性列给用户，不要只转述报告。'
+    const finalNote = queueError
+      ? '智能体回报队列查询失败（' + queueError + '）：不能当成没有人等。'
+      : note
     return {
       total: items.length,
       awaiting_person: items.filter((x) => x.stage.startsWith('person/')).length,
       items: items.slice(0, limit),
       pending_coverage: coverage.pending,
       coverage_available: coverage.available,
-      note,
+      note: finalNote,
+      attention_error: queueError || (coverage.available ? '' : String(coverage.error || '')),
     }
   }

@@ -10,8 +10,10 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = new Set(process.argv.slice(2));
-const compat = args.has("--compat") || args.has("--full");
+/* --no-host 是旧发布手册的兼容写法：新入口没有宿主组，保留它时仍执行全部兼容回归。 */
+const compat = args.has("--compat") || args.has("--full") || args.has("--no-host");
 const noBuild = args.has("--no-build");
+const release = args.has("--release");
 
 function run(label, command, cmdArgs, options = {}) {
   process.stdout.write(`\n[${label}] ${command} ${cmdArgs.join(" ")}\n`);
@@ -79,6 +81,12 @@ if (compat) {
   for (const entry of regressions) {
     run(`compat:${entry.file}`, process.execPath, [path.join(ROOT, entry.source)]);
   }
+}
+
+if (release) {
+  run("release-notes", process.execPath, [path.join(ROOT, "scripts", "check-release-notes.mjs")]);
+  run("tracked-strict", process.execPath, [path.join(ROOT, "scripts", "check-tracked.mjs"), "--strict"]);
+  run("rebuild", process.execPath, [path.join(ROOT, "scripts", "check-rebuild.mjs")]);
 }
 
 console.log(`\nverify: OK${compat ? " (with curated compatibility regressions)" : ""}`);

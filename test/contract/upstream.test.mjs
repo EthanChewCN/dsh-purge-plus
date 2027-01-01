@@ -13,6 +13,7 @@ test("upstream lock matches current vendor digests", () => {
   for (const [name, entry] of Object.entries(lock.upstreams)) {
     const vendor = path.join(ROOT, entry.vendor);
     assert.equal(upstream.contentDigest(vendor), entry.contentDigest, `${name} digest`);
+    assert.match(String(entry.commit || ""), /^[0-9a-f]{40}$/, `${name} commit must be pinned`);
   }
 });
 
@@ -41,4 +42,19 @@ test("current baseline decision records are complete", () => {
     const rec = JSON.parse(fs.readFileSync(fp, "utf8"));
     assert.equal(rec.candidates.filter((c) => !c.decision || c.decision === "unreviewed").length, 0);
   }
+});
+
+test("retained patches keep 13 ids and the DSH 0.3 local adaptations", async () => {
+  const mod = await import(pathToFileURL(path.join(ROOT, "overlay", "files", "lib", "patches", "retained.mjs")).href);
+  const rows = mod.RETAINED_PATCHES;
+  assert.deepEqual(rows.map((p) => p.id), [6, 7, 8, 9, 10, 14, 15, 16, 35, 51, 59, 60, 62]);
+  assert.equal(rows.find((p) => p.id === 9).replacements.length, 3, "#9 保留 DSH 0.3 pauseId 适配");
+  const p60 = rows.find((p) => p.id === 60);
+  assert.deepEqual(p60.file, ["ptc-tool", "escalation"]);
+  assert.ok(p60.replacements[2].pattern.includes("and its nested tool calls"));
+  assert.equal(p60.markers.length, 2);
+  const p62 = rows.find((p) => p.id === 62);
+  assert.deepEqual(p62.file, ["dsh-tools-pipeline"]);
+  assert.equal(Object.hasOwn(p62, "fileOptional"), false);
+  assert.ok(p62.replacements[0].pattern.includes("approvalDenial"));
 });

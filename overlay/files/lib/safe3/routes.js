@@ -9,6 +9,13 @@ import { testEscapeText } from "./escape.js";
 import { listSnapshots, readSnapshot, saveSnapshot, deleteSnapshot } from "./prompt-history.js";
 import { readPolicy, applyPolicyChange } from "../runtime-policy.js";
 
+function jsonErrorStatus(error) {
+  const message = String(error?.message || error);
+  if (message === "request body too large") return 413;
+  if (error instanceof SyntaxError || /Unexpected (?:token|end)|JSON/i.test(message)) return 400;
+  return 500;
+}
+
 export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSettings, profileDir, readJsonBody, sendJson }) {
   if (typeof registerPluginRoute !== "function") return;
   const home = () => homeForSettings || safe3Home();
@@ -21,7 +28,7 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
         try {
           sendJson(response, 200, safe3Snapshot(ctx, home()));
         } catch (error) {
-          sendJson(response, 500, { ok: false, error: String(error?.message || error) });
+          sendJson(response, jsonErrorStatus(error), { ok: false, error: String(error?.message || error) });
         }
         return;
       }
@@ -49,7 +56,7 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
         const check = testEscapeText(text, loadLexiconSettings(home()));
         sendJson(response, 200, { ok: true, check });
       } catch (error) {
-        sendJson(response, 500, { ok: false, error: String(error?.message || error) });
+        sendJson(response, jsonErrorStatus(error), { ok: false, error: String(error?.message || error) });
       }
     },
   }, "dsh-purge-plus: safe3 lexicon test");
@@ -66,7 +73,13 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
         }
         if (request.method === "POST") {
           const body = await readJsonBody(request);
-          const action = String(body?.action || "restore");
+          const action = body && body.action !== undefined && body.action !== null && body.action !== ""
+            ? String(body.action)
+            : "restore";
+          if (!["save", "restore", "delete"].includes(action)) {
+            sendJson(response, 400, { ok: false, error: "未知 action；只允许 save / restore / delete" });
+            return;
+          }
           const id = String(body?.id || "");
           if (action === "delete") {
             const ok = deleteSnapshot(h, id);
@@ -99,13 +112,14 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
             saveSnapshot(h, current?.content || "", { label: "before-restore" });
           } catch { /* 当前版本快照失败不阻断恢复 */ }
           const saved = await core.saveOverrideContent(h, content);
-          sendJson(response, 200, { ok: true, restored: id, bytes: saved?.content?.length || content.length, items: listSnapshots(h) });
+          const restored = saved && typeof saved.content === "string" ? saved.content : content;
+          sendJson(response, 200, { ok: true, restored: id, bytes: Buffer.byteLength(restored, "utf8"), items: listSnapshots(h) });
           return;
         }
         response.writeHead(405, { allow: "GET, POST" });
         response.end();
       } catch (error) {
-        sendJson(response, 500, { ok: false, error: String(error?.message || error) });
+        sendJson(response, jsonErrorStatus(error), { ok: false, error: String(error?.message || error) });
       }
     },
   }, "dsh-purge-plus: safe3 prompt history");
@@ -134,7 +148,7 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
         response.writeHead(405, { allow: "GET, POST" });
         response.end();
       } catch (error) {
-        sendJson(response, 500, { ok: false, error: String(error?.message || error) });
+        sendJson(response, jsonErrorStatus(error), { ok: false, error: String(error?.message || error) });
       }
     },
   }, "dsh-purge-plus: runtime policy");

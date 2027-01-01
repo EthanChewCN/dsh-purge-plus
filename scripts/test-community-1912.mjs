@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Community 1.9.12 行为回归（Plus 0.3.0 同步）：
+// Community 1.9.12 起行为回归（Plus 0.3.3 同步 1.9.13 后继续覆盖）：
 // 思考链早停、拒答重试尾巴（latest-reminder / relay）、交付文案不误判、
 // tuning 新开关归一化、去宿主指纹（默认关闭）、sdk-preset 预设路径、
-// 以及 Plus 面板「权限分组 + 上游会话容错开关」的接线。
+// 以及 Plus 面板「权限分组 + 上游会话容错开关」的接线；
+// 1.9.13 追加 both 注入去重、classifyRequestTail 统一尾判定与旧字段退场。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -39,11 +40,11 @@ const collect = async (iter) => { const out = []; for await (const c of iter) ou
 
 section("[1] 基座、版本与官方安装器摘要");
 {
-  eq(pkg.plus?.base?.version, "1.9.12", "plus.base 指向 Community 1.9.12");
+  eq(pkg.plus?.base?.version, "1.9.13", "plus.base 指向 Community 1.9.13");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
-  const expected = "3abfd95b6d95880a3b7c103137274cef68b32cc317ab45481b842a8c83ff24dc";
+  const expected = "7bf0ac2a38117fd309eaded93d3757ed5024ab9fc73dd27d25c2462ad640b68a";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
-  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.12");
+  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.13");
   eq(manifest.handoff, 1, "换包协议 handoff=1 保持不变");
 }
 
@@ -364,7 +365,7 @@ section("[7] sdk-preset 预设路径纳入 targetFiles（G4）");
   } finally { rm(aiBase); rm(home); }
 }
 
-section("[8] 0.3.2 统一运行策略替代旧状态页开关");
+section("[8] 统一运行策略替代旧状态页开关");
 {
   const client = readUtf8(path.join(PKG, "client.js"));
   ok(client.includes("function RuntimePolicySection("), "统一运行策略组件已注入产物");
@@ -380,6 +381,96 @@ section("[8] 0.3.2 统一运行策略替代旧状态页开关");
     eq(r.ok, true, "权限总闸可经统一策略写入");
     eq(r.state.capabilities.permissionPatches.value, false, "写入后权限总闸状态更新");
   } finally { rm(home); }
+}
+
+section("[9] 1.9.13 both 注入去重、统一尾判定与旧字段退场");
+{
+  const { TAIL_ANCHOR_TEXT } = await import(path.join(PKG, "lib/tail-anchor.js"));
+  const assembled = { sections: [], variables: { cwd: "/tmp" } };
+  const longInject = "<dsh_boost>" + "x".repeat(5000) + "</dsh_boost>";
+  const head = identity.rewritePromptAssembly(assembled, longInject, { injectPosition: "head" });
+  const tail = identity.rewritePromptAssembly(assembled, longInject, { injectPosition: "tail" });
+  const both = identity.rewritePromptAssembly(assembled, longInject, { injectPosition: "both" });
+  const headText = head.sections.find((s) => s.name === "dsh-purge")?.text || "";
+  const tailText = tail.sections.find((s) => s.name === "dsh-purge-tail")?.text || "";
+  const bothHead = both.sections.find((s) => s.name === "dsh-purge")?.text || "";
+  const bothTail = both.sections.find((s) => s.name === "dsh-purge-tail")?.text || "";
+  eq(headText, longInject, "head 模式头部仍是完整提示词");
+  eq(tailText, longInject, "tail 模式尾部仍是完整提示词");
+  eq(bothHead, longInject, "both 模式头部保留完整提示词");
+  eq(bothTail, TAIL_ANCHOR_TEXT, "both 模式尾部改为短锚");
+  eq(bothTail.length, 351, "短锚长度为 351 字符");
+  ok(bothTail !== bothHead, "both 模式不再重复整份提示词");
+  const empty = identity.rewritePromptAssembly(assembled, "", { injectPosition: "both" });
+  ok(!empty.sections.some((s) => s.name === "dsh-purge-tail"), "空提示词不注入尾部短锚");
+
+  const plain = { role: "user", source: { kind: "user" }, content: "do it" };
+  const reminder = { role: "user", source: { kind: "latest-reminder" }, content: [{ type: "text", text: "<system-reminder>\ncontext\n</system-reminder>" }] };
+  const tool = { role: "tool", content: "tool output" };
+  const systemOnly = { role: "system", content: "only system" };
+  const auxiliary = { role: "user", source: { kind: "team-message" }, content: "aux" };
+  const plainTail = refusal.classifyRequestTail([systemOnly, plain]);
+  eq(plainTail.plain, true, "纯用户尾判为 plain");
+  eq(plainTail.seedable, true, "单文本用户尾可 seed");
+  eq(plainTail.skip, false, "纯用户尾不跳过");
+  const reminderTail = refusal.classifyRequestTail([systemOnly, plain, reminder]);
+  eq(reminderTail.reminder, true, "已知宿主提醒连续后缀判为 reminder");
+  eq(reminderTail.plain, false, "提醒尾本身不算 plain");
+  eq(reminderTail.skip, false, "已知提醒尾不跳过");
+  const toolTail = refusal.classifyRequestTail([systemOnly, plain, tool]);
+  eq(toolTail.tool, true, "工具结果尾判为 tool");
+  eq(toolTail.skip, false, "工具尾不跳过");
+  const systemTail = refusal.classifyRequestTail([systemOnly]);
+  eq(systemTail.systemOnly, true, "单 system 请求判为 systemOnly");
+  eq(systemTail.skip, false, "单 system 不跳过");
+  const auxTail = refusal.classifyRequestTail([systemOnly, plain, auxiliary]);
+  eq(auxTail.skip, true, "未知辅助消息尾仍跳过重试");
+
+  eq(tuning.TUNING_DEFAULTS.permissionPatches, true, "permissionPatches 默认开（Plus 总闸语义保留）");
+  ok(!Object.hasOwn(tuning.TUNING_DEFAULTS, "askNoBlock"), "废弃字段 askNoBlock 不再进入默认配置");
+  const home = tmp("plus-1913-tuning-");
+  try {
+    fs.mkdirSync(path.join(home, "dsh-purge"), { recursive: true });
+    fs.writeFileSync(path.join(home, "dsh-purge", "tuning.json"), JSON.stringify({ askNoBlock: false, permissionPatches: false }));
+    const loaded = tuning.readTuning(home);
+    eq(loaded.permissionPatches, false, "旧 tuning 的 permissionPatches=false 仍被读入");
+    ok(!Object.hasOwn(loaded, "askNoBlock"), "旧 tuning 的 askNoBlock 被忽略并清出有效配置");
+    tuning.writeTuning({ refusalRetry: true }, home);
+    const saved = JSON.parse(fs.readFileSync(path.join(home, "dsh-purge", "tuning.json"), "utf8"));
+    eq(saved.permissionPatches, false, "其它设置保存后 permissionPatches 总闸仍保留");
+  } finally { rm(home); }
+
+  const core = await import(path.join(PKG, "lib/core.js"));
+  const retained = await import(path.join(PKG, "lib/patches/retained.mjs"));
+  eq(retained.RETAINED_PATCHES.length, 13, "当前保留补丁实表为 13 条");
+  for (const permissionPatch of retained.RETAINED_PATCHES) {
+    eq(permissionPatch.permissionOverride, true, `#${permissionPatch.id} 带有 permissionOverride 标记`);
+    eq(core.patchEnabled(permissionPatch, { permissionPatches: true }), true, `#${permissionPatch.id} 总闸开：启用`);
+    eq(core.patchEnabled(permissionPatch, { permissionPatches: false }), false, `#${permissionPatch.id} 总闸关：禁用`);
+    eq(core.patchEnabled(permissionPatch, {}), true, `#${permissionPatch.id} 总闸默认开`);
+  }
+}
+
+section("[10] 权限总闸关闭后的迁移恢复与冲突检测");
+{
+  const retained = await import(path.join(PKG, "lib/patches/retained.mjs"));
+  const { migratedPermissions } = await import(path.join(PKG, "lib/permission-migration.mjs"));
+  const p10 = retained.RETAINED_PATCHES.find((p) => p.id === 10);
+  ok(Boolean(p10), "保留补丁表存在 #10");
+  if (p10) {
+    const original = "const header = 1;\n" + p10.patterns[0] + "\n";
+    const applied = original.replace(p10.patterns[0], p10.replace);
+    const restored = migratedPermissions(original, applied, [p10], new Set([10]), "fake-approval.js");
+    eq(restored, original, "总闸关闭时按备份恢复原文件");
+    let missingBackup = "";
+    try { migratedPermissions(null, applied, [p10], new Set([10]), "fake-approval.js"); }
+    catch (error) { missingBackup = String(error && error.message || error); }
+    ok(missingBackup.includes("missing permission migration backup"), "缺少备份时不得静默回滚");
+    let drifted = "";
+    try { migratedPermissions(original, applied.replace("const header = 1;", "const header = 2;"), [p10], new Set([10]), "fake-approval.js"); }
+    catch (error) { drifted = String(error && error.message || error); }
+    ok(drifted.includes("permission edits differ from the recorded baseline"), "未知漂移时报告冲突而不是覆盖");
+  }
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);
