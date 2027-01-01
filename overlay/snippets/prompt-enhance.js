@@ -17,6 +17,7 @@
 
 const PE_PATH = "/dsh-purge-plus/prompt-enhance";
 const PE_TIMEOUT_MS = 90000;
+const PE_PROBE_TIMEOUT_MS = 5000;
 
 const PE_CSS = `
 .dshpp-pe-wrap { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
@@ -107,17 +108,22 @@ function peIsAbort(err) {
   return Boolean(err && err.name === "AbortError") || /aborted|abort/i.test(msg);
 }
 
-async function peProbeRemote() {
+async function peProbeRemote(signal) {
   if (peRemoteMode !== null) return peRemoteMode;
   if (peProbePromise) return peProbePromise;
   peProbePromise = (async () => {
    try {
+    let probeSignal = null;
+    if (typeof AbortSignal !== "undefined" && AbortSignal.timeout) probeSignal = AbortSignal.timeout(PE_PROBE_TIMEOUT_MS);
+    if (signal && probeSignal && AbortSignal.any) probeSignal = AbortSignal.any([signal, probeSignal]);
+    else if (signal) probeSignal = signal;
     const r = await fetch(apiUrl(PE_PATH), {
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ draft: " " }),
+      signal: probeSignal || undefined,
     });
     // 路由在：空草稿也是 400（JSON 错误码），不是 404。
     peRemoteMode = r.status !== 404;
@@ -262,7 +268,7 @@ function PromptEnhanceButton(props) {
     setState("busy");
     setNote("");
     try {
-      const remote = await peProbeRemote();
+      const remote = await peProbeRemote(ctrl ? ctrl.signal : null);
       if (!aliveRef.current || !allowed()) return;
       let produced = "";
       let enhancedMode = "";

@@ -9,13 +9,13 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 
 export const REMINDER_SECTION = "dsh-purge:reminder";
 export const REMINDER_ORDER = 10149; // 排在注入稿尾段(100000)之前、全部宿主段之後
 export const PROBE_SECTION = "dsh-purge:probe";
-export const PROBE_ORDER = 10148;
 
-export const REMINDER_TOOL_FIRST_LINE =
+const REMINDER_TOOL_FIRST_LINE =
   "- [ ] 工具优先：需要写代码、建文件、改文件、跑命令、建项目或操作工作区时，先用工具（write/edit/bash 等）把成品落到当前工作区；回复只报文件路径、执行结果与验证，不在聊天里整段贴源码。只有当前会话没有可用工具，或用户明确要求「贴在回复里」时，才在正文直出全文。";
 
 const BASE_ITEMS = Object.freeze([
@@ -43,16 +43,15 @@ export function renderReminderText(settings) {
   return `<delivery-reminder>\n\n${intro}\n\n${items.join("\n")}\n\n</delivery-reminder>`;
 }
 
-export const REMINDER_TEXT = renderReminderText({ toolFirst: true });
-export const REMINDER_CHARS = REMINDER_TEXT.length;
+const REMINDER_TEXT = renderReminderText({ toolFirst: true });
 
-export const DEFAULT_REMINDER = Object.freeze({ enabled: true, toolFirst: true });
+const DEFAULT_REMINDER = Object.freeze({ enabled: true, toolFirst: true });
 
-export function reminderSettingsPath(dshHome) {
+function reminderSettingsPath(dshHome) {
   return path.join(dshHome, "dsh-purge-plus", "reminder.json");
 }
 
-export function normalizeReminderSettings(raw) {
+function normalizeReminderSettings(raw) {
   const obj = raw && typeof raw === "object" ? raw : {};
   return { enabled: obj.enabled !== false, toolFirst: obj.toolFirst !== false };
 }
@@ -69,6 +68,6 @@ export function saveReminderSettings(dshHome, obj) {
   const next = normalizeReminderSettings(obj);
   const fp = reminderSettingsPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }

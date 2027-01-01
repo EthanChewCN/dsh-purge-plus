@@ -9,7 +9,7 @@
 - HTTP 统一入口：`GET/POST /dsh-purge-plus/policy`（`overlay/files/lib/safe3/routes.js`）；
 - 现有设置文件仍是唯一存储，不引入第二份状态。
 
-状态页由 `overlay/snippets/runtime-policy-panel.js` 渲染四张卡：执行与上下文、请求与推理、失败恢复、交付与记录。旧的权限/容错/Hooks/Safe3 状态控件不再渲染；旧接口保留为兼容适配。
+状态页由 `overlay/snippets/runtime-policy-panel.js` 渲染四张卡：执行与上下文、请求与推理、失败恢复、交付与记录。旧的权限/容错/Hooks/Safe3 状态控件不再渲染；Safe3 设置写入只走统一接口，旧设置 POST 返回 410，只读快照、词表自测与提示词历史端点保留。
 
 ## 能力归属
 

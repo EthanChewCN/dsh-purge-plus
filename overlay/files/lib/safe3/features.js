@@ -33,9 +33,8 @@ import * as promptHistory from "./prompt-history.js";
 import * as rewind from "./rewind.js";
 import {
   installAutoRollback,
-  rollbackSnapshot,
   loadRollbackSettings,
-  saveRollbackSettings,
+  rollbackSnapshot,
   saveRollback,
 } from "./rollback.js";
 import { createRuntimeDiagnostics, installRuntimeDiagnostics } from "./runtime-diagnostics.js";
@@ -53,7 +52,7 @@ import {
 } from "./history-scrub.js";
 import { installPreheat, loadPreheatSettings, savePreheatSettings } from "./preheat.js";
 
-export const SAFE3_STATE_KEY = "__dshPurgePlusSafe3";
+const SAFE3_STATE_KEY = "__dshPurgePlusSafe3";
 
 export function safe3Home() {
   try {
@@ -67,7 +66,7 @@ export function safe3State(ctx) {
   return ctx && typeof ctx === "object" ? ctx[SAFE3_STATE_KEY] || null : null;
 }
 
-export function safe3Log(ctx, name, data) {
+function safe3Log(ctx, name, data) {
   try {
     if (ctx?.logger?.info) ctx.logger.info("[dsh-purge-plus] safe3 %s %s", name, JSON.stringify(data || {}));
   } catch { /* 日志失败不挡请求 */ }
@@ -317,7 +316,6 @@ export {
   loadReminderSettings,
   saveReminderSettings,
   loadRollbackSettings,
-  saveRollbackSettings,
   saveRollback,
   loadThinkingEffortSettings,
   saveThinkingEffortSettings,
@@ -325,5 +323,4 @@ export {
   saveHistoryScrubSettings,
   loadPreheatSettings,
   savePreheatSettings,
-  promptHistory,
 };

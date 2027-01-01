@@ -98,15 +98,17 @@
       /* [dsh-purge-plus] 停滞阈值：0 = 关闭观察时钟。默认值来自 teamBoard 快照的 clock.minutes。
          dirty 用来挡住「加载回来又把手输的值冲掉」；saved 是保存后的可见回执。 */
       const [stall, setStall] = React.useState('')
-      const [stallDirty, setStallDirty] = React.useState(false)
       const [saved, setSaved] = React.useState('')
 
       /* 请求序号：切靶标/刷新时旧请求可能后回来，把新靶标的数据覆盖成旧的。
          `picked` 一变就会重发，两次响应的到达顺序没有保证。 */
       const loadSeq = React.useRef(0)
+      const stallDirtyRef = React.useRef(false)
+      const stallEditSeq = React.useRef(0)
 
       const load = (sid) => {
         const my = ++loadSeq.current
+        const editAtStart = stallEditSeq.current
         setBusy(true)
         setErr('')
         const req = { op: 'teamBoard' }
@@ -119,7 +121,9 @@
           setData(r)
           const m = r && r.clock && r.clock.minutes
           /* 只在用户没动过输入框时回填，否则每次刷新都把手输的值冲掉。 */
-          setStall((prev) => (stallDirty ? prev : (m === undefined || m === null ? '' : String(m))))
+          setStall((prev) => (stallDirtyRef.current || stallEditSeq.current !== editAtStart
+            ? prev
+            : (m === undefined || m === null ? '' : String(m))))
         }, (e) => {
           if (my !== loadSeq.current) return
           setBusy(false)
@@ -127,40 +131,63 @@
         })
       }
 
-      React.useEffect(() => { load(picked) }, [refreshKey, picked])
+      React.useEffect(() => { load(picked) }, [refreshKey, picked, preferred])
 
       const toggle = () => {
+        if (busy) return
         const cur = data && data.session ? data.session.id : ''
         if (!cur) return
         const want = !(data && data.mode && data.mode.enabled)
+        const my = ++loadSeq.current
         setBusy(true)
+        setErr('')
         api({ op: 'teamBoardMode', session: cur, enabled: want }).then((r) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           if (!r || r.ok === false) { setErr((r && r.error) || '切换失败'); return }
-          load(picked)
+          load(cur)
         }, (e) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           setErr(String((e && e.message) || e))
         })
       }
 
       const saveStall = () => {
+        if (busy) return
         /* 空 = 显式关闭（0）；非数字/负数/超上限在前端先拦一次，
            不让用户以为「保存成功了」而实际被后端夹紧。 */
         const raw = String(stall === undefined || stall === null ? '' : stall).trim()
         if (raw !== '' && !/^\d+$/.test(raw)) { setErr('停滞阈值只能填 0–240 的整数'); return }
         const n = raw === '' ? 0 : Number(raw)
         if (n > 240) { setErr('停滞阈值最多 240 分钟'); return }
+        const cur = (data && data.session && data.session.id) || picked || preferred
+        if (!cur) { setErr('请先选择会话'); return }
+        const editAtStart = stallEditSeq.current
+        const my = ++loadSeq.current
         setBusy(true)
         setErr('')
         setSaved('')
         api({ op: 'setOrchestratorSettings', stallMinutes: n }).then((r) => {
+          const sameEdit = stallEditSeq.current === editAtStart
+          if (my !== loadSeq.current) {
+            if (r && r.ok !== false && sameEdit) {
+              stallDirtyRef.current = false
+              stallEditSeq.current += 1
+              setStall(r.enabled ? String(r.clockMinutes) : '0')
+              setSaved(r.enabled ? '已保存：' + r.clockMinutes + ' 分钟' : '已关闭观察时钟')
+            }
+            return
+          }
           setBusy(false)
           if (!r || r.ok === false) { setErr((r && r.error) || '保存失败'); return }
-          setStallDirty(false)
-          setSaved(r.enabled ? '已保存：' + r.clockMinutes + ' 分钟' : '已关闭观察时钟')
-          load(picked)
+          if (sameEdit) {
+            stallDirtyRef.current = false
+            setSaved(r.enabled ? '已保存：' + r.clockMinutes + ' 分钟' : '已关闭观察时钟')
+          }
+          load(cur)
         }, (e) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           setErr(String((e && e.message) || e))
         })
@@ -196,7 +223,12 @@
               value: stall,
               'aria-label': '停滞阈值（分钟，0 = 关闭）',
               title: '0 = 关闭观察时钟；1–240 分钟。超时未回报的任务在任务板上标成停滞。',
-              onChange: (ev) => { setStallDirty(true); setSaved(''); setStall(ev.target.value) },
+              onChange: (ev) => {
+                stallDirtyRef.current = true
+                stallEditSeq.current += 1
+                setSaved('')
+                setStall(ev.target.value)
+              },
             }),
             h('span', { style: { opacity: 0.6 } }, '分'),
             h('button', { className: 'rt-btn', type: 'button', disabled: busy, onClick: saveStall }, '保存'),

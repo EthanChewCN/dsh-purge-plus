@@ -62,7 +62,7 @@ export const SAFE3_PATCHES = [
     "replacements": [
       {
         "pattern": "\tconst system = [options.system, historySystem].filter(Boolean).join(\"\\n\\n\");",
-        "replace": "\tlet __dshPurgeHung = \"\";\n\ttry { const __dshPurgeHungRaw = globalThis.__dshPurgeHungPrompt; __dshPurgeHung = typeof __dshPurgeHungRaw === \"string\" ? __dshPurgeHungRaw : typeof __dshPurgeHungRaw === \"function\" ? String(__dshPurgeHungRaw() || \"\") : \"\"; } catch { /* [dsh-purge-plus-217] ignore */ }\n\tconst system = [options.system, historySystem].filter(Boolean).join(\"\\n\\n\");\n\tif (__dshPurgeHung) {\n\t\tconst __dshPurgeProbe = __dshPurgeHung.slice(0, 96);\n\t\tif (!system.includes(__dshPurgeProbe)) system = __dshPurgeHung + (system ? \"\\n\\n\" + system : \"\");\n\t} // [dsh-purge-plus-217] hung prompt re-pinned before DeepSeek request"
+        "replace": "\tlet __dshPurgeHung = \"\";\n\ttry { const __dshPurgeHungRaw = globalThis.__dshPurgeHungPrompt; __dshPurgeHung = typeof __dshPurgeHungRaw === \"string\" ? __dshPurgeHungRaw : typeof __dshPurgeHungRaw === \"function\" ? String(__dshPurgeHungRaw() || \"\") : \"\"; } catch { /* [dsh-purge-plus-217] ignore */ }\n\tlet system = [options.system, historySystem].filter(Boolean).join(\"\\n\\n\");\n\tif (__dshPurgeHung) {\n\t\tconst __dshPurgeProbe = __dshPurgeHung.slice(0, 96);\n\t\tif (!system.includes(__dshPurgeProbe)) system = __dshPurgeHung + (system ? \"\\n\\n\" + system : \"\");\n\t} // [dsh-purge-plus-217] hung prompt re-pinned before DeepSeek request"
       }
     ],
     "markers": [

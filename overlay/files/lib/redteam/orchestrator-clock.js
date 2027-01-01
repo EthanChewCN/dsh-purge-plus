@@ -9,14 +9,12 @@
  */
 
 export const DEFAULT_STALL_MINUTES = 20
-const TICK_MS = 5000
 const KEY_SEPARATOR = '\u0000'
 
 const firstSeen = new Map()
-let singleton = null
 
 /** Stable identity: task ids are only unique inside a root session. */
-export function taskIdentity(taskOrRoot, maybeTaskId) {
+function taskIdentity(taskOrRoot, maybeTaskId) {
   if (taskOrRoot && typeof taskOrRoot === 'object') {
     return taskIdentity(taskOrRoot.root ?? taskOrRoot.rootId ?? taskOrRoot.rootSession, taskOrRoot.id)
   }
@@ -68,34 +66,7 @@ export function claimedAt(rootOrTask, maybeTaskId) {
   return Number.isFinite(at) ? at : NaN
 }
 
-/** Start one process-local observation timer. */
-export function startClock(_ctx, collect, config) {
-  if (singleton) return singleton
-  let disposed = false
-  const tick = () => {
-    if (disposed) return
-    try {
-      const cfg = typeof config === 'function' ? config() : clockConfig()
-      const tasks = typeof collect === 'function' ? collect() : []
-      sweepStalled(tasks, cfg)
-    } catch {
-      // A diagnostic timer must never affect the primary request path.
-    }
-  }
-  const timer = setInterval(tick, TICK_MS)
-  if (timer && typeof timer.unref === 'function') timer.unref()
-  const dispose = () => {
-    disposed = true
-    clearInterval(timer)
-    firstSeen.clear()
-    if (singleton === dispose) singleton = null
-  }
-  singleton = dispose
-  return dispose
-}
-
 /** Test/support hook. */
 export function resetStalled() {
   firstSeen.clear()
 }
-

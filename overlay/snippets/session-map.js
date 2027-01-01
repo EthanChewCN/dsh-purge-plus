@@ -200,7 +200,7 @@
           else manualPendingRef.current = Math.max(0, manualPendingRef.current - 1)
         })
       }
-      React.useEffect(() => { load(true) }, [refreshKey])
+      React.useEffect(() => { load(true) }, [refreshKey, props.sessionId])
 
       /* 5 秒轮询（safe 同频）：关系图的价值在于「现在」，只在 refreshKey 变化时读
          等于打开页面那一刻的静态快照。暂停时彻底停表 —— 不是「读了但不显示」，
@@ -214,7 +214,7 @@
         /* 计时器不 unref：它属于这个组件，卸载时 clearInterval 就够了；
            unref 会让 Node 侧测试进程在等它时提前退出。 */
         return () => clearInterval(timer)
-      }, [paused, refreshKey])
+      }, [paused, refreshKey, props.sessionId])
 
       /* 暂停时也要让「N 秒前」走字，否则界面看起来是死的 */
       React.useEffect(() => {

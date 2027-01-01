@@ -6,6 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { atomicWriteFileSync } from "./redteam/atomic-write.js";
 
 const DEFAULT_SETTINGS = Object.freeze({ keepMnemon: false });
 const SETTINGS_FILE = "mnemon.json";
@@ -30,24 +31,6 @@ export function loadMnemonSettings(dshHome, configValue) {
   return { keepMnemon: value === undefined ? false : value };
 }
 
-function atomicWriteFileSync(fp, content, encoding = "utf8") {
-  fs.mkdirSync(path.dirname(fp), { recursive: true });
-  const tmp = `${fp}.${process.pid}.${Date.now()}.tmp`;
-  const fd = fs.openSync(tmp, "w");
-  try {
-    fs.writeFileSync(fd, content, encoding);
-    try { fs.fsyncSync(fd); } catch { /* FS 不支持 fsync 时忽略 */ }
-  } finally {
-    fs.closeSync(fd);
-  }
-  try {
-    fs.renameSync(tmp, fp);
-  } catch (e) {
-    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
-    throw e;
-  }
-}
-
 export function saveMnemonSettings(dshHome, patch) {
   const fp = mnemonSettingsPath(dshHome);
   const current = loadMnemonSettings(dshHome);
@@ -56,6 +39,7 @@ export function saveMnemonSettings(dshHome, patch) {
       ? patch.keepMnemon
       : current.keepMnemon,
   };
+  fs.mkdirSync(path.dirname(fp), { recursive: true });
   atomicWriteFileSync(fp, `${JSON.stringify(next, null, 2)}\n`);
   return { ok: true, ...next, path: fp };
 }

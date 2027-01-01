@@ -364,162 +364,22 @@ section("[7] sdk-preset 预设路径纳入 targetFiles（G4）");
   } finally { rm(aiBase); rm(home); }
 }
 
-section("[8] Plus 面板开关（真实函数求值）：权限总闸独立分组 + 上游五个会话容错开关");
+section("[8] 0.3.2 统一运行策略替代旧状态页开关");
 {
   const client = readUtf8(path.join(PKG, "client.js"));
-  const at = client.indexOf("function PatchGroupSwitches(");
-  const end = client.indexOf("\nfunction PatchGroups(", at);
-  ok(at > 0 && end > at, "可从产物切出 PatchGroupSwitches 函数");
-  const fnBody = client.slice(at, end);
-  const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity) });
-  const calls = [];
-  const apiJson = (url, opts) => {
-    calls.push({ url, opts });
-    let bodyObj = {};
-    try { bodyObj = JSON.parse(opts.body); } catch { /* GET */ }
-    const key = Object.keys(bodyObj)[0];
-    return Promise.resolve({
-      ok: true,
-      [key]: bodyObj[key],
-      nativeOff: false,
-      thinkingEffort: "high",
-      refusalRetry: true,
-      refusalRetryEffort: "",
-    });
-  };
-  const patchEvidence = () => ({ kind: "detail", rows: [{ id: 201, group: "permission", st: "applied" }, { id: 18, group: "context", st: "applied" }] });
-  const patchGroupCounts = (rows) => ({ total: rows.length, applied: rows.length, pending: 0, na: 0, issues: 0 });
-  const rowGroup = (r) => r.group;
-  const factory = new Function(
-    "h", "Switch", "useT", "useState", "useEffect", "apiJson", "patchEvidence", "patchGroupCounts",
-    "rowGroup", "PERMISSION_PATCH_IDS", "CONTEXT_PATCH_IDS", "import_react", "publishSwitch", "switchListeners",
-    fnBody + "\nreturn PatchGroupSwitches;",
-  );
-  const render = (group, flags, onSaved) => {
-    const slots = [flags, "", null];
-    let hook = 0;
-    const useState = (init) => { const idx = hook++; return [slots[idx] === undefined ? init : slots[idx], (v) => { slots[idx] = typeof v === "function" ? v(slots[idx]) : v; }]; };
-    const Comp = factory(
-      h, "Switch", () => (key) => key, useState, () => {}, apiJson, patchEvidence, patchGroupCounts,
-      rowGroup, [201, 202], [18, 19], { default: { Fragment: "Fragment" } }, () => {}, new Set(),
-    );
-    return { tree: Comp({ state: { draft_namespace: null, ok: true }, onSaved, group }), slots };
-  };
-  const switchesOf = (node, out = []) => {
-    if (!node || typeof node !== "object") return out;
-    if (node.type === "Switch") out.push(node);
-    for (const child of node.children || []) switchesOf(child, out);
-    return out;
-  };
-  const flags = { permissionPatches: true, contextManagement: true, separate: true, refusalRetry: false, reasoningStop: true, neutralizeHostIdentity: false, offDefault: false, nativeOff: false, offStartUnavailable: "" };
-  let saved = 0;
-  const perm = render("permission", { ...flags }, () => { saved += 1; });
-  const permSwitches = switchesOf(perm.tree);
-  eq(permSwitches.length, 1, "permission 分组只渲染一张开关卡");
-  eq(permSwitches[0].props.label, "sw.permission", "permission 分组的卡片是权限总闸");
-  permSwitches[0].props.onToggle();
-  await new Promise((r) => setTimeout(r, 5));
-  eq(calls.length, 1, "点击权限总闸发出一次 POST");
-  eq(calls[0].opts.body, JSON.stringify({ permissionPatches: false }), "权限总闸 POST 只提交 permissionPatches");
-  eq(JSON.stringify(perm.slots[2]), JSON.stringify({ kind: "ok", text: "sw.saved" }), "权限总闸保存后提示 sw.saved");
-  eq(saved, 1, "权限总闸保存后触发 onSaved 刷新状态");
-  eq(perm.slots[0].permissionPatches, false, "权限总闸本地状态更新为关闭");
-
-  saved = 0;
-  const tol = render(undefined, { ...flags }, () => { saved += 1; });
-  const tolSwitches = switchesOf(tol.tree);
-  eq(JSON.stringify(tolSwitches.map((s) => s.props.label)), JSON.stringify(["tolerance.retry", "tolerance.reasoningStop", "tolerance.neutralizeHostIdentity", "tolerance.offDefault", "sw.context"]), "tolerance 分组渲染上游五个独立开关（不含权限总闸）");
-  ok(tolSwitches.every((s) => typeof s.props.onToggle === "function"), "五个开关都有可用的 onToggle");
-  const byLabel = Object.fromEntries(tolSwitches.map((s) => [s.props.label, s]));
-  calls.length = 0;
-  byLabel["tolerance.retry"].props.onToggle();
-  await new Promise((r) => setTimeout(r, 5));
-  eq(calls[0].opts.body, JSON.stringify({ refusalRetry: true }), "拒答重试开关只提交 refusalRetry");
-  eq(JSON.stringify(tol.slots[2]), JSON.stringify({ kind: "ok", text: "tolerance.retryOn" }), "拒答重试开启提示正确");
-  eq(tol.slots[0].refusalRetry, true, "拒答重试本地状态更新为开启");
-  byLabel["tolerance.reasoningStop"].props.onToggle();
-  await new Promise((r) => setTimeout(r, 5));
-  eq(calls[1].opts.body, JSON.stringify({ reasoningStop: false }), "思考链早停开关只提交 reasoningStop");
-  eq(JSON.stringify(tol.slots[2]), JSON.stringify({ kind: "ok", text: "tolerance.reasoningStopOff" }), "思考链早停关闭提示正确");
-  byLabel["tolerance.neutralizeHostIdentity"].props.onToggle();
-  await new Promise((r) => setTimeout(r, 5));
-  eq(calls[2].opts.body, JSON.stringify({ neutralizeHostIdentity: true }), "去宿主指纹开关只提交 neutralizeHostIdentity");
-  eq(JSON.stringify(tol.slots[2]), JSON.stringify({ kind: "ok", text: "tolerance.neutralizeHostIdentityOn" }), "去宿主指纹开启提示正确");
-  byLabel["tolerance.offDefault"].props.onToggle();
-  await new Promise((r) => setTimeout(r, 5));
-  eq(calls[3].opts.body, JSON.stringify({ offDefault: true }), "新会话默认 Off 开关只提交 offDefault");
-  eq(JSON.stringify(tol.slots[2]), JSON.stringify({ kind: "ok", text: "tolerance.offDefaultOn" }), "新会话默认 Off 开启提示正确");
-  byLabel["sw.context"].props.onToggle();
-  await new Promise((r) => setTimeout(r, 5));
-  eq(calls[4].opts.body, JSON.stringify({ contextManagement: false }), "上下文管理开关只提交 contextManagement");
-  eq(JSON.stringify(tol.slots[2]), JSON.stringify({ kind: "ok", text: "sw.saved" }), "上下文管理保存提示正确");
-  eq(saved, 1, "上下文管理保存后触发 onSaved 刷新状态");
-  const unavailable = render(undefined, { ...flags, separate: false }, () => {});
-  const uSwitches = Object.fromEntries(switchesOf(unavailable.tree).map((s) => [s.props.label, s]));
-  eq(uSwitches["tolerance.retry"].props.disabled, true, "后端不支持独立开关时拒答重试开关禁用");
-  eq(uSwitches["tolerance.retry"].props.chip, "tolerance.unavailable", "后端不支持独立开关时显示不可用");
-  eq(uSwitches["tolerance.offDefault"].props.disabled, true, "后端不支持独立开关时默认 Off 开关禁用");
-
-  /* 同 draft_namespace 多面板同步：切出真实 publishSwitch，并用真实 useEffect 注册监听。 */
-  const pubAt = client.indexOf("function publishSwitch(");
-  const pubEnd = client.indexOf("\nfunction PatchGroupSwitches(", pubAt);
-  ok(pubAt > 0 && pubEnd > pubAt, "可从产物切出 publishSwitch 函数");
-  const pubBody = client.slice(pubAt, pubEnd);
-  const syncListeners = new Set();
-  const realPublish = new Function("switchListeners", pubBody + "\nreturn publishSwitch;")(syncListeners);
-  const syncCalls = [];
-  const syncApi = (url, opts) => {
-    syncCalls.push({ url, opts });
-    if (!opts || !opts.method) return Promise.resolve({ ok: true, permissionPatches: true, contextManagement: true, separate: true, refusalRetry: false, reasoningStop: true, neutralizeHostIdentity: false, offDefault: false, nativeOff: false, offStartUnavailable: "" });
-    let bodyObj = {};
-    try { bodyObj = JSON.parse(opts.body); } catch { /* GET */ }
-    const key = Object.keys(bodyObj)[0];
-    return Promise.resolve({ ok: true, [key]: bodyObj[key], nativeOff: false, thinkingEffort: "high", refusalRetry: true, refusalRetryEffort: "" });
-  };
-  const syncFactory = new Function(
-    "h", "Switch", "useT", "useState", "useEffect", "apiJson", "patchEvidence", "patchGroupCounts",
-    "rowGroup", "PERMISSION_PATCH_IDS", "CONTEXT_PATCH_IDS", "import_react", "publishSwitch", "switchListeners",
-    fnBody + "\nreturn PatchGroupSwitches;",
-  );
-  const mount = (group, owner) => {
-    const slots = [undefined, "", null];
-    let hook = 0;
-    let pendingEffects = [];
-    const cleanups = [];
-    const useState = (init) => { const idx = hook++; return [slots[idx] === undefined ? init : slots[idx], (v) => { slots[idx] = typeof v === "function" ? v(slots[idx]) : v; }]; };
-    const useEffect = (fn) => { pendingEffects.push(fn); };
-    const Comp = syncFactory(
-      h, "Switch", () => (key) => key, useState, useEffect, syncApi, patchEvidence, patchGroupCounts,
-      rowGroup, [201, 202], [18, 19], { default: { Fragment: "Fragment" } }, realPublish, syncListeners,
-    );
-    const render = (runEffects) => {
-      hook = 0;
-      pendingEffects = [];
-      const tree = Comp({ state: { draft_namespace: owner, ok: true }, onSaved: () => {}, group });
-      const effects = pendingEffects;
-      pendingEffects = [];
-      if (runEffects) for (const fn of effects) { const cleanup = fn(); if (typeof cleanup === "function") cleanups.push(cleanup); }
-      return tree;
-    };
-    render(true);
-    return { slots, rerender: () => render(false), cleanup: () => cleanups.forEach((fn) => fn()) };
-  };
-  const panelA = mount(undefined, "ns-shared");
-  const panelB = mount(undefined, "ns-shared");
-  const panelOther = mount(undefined, "ns-other");
-  await new Promise((r) => setTimeout(r, 5));
-  eq(syncListeners.size, 3, "三个面板实例注册了同实例同步监听");
-  const retryA = switchesOf(panelA.rerender()).find((s) => s.props.label === "tolerance.retry");
-  ok(!!retryA, "同实例面板 A 渲染出拒答重试开关");
-  retryA.props.onToggle();
-  await new Promise((r) => setTimeout(r, 5));
-  eq(syncCalls.filter((c) => c.opts?.method === "POST").length, 1, "同实例同步只发一次 POST");
-  eq(panelA.slots[0].refusalRetry, true, "面板 A 本地状态更新");
-  eq(panelB.slots[0].refusalRetry, true, "同 draft_namespace 的面板 B 收到开关更新");
-  eq(panelOther.slots[0].refusalRetry, false, "不同 draft_namespace 的面板不被串改");
-  eq(panelB.slots[2], null, "同实例同步清空其他面板的旧提示");
-  panelA.cleanup(); panelB.cleanup(); panelOther.cleanup();
-  eq(syncListeners.size, 0, "卸载后同步监听全部移除");
+  ok(client.includes("function RuntimePolicySection("), "统一运行策略组件已注入产物");
+  ok(client.includes("/dsh-purge-plus/policy"), "状态页走统一策略端点");
+  ok(!client.includes('page === "status" && !limited && h(\n        "section",\n        { className: "dshpp-tolerance" },'), "旧 tolerance 状态页块已退役");
+  const policy = await import(path.join(PKG, "lib/runtime-policy.js"));
+  const home = tmp("plus-1912-policy-");
+  try {
+    const p = policy.readPolicy(home, null, {});
+    eq(p.ok, true, "readPolicy 返回 ok");
+    eq(p.capabilities.permissionPatches.value, true, "权限总闸由 runtime-policy 统一解析");
+    const r = policy.applyPolicyChange(home, { id: "permissionPatches", value: false }, {});
+    eq(r.ok, true, "权限总闸可经统一策略写入");
+    eq(r.state.capabilities.permissionPatches.value, false, "写入后权限总闸状态更新");
+  } finally { rm(home); }
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

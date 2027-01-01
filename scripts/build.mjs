@@ -197,9 +197,6 @@ for (const rel of ["lib/redteam/client.js"]) {
   }
   const howto = {
     "build-cve-db.mjs": "redteam_cve 的报错里写的就是「在插件目录跑 node scripts/build-cve-db.mjs --install」",
-    "anchor-idempotent-baseline.json": "verify [58] 要读它判「新增锚点有没有违规」",
-    "assertion-baseline.json": "verify [60] 要读它判「哪个脚本少了断言」",
-    "assertion-intent-baseline.json": "verify [61] 要读它判「断言强度有没有变弱」",
   };
   for (const name of SHIPPED_DATA) {
     const src = path.join(ROOT, "scripts", name);

@@ -12,7 +12,6 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 export const UNRESTRICTED_PRESET = "unrestricted";
 export const PRESET_FILES = ["preset.yml", "agent.cordis.yml"];
 /** 历史模板标记。保留此导出供旧调用方识别来源。 */
-export const MANAGED_MARKER = "# managed-by: dsh-purge";
 
 export function bundledPresetDir(name = UNRESTRICTED_PRESET) {
   return path.join(ROOT, "presets", name);

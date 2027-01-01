@@ -61,17 +61,23 @@
       const [err, setErr] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [conf, setConf] = React.useState('')
+      const loadSeq = React.useRef(0)
 
       const load = () => {
-        if (!eng) { setData(null); return }
+        const my = ++loadSeq.current
+        if (!eng) { setData(null); setBusy(false); return }
         setBusy(true); setErr(null)
         api({ op: 'evidenceLedger', engagement: eng, confidence: conf, limit: 200 }).then((r) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           if (!r || r.ok === false) { setErr((r && r.error) || '读取失败'); return }
           setData(r)
-        }, (e) => { setBusy(false); setErr(String((e && e.message) || e)) })
+        }, (e) => { if (my !== loadSeq.current) return; setBusy(false); setErr(String((e && e.message) || e)) })
       }
-      React.useEffect(load, [eng, refreshKey, conf])
+      React.useEffect(() => {
+        load()
+        return () => { loadSeq.current += 1 }
+      }, [eng, refreshKey, conf])
 
       if (!eng) return h('div', { className: 'rt-empty' }, '先在顶部选择或创建一个靶标')
       if (err) return h('div', { className: 'rt-err' }, err)

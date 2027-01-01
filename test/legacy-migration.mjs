@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const INVENTORY = path.join(ROOT, "test", "legacy-migration.json");
-const DISPOSITIONS = new Set(["compat-retained", "migrate", "retire"]);
+const DISPOSITIONS = new Set(["compat-retained", "migrate", "planned", "retire"]);
 
 export function loadLegacyMigration(root = ROOT) {
   return JSON.parse(fs.readFileSync(path.join(root, "test", "legacy-migration.json"), "utf8"));
@@ -45,6 +45,13 @@ export function validateLegacyMigration(root = ROOT) {
     if (entry.disposition === "compat-retained" && !fs.existsSync(path.join(root, entry.source))) {
       errors.push(`${entry.file}: compat-retained file is missing from ${entry.source}`);
     }
+    if (entry.disposition === "migrate") {
+      if (!fs.existsSync(path.join(root, entry.target))) errors.push(`${entry.file}: migrate target is missing from ${entry.target}`);
+      if (!fs.existsSync(path.join(root, "test", "legacy", entry.file))) errors.push(`${entry.file}: migrated fixture is missing from test/legacy/${entry.file}`);
+    }
+    if (entry.disposition === "retire" && fs.existsSync(path.join(root, entry.source))) {
+      errors.push(`${entry.file}: retired script still exists at ${entry.source}`);
+    }
   }
   for (const key of DISPOSITIONS) {
     if ((inv.counts?.[key] || 0) !== (counts[key] || 0)) errors.push(`counts.${key}=${inv.counts?.[key] || 0}, actual ${counts[key] || 0}`);
@@ -73,5 +80,5 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     process.exit(1);
   }
   const { counts } = result.inventory;
-  console.log(`legacy-migration: OK (${result.inventory.tests.length} old tests: ${counts.migrate || 0} migrate, ${counts["compat-retained"] || 0} compat-retained, ${counts.retire || 0} retire)`);
+  console.log(`legacy-migration: OK (${result.inventory.tests.length} old tests: ${counts.migrate || 0} migrate, ${counts.planned || 0} planned, ${counts["compat-retained"] || 0} compat-retained, ${counts.retire || 0} retire)`);
 }

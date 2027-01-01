@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 
-export const DEFAULT_CONTINUE_RETRY = Object.freeze({
+const DEFAULT_CONTINUE_RETRY = Object.freeze({
   autoRetry: true,
   retryMax: 3,
   // [dsh-purge] 二轮立刻发被拒根因之一:idle 后 280ms 自动续跑与用户 submit 竞态。
@@ -40,7 +40,7 @@ const NO_CONTINUE_CODES = new Set([
 
 const ABNORMAL_KINDS = new Set(["error", "aborted", "interrupted", "max-tokens"]);
 
-export function clampCount(value, fallback = 3) {
+function clampCount(value, fallback = 3) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(0, Math.min(20, Math.trunc(n)));
@@ -80,7 +80,7 @@ export function mergeConfig(pluginCfg, saved) {
   return normalizeConfig({ ...DEFAULT_CONTINUE_RETRY, ...pluginCfg, ...saved });
 }
 
-export function lastTurnEnd(events) {
+function lastTurnEnd(events) {
   const list = Array.isArray(events) ? events : [];
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const event = list[i];
@@ -89,7 +89,7 @@ export function lastTurnEnd(events) {
   return null;
 }
 
-export function isUserAbort(reason) {
+function isUserAbort(reason) {
   if (!reason || reason.kind !== "aborted") return false;
   const cause = reason.reason;
   if (cause === "user" || cause === "cancel") return true;
@@ -99,26 +99,26 @@ export function isUserAbort(reason) {
   return false;
 }
 
-export function isAbnormalReason(reason) {
+function isAbnormalReason(reason) {
   return Boolean(reason && ABNORMAL_KINDS.has(reason.kind));
 }
 
-export function failureCodeOf(reason) {
+function failureCodeOf(reason) {
   const raw = reason?.error?.code ?? reason?.failure?.code ?? reason?.code;
   return String(raw || "").toUpperCase();
 }
 
-export function shouldAutoContinue(reason) {
+function shouldAutoContinue(reason) {
   if (!isAbnormalReason(reason) || isUserAbort(reason)) return false;
   const code = failureCodeOf(reason);
   return !code || !NO_CONTINUE_CODES.has(code);
 }
 
-export function isPermanentFailure(code) {
+function isPermanentFailure(code) {
   return PERMANENT_CODES.has(String(code || "").toUpperCase());
 }
 
-export function shouldAutoRetry(failure, signal) {
+function shouldAutoRetry(failure, signal) {
   if (signal?.aborted) return false;
   return !isPermanentFailure(failure?.code);
 }
@@ -187,7 +187,7 @@ export async function* requireResponseOutput(stream, signal, hasTools = true) {
   }
 }
 
-export function makeContinueMessage(text) {
+function makeContinueMessage(text) {
   const body = String(text || DEFAULT_CONTINUE_RETRY.continueText).trim() || DEFAULT_CONTINUE_RETRY.continueText;
   return {
     id: `dsh-purge-continue-${randomUUID()}`,
@@ -206,7 +206,7 @@ export function makeContinueMessage(text) {
 const TRACKER_SESSION_CAP = 200;
 const TRACKER_SESSION_EVICT = 50;
 
-export function createTracker() {
+function createTracker() {
   const bySession = new Map();
 
   function slot(sessionId) {
@@ -292,7 +292,7 @@ export function sessionEventsOf(agent) {
   return [];
 }
 
-export function inspectTurn(events) {
+function inspectTurn(events) {
   const end = lastTurnEnd(events);
   const reason = end?.data?.reason || null;
   return {
@@ -305,7 +305,7 @@ export function inspectTurn(events) {
   };
 }
 
-export function hasFreshHumanTurn(events) {
+function hasFreshHumanTurn(events) {
   const list = Array.isArray(events) ? events : [];
   const end = lastTurnEnd(list);
   const after = end ? list.filter((event) => (event?.seq || 0) > end.seq) : list;
@@ -316,7 +316,7 @@ export function hasFreshHumanTurn(events) {
   });
 }
 
-export function inboxBusy(agent) {
+function inboxBusy(agent) {
   try {
     const inbox = agent?.inbox;
     if (!inbox) return false;
@@ -327,7 +327,7 @@ export function inboxBusy(agent) {
   return false;
 }
 
-export function sendContinue(agent, text) {
+function sendContinue(agent, text) {
   if (!agent || typeof agent.followup !== "function") {
     return { ok: false, error: "当前会话没有可续跑的 agent" };
   }

@@ -7,7 +7,7 @@
 // 边界：纯函数，不原地修改入参、不写回会话/磁盘，只返回请求视图副本。
 // 默认策略：缺 tool_result 的 id 在紧随其后的 user 消息里补占位（与 maodie 一致）。
 
-export const DEFAULT_TOOL_FILLER = "(interrupted by client)";
+const DEFAULT_TOOL_FILLER = "(interrupted by client)";
 
 function toolUseIdsOf(message) {
   if (!message || message.role !== "assistant" || !Array.isArray(message.content)) return [];

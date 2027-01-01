@@ -30,7 +30,13 @@ capMap(parked, PARKED_CAP)
 export function parkAgent(rootId, childId) {
   if (rootId === undefined || childId === undefined) return false
   if (!parked.has(rootId)) parked.set(rootId, new Set())
-  parked.get(rootId).add(String(childId))
+  const set = parked.get(rootId)
+  const id = String(childId)
+  if (!set.has(id) && set.size >= PARKED_CAP) {
+    const first = set.values().next().value
+    if (first !== undefined) set.delete(first)
+  }
+  set.add(id)
   return true
 }
 

@@ -3,10 +3,11 @@
   "expectedCount": 86,
   "baseline": "0.2.5 / 0dabe8e",
   "source": "scripts/test-*.mjs (0.2.5 本地旧测试集)",
-  "note": "旧测试脚本本身除 compat-retained 外仍是本机旧工具链，不作为 0.3.0 主门槛；本清单保证每个旧测试都有明确去向。",
+  "note": "旧测试已全部处置：73 条行为夹具迁入 test/legacy/ 并由 test/integration、test/contract 的 node:test 包装；6 条保留为兼容回归；7 条退役。",
   "counts": {
-    "migrate": 74,
-    "retire": 6,
+    "migrate": 73,
+    "planned": 0,
+    "retire": 7,
     "compat-retained": 6
   },
   "legacyVerify": {
@@ -22,7 +23,8 @@
       "domain": "build-inputs",
       "disposition": "migrate",
       "target": "test/integration/build-inputs.test.mjs",
-      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。"
+      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。",
+      "fixture": "test/legacy/test-anchor-idempotent.mjs"
     },
     {
       "file": "test-anchor-mnemon.mjs",
@@ -30,7 +32,8 @@
       "domain": "build-inputs",
       "disposition": "migrate",
       "target": "test/integration/build-inputs.test.mjs",
-      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。"
+      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。",
+      "fixture": "test/legacy/test-anchor-mnemon.mjs"
     },
     {
       "file": "test-artifacts-tab.mjs",
@@ -38,7 +41,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-artifacts-tab.mjs"
     },
     {
       "file": "test-assertion-baseline.mjs",
@@ -62,7 +66,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-attention-badge.mjs"
     },
     {
       "file": "test-attention.mjs",
@@ -70,7 +75,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-attention.mjs"
     },
     {
       "file": "test-blank-preset.mjs",
@@ -78,7 +84,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-blank-preset.mjs"
     },
     {
       "file": "test-board-clock.mjs",
@@ -86,7 +93,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-board-clock.mjs"
     },
     {
       "file": "test-build-syntax-gate.mjs",
@@ -94,7 +102,8 @@
       "domain": "build-inputs",
       "disposition": "migrate",
       "target": "test/integration/build-inputs.test.mjs",
-      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。"
+      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。",
+      "fixture": "test/legacy/test-build-syntax-gate.mjs"
     },
     {
       "file": "test-cleanup.mjs",
@@ -102,7 +111,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-cleanup.mjs"
     },
     {
       "file": "test-community-1813.mjs",
@@ -110,7 +120,8 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。"
+      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "fixture": "test/legacy/test-community-1813.mjs"
     },
     {
       "file": "test-community-1816.mjs",
@@ -118,7 +129,8 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。"
+      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "fixture": "test/legacy/test-community-1816.mjs"
     },
     {
       "file": "test-community-1820.mjs",
@@ -126,7 +138,8 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。"
+      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "fixture": "test/legacy/test-community-1820.mjs"
     },
     {
       "file": "test-community-1822.mjs",
@@ -134,7 +147,8 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。"
+      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "fixture": "test/legacy/test-community-1822.mjs"
     },
     {
       "file": "test-community-1823.mjs",
@@ -142,7 +156,8 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。"
+      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.12 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "fixture": "test/legacy/test-community-1823.mjs"
     },
     {
       "file": "test-community-1912.mjs",
@@ -190,7 +205,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-composite-tools.mjs"
     },
     {
       "file": "test-coverage.mjs",
@@ -198,7 +214,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-coverage.mjs"
     },
     {
       "file": "test-edit-effect.mjs",
@@ -206,7 +223,8 @@
       "domain": "build-inputs",
       "disposition": "migrate",
       "target": "test/integration/build-inputs.test.mjs",
-      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。"
+      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。",
+      "fixture": "test/legacy/test-edit-effect.mjs"
     },
     {
       "file": "test-engagement-delete.mjs",
@@ -214,7 +232,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-engagement-delete.mjs"
     },
     {
       "file": "test-env-sections.mjs",
@@ -222,7 +241,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-env-sections.mjs"
     },
     {
       "file": "test-evidence-ledger.mjs",
@@ -230,7 +250,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-evidence-ledger.mjs"
     },
     {
       "file": "test-extract-resigned.mjs",
@@ -238,7 +259,8 @@
       "domain": "build-inputs",
       "disposition": "migrate",
       "target": "test/integration/build-inputs.test.mjs",
-      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。"
+      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。",
+      "fixture": "test/legacy/test-extract-resigned.mjs"
     },
     {
       "file": "test-f7-skill-parity.mjs",
@@ -246,7 +268,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-f7-skill-parity.mjs"
     },
     {
       "file": "test-fullscreen.mjs",
@@ -254,7 +277,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-fullscreen.mjs"
     },
     {
       "file": "test-host-414-fixes.mjs",
@@ -262,7 +286,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-host-414-fixes.mjs"
     },
     {
       "file": "test-inject-controls.mjs",
@@ -270,7 +295,8 @@
       "domain": "runtime-config",
       "disposition": "migrate",
       "target": "test/integration/runtime-config.test.mjs",
-      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。"
+      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。",
+      "fixture": "test/legacy/test-inject-controls.mjs"
     },
     {
       "file": "test-intel-cve-sync.mjs",
@@ -278,7 +304,8 @@
       "domain": "intel",
       "disposition": "migrate",
       "target": "test/integration/intel.test.mjs",
-      "reason": "情报下载与落盘的真实行为，迁入集成层并保持网络夹具隔离。"
+      "reason": "情报下载与落盘的真实行为，迁入集成层并保持网络夹具隔离。",
+      "fixture": "test/legacy/test-intel-cve-sync.mjs"
     },
     {
       "file": "test-intel-net.mjs",
@@ -286,7 +313,8 @@
       "domain": "intel",
       "disposition": "migrate",
       "target": "test/integration/intel.test.mjs",
-      "reason": "情报下载与落盘的真实行为，迁入集成层并保持网络夹具隔离。"
+      "reason": "情报下载与落盘的真实行为，迁入集成层并保持网络夹具隔离。",
+      "fixture": "test/legacy/test-intel-net.mjs"
     },
     {
       "file": "test-l10n.mjs",
@@ -294,7 +322,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-l10n.mjs"
     },
     {
       "file": "test-mutation-coverage.mjs",
@@ -310,7 +339,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-nav-groups.mjs"
     },
     {
       "file": "test-op-contract.mjs",
@@ -318,7 +348,8 @@
       "domain": "op-contract",
       "disposition": "migrate",
       "target": "test/contract/op-contract.test.mjs",
-      "reason": "op 契约仍是对外行为；重写为针对当前包路由/处理器的契约测试，不保留旧扫描器自测。"
+      "reason": "op 契约仍是对外行为；重写为针对当前包路由/处理器的契约测试，不保留旧扫描器自测。",
+      "fixture": "test/legacy/test-op-contract.mjs"
     },
     {
       "file": "test-p20.mjs",
@@ -326,7 +357,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-p20.mjs"
     },
     {
       "file": "test-panel-error-guard.mjs",
@@ -334,7 +366,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-panel-error-guard.mjs"
     },
     {
       "file": "test-patch-rollup.mjs",
@@ -342,7 +375,8 @@
       "domain": "runtime-config",
       "disposition": "migrate",
       "target": "test/integration/runtime-config.test.mjs",
-      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。"
+      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。",
+      "fixture": "test/legacy/test-patch-rollup.mjs"
     },
     {
       "file": "test-preset-diagnostic.mjs",
@@ -350,7 +384,8 @@
       "domain": "runtime-config",
       "disposition": "migrate",
       "target": "test/integration/runtime-config.test.mjs",
-      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。"
+      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。",
+      "fixture": "test/legacy/test-preset-diagnostic.mjs"
     },
     {
       "file": "test-preset-repair.mjs",
@@ -358,7 +393,8 @@
       "domain": "runtime-config",
       "disposition": "migrate",
       "target": "test/integration/runtime-config.test.mjs",
-      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。"
+      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。",
+      "fixture": "test/legacy/test-preset-repair.mjs"
     },
     {
       "file": "test-prompt-enhance.mjs",
@@ -366,7 +402,8 @@
       "domain": "runtime-config",
       "disposition": "migrate",
       "target": "test/integration/runtime-config.test.mjs",
-      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。"
+      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。",
+      "fixture": "test/legacy/test-prompt-enhance.mjs"
     },
     {
       "file": "test-proof-classes.mjs",
@@ -382,7 +419,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-proxy-pool.mjs"
     },
     {
       "file": "test-r11-fixes.mjs",
@@ -390,7 +428,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r11-fixes.mjs"
     },
     {
       "file": "test-r13-fixes.mjs",
@@ -398,7 +437,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r13-fixes.mjs"
     },
     {
       "file": "test-r14-fixes.mjs",
@@ -406,7 +446,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r14-fixes.mjs"
     },
     {
       "file": "test-r15-tools.mjs",
@@ -414,7 +455,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r15-tools.mjs"
     },
     {
       "file": "test-r19-fixes.mjs",
@@ -422,7 +464,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r19-fixes.mjs"
     },
     {
       "file": "test-r20-fixes.mjs",
@@ -430,7 +473,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r20-fixes.mjs"
     },
     {
       "file": "test-r21-features.mjs",
@@ -438,7 +482,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r21-features.mjs"
     },
     {
       "file": "test-r22-alias.mjs",
@@ -446,7 +491,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r22-alias.mjs"
     },
     {
       "file": "test-r23-audit.mjs",
@@ -454,7 +500,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r23-audit.mjs"
     },
     {
       "file": "test-r23-port.mjs",
@@ -462,7 +509,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r23-port.mjs"
     },
     {
       "file": "test-r29-runtime.mjs",
@@ -470,7 +518,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r29-runtime.mjs"
     },
     {
       "file": "test-r37-p0.mjs",
@@ -478,7 +527,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r37-p0.mjs"
     },
     {
       "file": "test-r38-p2.mjs",
@@ -486,7 +536,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r38-p2.mjs"
     },
     {
       "file": "test-r39-fixes.mjs",
@@ -494,7 +545,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r39-fixes.mjs"
     },
     {
       "file": "test-r42-423.mjs",
@@ -502,7 +554,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r42-423.mjs"
     },
     {
       "file": "test-r42-data.mjs",
@@ -510,7 +563,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r42-data.mjs"
     },
     {
       "file": "test-r42-fixes.mjs",
@@ -518,7 +572,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r42-fixes.mjs"
     },
     {
       "file": "test-r43-424.mjs",
@@ -526,7 +581,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-r43-424.mjs"
     },
     {
       "file": "test-redo-20261216-fixes.mjs",
@@ -534,7 +590,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-redo-20261216-fixes.mjs"
     },
     {
       "file": "test-redteam-api-timeout.mjs",
@@ -542,7 +599,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-redteam-api-timeout.mjs"
     },
     {
       "file": "test-redteam-origin.mjs",
@@ -550,7 +608,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-redteam-origin.mjs"
     },
     {
       "file": "test-release-notes.mjs",
@@ -558,7 +617,8 @@
       "domain": "update-release",
       "disposition": "migrate",
       "target": "test/integration/update-release.test.mjs",
-      "reason": "更新通道与发布说明行为，迁入集成层。"
+      "reason": "更新通道与发布说明行为，迁入集成层。",
+      "fixture": "test/legacy/test-release-notes.mjs"
     },
     {
       "file": "test-report-v2-ui.mjs",
@@ -566,7 +626,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-report-v2-ui.mjs"
     },
     {
       "file": "test-report-v2.mjs",
@@ -574,7 +635,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-report-v2.mjs"
     },
     {
       "file": "test-runtime-ensure.mjs",
@@ -582,7 +644,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-runtime-ensure.mjs"
     },
     {
       "file": "test-safe3-parity.mjs",
@@ -598,7 +661,8 @@
       "domain": "runtime-config",
       "disposition": "migrate",
       "target": "test/integration/runtime-config.test.mjs",
-      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。"
+      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。",
+      "fixture": "test/legacy/test-sandbox-net.mjs"
     },
     {
       "file": "test-session-binding.mjs",
@@ -606,7 +670,8 @@
       "domain": "runtime-config",
       "disposition": "migrate",
       "target": "test/integration/runtime-config.test.mjs",
-      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。"
+      "reason": "配置写回路、预设自愈、提示词增强、会话绑定与沙箱边界，迁入集成层。",
+      "fixture": "test/legacy/test-session-binding.mjs"
     },
     {
       "file": "test-silent-failures.mjs",
@@ -614,7 +679,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-silent-failures.mjs"
     },
     {
       "file": "test-single-source.mjs",
@@ -622,7 +688,8 @@
       "domain": "build-inputs",
       "disposition": "migrate",
       "target": "test/integration/build-inputs.test.mjs",
-      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。"
+      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。",
+      "fixture": "test/legacy/test-single-source.mjs"
     },
     {
       "file": "test-slot-kev.mjs",
@@ -630,7 +697,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-slot-kev.mjs"
     },
     {
       "file": "test-status-labels.mjs",
@@ -638,15 +706,16 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-status-labels.mjs"
     },
     {
       "file": "test-switch-chips.mjs",
       "source": "scripts/test-switch-chips.mjs",
       "domain": "ui",
-      "disposition": "migrate",
-      "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "disposition": "retire",
+      "target": "test/contract/runtime-policy.test.mjs",
+      "reason": "0.3.2 统一运行策略面板替换旧权限/会话容错状态页，旧 PatchGroupSwitches chip 算术不再存在；权限总闸与策略读写契约由 runtime-policy.test.mjs 覆盖。"
     },
     {
       "file": "test-theme-toggle.mjs",
@@ -654,7 +723,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-theme-toggle.mjs"
     },
     {
       "file": "test-tracked.mjs",
@@ -662,7 +732,8 @@
       "domain": "build-inputs",
       "disposition": "migrate",
       "target": "test/integration/build-inputs.test.mjs",
-      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。"
+      "reason": "构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。",
+      "fixture": "test/legacy/test-tracked.mjs"
     },
     {
       "file": "test-update-latest.mjs",
@@ -670,7 +741,8 @@
       "domain": "update-release",
       "disposition": "migrate",
       "target": "test/integration/update-release.test.mjs",
-      "reason": "更新通道与发布说明行为，迁入集成层。"
+      "reason": "更新通道与发布说明行为，迁入集成层。",
+      "fixture": "test/legacy/test-update-latest.mjs"
     },
     {
       "file": "test-upstream-diff.mjs",
@@ -686,7 +758,8 @@
       "domain": "redteam-core",
       "disposition": "migrate",
       "target": "test/integration/redteam-core.test.mjs",
-      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。"
+      "reason": "演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。",
+      "fixture": "test/legacy/test-vault-equivalence.mjs"
     },
     {
       "file": "test-verify-gates.mjs",
@@ -702,7 +775,8 @@
       "domain": "ui",
       "disposition": "migrate",
       "target": "test/integration/ui.test.mjs",
-      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。"
+      "reason": "界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。",
+      "fixture": "test/legacy/test-version-notice.mjs"
     }
   ]
 }

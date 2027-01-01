@@ -415,7 +415,9 @@
   coverageSummary(id) {
     const db = this.db(id)
     let assets = []
-    try { assets = db.prepare('SELECT id, ip, primary_name, priority FROM asset').all() } catch { assets = [] }
+    const errors = []
+    try { assets = db.prepare('SELECT id, ip, primary_name, priority FROM asset').all() }
+    catch (e) { assets = []; errors.push('assets: ' + String((e && e.message) || e)) }
     const sum = {
       assets: assets.length,
       external: { assets: 0, closed: 0, blocked: 0, open: 0 },
@@ -427,14 +429,22 @@
       const scope = scopeOfIp(a.ip) === 'internal' ? 'internal' : 'external'
       sum[scope].assets += 1
       let cov = null
-      try { cov = scope === 'internal' ? this.getHostCoverage(id, a.id) : this.getAssetCoverage(id, a.id) } catch { cov = null }
+      try { cov = scope === 'internal' ? this.getHostCoverage(id, a.id) : this.getAssetCoverage(id, a.id) }
+      catch (e) { cov = null; errors.push('coverage ' + (a.id || a.ip || '?') + ': ' + String((e && e.message) || e)) }
       if (cov === null) { sum[scope].open += 1; continue }
       if (cov.status === 'closed') sum[scope].closed += 1
       else if (cov.status === 'blocked') sum[scope].blocked += 1
       else sum[scope].open += 1
     }
-    try { sum.findings = Number(db.prepare('SELECT COUNT(*) AS n FROM host_finding').get().n) || 0 } catch { sum.findings = 0 }
+    try { sum.findings = Number(db.prepare('SELECT COUNT(*) AS n FROM host_finding').get().n) || 0 }
+    catch (e) { sum.findings = 0; errors.push('findings: ' + String((e && e.message) || e)) }
     sum.pending = this.coveragePending(id)
+    if (sum.pending && sum.pending.ok === false) errors.push(...(sum.pending.errors || [sum.pending.error || 'pending failed']))
+    if (errors.length) {
+      sum.ok = false
+      sum.errors = errors
+      sum.error = errors.join('; ')
+    }
     /* 一个百分比都不给：分母里有大量「扫出来但根本没打算打」的资产，
        算出来的完成率会低得没有意义，反而让人以为整个靶标没动。 */
     return sum

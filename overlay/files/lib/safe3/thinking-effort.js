@@ -20,9 +20,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 import { classify } from "./armor-rules.js";
 
-export const DEFAULT_THINKING_EFFORT = Object.freeze({
+const DEFAULT_THINKING_EFFORT = Object.freeze({
   enabled: true,
   low: "low",
   firstSendsLow: 2,
@@ -31,7 +32,7 @@ export const DEFAULT_THINKING_EFFORT = Object.freeze({
   postCompactionLow: true,
 });
 
-export const EFFORT_LEVELS = Object.freeze(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
+const EFFORT_LEVELS = Object.freeze(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 
 /** Auto-orchestration only lowers an explicit user level; never raises it. */
 function canLower(requested, target) {
@@ -46,12 +47,12 @@ const REFUSAL_TURN_TTL_MS = 10 * 60 * 1000;
 const SESSION_STATE_CAP = 200;
 const DECISION_HISTORY_CAP = 24;
 
-export function thinkingEffortSettingsPath(dshHome) {
+function thinkingEffortSettingsPath(dshHome) {
   return path.join(dshHome, "dsh-purge-plus", "thinking-effort.json");
 }
 
 /** 收敛设置：档位只收已知值；firstSendsLow 0..5 的整数；布尔默认开。 */
-export function normalizeThinkingEffortSettings(raw) {
+function normalizeThinkingEffortSettings(raw) {
   const obj = raw && typeof raw === "object" ? raw : {};
   const lowRaw = String(obj.low || "").trim().toLowerCase();
   const low = EFFORT_LEVELS.includes(lowRaw) ? lowRaw : DEFAULT_THINKING_EFFORT.low;
@@ -80,7 +81,7 @@ export function saveThinkingEffortSettings(dshHome, obj) {
   const next = normalizeThinkingEffortSettings(obj);
   const fp = thinkingEffortSettingsPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 
@@ -120,14 +121,14 @@ function textOfContentBlocks(content) {
   return parts.join("").trim();
 }
 
-export function userMessageText(event) {
+function userMessageText(event) {
   const data = event?.data;
   const content = data?.content ?? data?.message?.content;
   return textOfContentBlocks(content);
 }
 
 /** 真正的「用户发送」：user 来源、不是插件触发件、不是回退标记、不是插件代发记忆。 */
-export function isHumanSendEvent(event) {
+function isHumanSendEvent(event) {
   if (event?.type !== "user/message") return false;
   const data = event.data || {};
   const source = sourceOfData(data) || {};
@@ -143,7 +144,7 @@ export function isHumanSendEvent(event) {
   return true;
 }
 
-export function countHumanSends(events) {
+function countHumanSends(events) {
   let count = 0;
   for (const event of asList(events)) {
     if (isHumanSendEvent(event)) count += 1;
@@ -151,21 +152,21 @@ export function countHumanSends(events) {
   return count;
 }
 
-export function compactionSummaryText(event) {
+function compactionSummaryText(event) {
   const data = event?.data || {};
   return textOfContentBlocks(data.summary ?? data.message?.content);
 }
 
-export function isCompactionSummary(event) {
+function isCompactionSummary(event) {
   return event?.type === "compaction/summary";
 }
 
-export function isCompactionEnd(event) {
+function isCompactionEnd(event) {
   return event?.type === "compaction/end";
 }
 
 /** 摘要里的残留拒答词（只做观察证据，不触发任何回退）。 */
-export function residualRefusalOfSummary(event) {
+function residualRefusalOfSummary(event) {
   const text = compactionSummaryText(event);
   if (!text) return { detected: false, verdict: "empty", words: [] };
   try {
@@ -180,7 +181,7 @@ export function residualRefusalOfSummary(event) {
   }
 }
 
-export function lastCompactionSummary(events) {
+function lastCompactionSummary(events) {
   let last = null;
   for (const event of asList(events)) {
     if (isCompactionSummary(event)) last = event;
@@ -199,7 +200,7 @@ function isRoundPromptLike(event) {
   return false;
 }
 
-export function lastHumanPromptSeq(events) {
+function lastHumanPromptSeq(events) {
   let seq = -1;
   for (const event of asList(events)) {
     if (!isRoundPromptLike(event)) continue;
@@ -213,35 +214,13 @@ export function lastHumanPromptSeq(events) {
  * 压缩污染上下文：最后一次压缩摘要是否发生在最后一条真实用户提问之后，
  * 以及摘要文本里有没有残留拒答词。
  */
-export function compactionContext(events) {
-  const list = asList(events);
-  const summary = lastCompactionSummary(list);
-  if (!summary) {
-    return {
-      contaminated: false,
-      summarySeq: -1,
-      promptSeq: lastHumanPromptSeq(list),
-      compactionId: "",
-      residual: { detected: false, verdict: "empty", words: [] },
-    };
-  }
-  const summarySeq = Number(summary.seq);
-  const promptSeq = lastHumanPromptSeq(list);
-  return {
-    contaminated: Number.isFinite(summarySeq) && summarySeq > promptSeq,
-    summarySeq: Number.isFinite(summarySeq) ? summarySeq : -1,
-    promptSeq,
-    compactionId: String(summary.data?.compactionId || ""),
-    residual: residualRefusalOfSummary(summary),
-  };
-}
 
 export function isSubagentHeader(header) {
   if (!header || typeof header !== "object") return false;
   return header.origin === "subagent" || Number(header.delegationDepth || 0) > 0;
 }
 
-export function turnEndedAfter(events, markSeq) {
+function turnEndedAfter(events, markSeq) {
   const floor = Number(markSeq);
   if (!Number.isFinite(floor)) return false;
   for (const event of asList(events)) {

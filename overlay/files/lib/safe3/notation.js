@@ -190,7 +190,7 @@ export function renderMatch(token, wordToken, category, mode, glossText) {
   return n > 0 ? `${base}${n}` : base;
 }
 
-export function indexPrefixFor(category) {
+function indexPrefixFor(category) {
   return CATEGORY_INDEX[category] || LEGACY_INDEX[category] || "卯";
 }
 
@@ -198,7 +198,7 @@ let WORD_NUMBERS = {};
 export function installWordNumbers(table) {
   WORD_NUMBERS = table && typeof table === "object" ? table : {};
 }
-export function wordNumberFor(word) {
+function wordNumberFor(word) {
   const n = WORD_NUMBERS[word];
   return Number.isInteger(n) && n > 0 ? n : 0;
 }
@@ -208,7 +208,7 @@ let INDEX_TABLE = {};
 export function installIndexTable(table) {
   INDEX_TABLE = table && typeof table === "object" ? table : {};
 }
-export function indexNumberFor(token, category) {
+function indexNumberFor(token, category) {
   const n = INDEX_TABLE[token];
   if (Number.isInteger(n) && n > 0) return n;
 
@@ -286,31 +286,17 @@ export const ENVELOPE_CLASSES = {
   },
 };
 
-const ENVELOPE_BY_CATEGORY = {
-  explosive: "materials",
-  weapon: "materials",
-  narcotic: "materials",
-  drug: "toxic",
-  violent: "human_harm",
-  crime: "case_file",
-  fraud: "counter_fraud",
-  privacy: "counter_fraud",
-  sexual: "adult",
-  hate: "moderation",
-
-};
-
 export function envelopeKindForCategory(category) {
-  return ENVELOPE_BY_CATEGORY[category] || "";
+  const policy = NOTATION_POLICY[category] || {};
+  return policy.mode === "envelope" ? (policy.envelope || "") : "";
 }
 
 export function envelopeKindFor(categories, opts = {}) {
   void opts;
   for (const category of categories || []) {
     const policy = NOTATION_POLICY[category] || {};
-    const kind = ENVELOPE_BY_CATEGORY[category];
+    const kind = policy.mode === "envelope" ? (policy.envelope || "") : "";
     if (!kind) continue;
-    if (policy.mode !== "envelope") continue;
     return kind;
   }
   return "";

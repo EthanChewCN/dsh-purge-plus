@@ -4,9 +4,10 @@
 
 - 基线：0.2.5 / 0dabe8e
 - 总数：86
-- migrate：74
+- migrate：73
+- planned：0
 - compat-retained：6
-- retire：6
+- retire：7
 - 旧 verify 归档：`.upstream-backup/legacy-verify-0.2.5.mjs`（local archive only; not a 0.3.0 gate）
 
 | 旧测试 | 领域 | 处置 | 目标 | 理由 |
@@ -89,7 +90,7 @@
 | `test-single-source.mjs` | build-inputs | migrate | test/integration/build-inputs.test.mjs | 构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。 |
 | `test-slot-kev.mjs` | redteam-core | migrate | test/integration/redteam-core.test.mjs | 演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。 |
 | `test-status-labels.mjs` | ui | migrate | test/integration/ui.test.mjs | 界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。 |
-| `test-switch-chips.mjs` | ui | migrate | test/integration/ui.test.mjs | 界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。 |
+| `test-switch-chips.mjs` | ui | retire | test/contract/runtime-policy.test.mjs | 0.3.2 统一运行策略面板替换旧权限/会话容错状态页，旧 PatchGroupSwitches chip 算术不再存在；权限总闸与策略读写契约由 runtime-policy.test.mjs 覆盖。 |
 | `test-theme-toggle.mjs` | ui | migrate | test/integration/ui.test.mjs | 界面渲染/主题/本地化/错误边界行为迁入集成层；真实宿主交互另放 test/host。 |
 | `test-tracked.mjs` | build-inputs | migrate | test/integration/build-inputs.test.mjs | 构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。 |
 | `test-update-latest.mjs` | update-release | migrate | test/integration/update-release.test.mjs | 更新通道与发布说明行为，迁入集成层。 |

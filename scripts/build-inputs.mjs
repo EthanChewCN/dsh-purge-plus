@@ -23,8 +23,7 @@
 /** 随包分发的辅助脚本。
  *
  *  **空** —— 用户要求：GitHub 与发行物只放用户需要的东西。
- *  测试/验收工具链（verify.mjs、check-*.mjs、mutate-check.mjs、verify-groups.mjs、
- *  mutations.json、各 *-baseline.json、fixtures）只在本机保留：
+ *  测试/验收工具链（test-*.mjs、check-*.mjs、testlist.mjs、fixtures 等）只在本机保留：
  *    · 不进公开仓库（.gitignore 已排除）
  *    · 不进 tgz（build.mjs 不再复制）
  *  代价：装好的包里不能在包根跑 verify 自证。兼容性证据留在仓库与验收日志。
@@ -58,7 +57,6 @@ export const BUILD_ONLY = [
   "syntax-gate.mjs",      /* 构建时的产物语法检查 */
   "tar-flags.mjs",        /* 探测 tar 支持哪些 xattr 开关 */
   "build-inputs.mjs",     /* 本文件：build 读它拿三份清单 */
-  "testlist.mjs",         /* 测试脚本枚举口径：build 用它决定哪些算 test-*.mjs */
 ];
 
 /** 构建要读的全部 scripts/ 输入。build.mjs 本身不在包内，但它是输入。 */
@@ -71,12 +69,16 @@ export const BUILD_INPUTS = [...SHIPPED_SCRIPTS, ...BUILD_ONLY, "build.mjs"];
 export const NON_BUILD_FILES = [
   /* 仓库侧的重建一致性检查：要整棵仓库 + 干净工作树，构建不读它。 */
   "check-rebuild.mjs",
-  /* 文档数字同步：读 overlay/edits.mjs 的条数改写 README/build 注释，构建不读它。 */
-  "sync-doc-counts.mjs",
   /* 一次性生成 retained.mjs 的辅助脚本（退役补丁从上游 1.7.23 抓出来那次用的）。 */
   "gen-retained.mjs",
   /* 换 vendor 用的 shell：构建只读 vendor，从不跑它。 */
   "sync-upstream.sh",
-  /* 上游 pin 表：sync-upstream.sh 与 verify [49] 读，build.mjs 不读。 */
+  /* 测试脚本枚举口径：check-tracked/check-single-source 读取，构建不读。 */
+  "testlist.mjs",
+  /* 上游 pin 表：sync-upstream.sh 与验收入口读取，build.mjs 不读。 */
   "upstream-pins.json",
+  /* 0.3.0 文档生成器：由 test/verify.mjs 调用，build.mjs 不读。 */
+  "gen-docs.mjs",
+  /* 0.3.0 上游锁检查器：由 test/verify.mjs 调用，build.mjs 不读。 */
+  "upstream.mjs",
 ];

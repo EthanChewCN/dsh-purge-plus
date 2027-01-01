@@ -36,13 +36,13 @@ const MAX_BYTES = 400 * 1024 * 1024
 /** 同步节流：同一台机器一天最多自动查一次云端清单。0 = 关闭自动检查。 */
 const AUTO_CHECK_HOURS = 24
 
-export function intelBaseUrl(env = process.env) {
+function intelBaseUrl(env = process.env) {
   const raw = String(env.REDTEAM_INTEL_BASE || '').trim()
   return (raw || DEFAULT_BASE).replace(/\/+$/, '')
 }
 
 /** 没配数据源就当作关掉 —— 不然每次启动都要为一个注定 404 的地址记一行日志。 */
-export function intelSyncEnabled(env = process.env) {
+function intelSyncEnabled(env = process.env) {
   if (String(env.REDTEAM_INTEL_SYNC ?? '') === '0') return false
   return String(env.REDTEAM_INTEL_BASE || '').trim() !== ''
 }
@@ -114,7 +114,7 @@ async function fetchJson(url, timeoutMs) {
  * 云端清单。拿不到就返回 `{ ok:false }` —— 调用方据此跳过，不报错。
  * @returns `{ ok, version, built_at, sha256, size, sources, url, error? }`
  */
-export async function fetchIntelManifest(options = {}) {
+async function fetchIntelManifest(options = {}) {
   const base = options.base || intelBaseUrl()
   /* 没配数据源：直接按"拿不到"处理，别去请求一个相对地址（会抛 URI 解析错）。 */
   if (!base) return { ok: false, url: '', error: 'no-base', note: '没有配数据源（REDTEAM_INTEL_BASE）' }
@@ -143,7 +143,7 @@ export async function fetchIntelManifest(options = {}) {
 }
 
 /** 本地库的"身份"：版本 + 构建时间，用来和云端清单比对。 */
-export function localIntelInfo(root) {
+function localIntelInfo(root) {
   const st = cveDbStatus(root)
   const state = readState(root)
   return {
@@ -295,31 +295,6 @@ function rotateHours() {
  * 启动时的按龄检查：只比对清单，发现云端更新才真下载。
  * 失败静默（返回 skipped），绝不影响开工。
  */
-export async function syncIntelIfStale(options = {}) {
-  /* 同 syncIntel：显式给了 base 就是启用。 */
-  if (!options.base && !intelSyncEnabled()) return { action: 'skipped', reason: 'disabled' }
-  const root = options.root
-  if (!root) return { action: 'skipped', reason: 'no-root' }
-  const hours = rotateHours()
-  if (hours === 0 && options.force !== true) return { action: 'skipped', reason: 'auto-off' }
-  if (options.force !== true) {
-    const state = readState(root)
-    const last = Number(state.checked_at) || 0
-    if (last > 0 && Date.now() - last < hours * 3600000) {
-      return { action: 'skipped', reason: 'fresh', age_hours: Math.round(((Date.now() - last) / 3600000) * 10) / 10 }
-    }
-  }
-  writeState(root, { checked_at: Date.now() })
-  /* 先只比清单：比上了才下载，避免每 24 小时白拉 53MB */
-  const remote = await fetchIntelManifest(options)
-  const local = localIntelInfo(root)
-  const cmp = intelCompare(local, remote)
-  if (remote.ok !== true) return { action: 'skipped', reason: 'no-manifest', compare: cmp, error: remote.error }
-  if (cmp.state !== 'remote_newer' && options.force !== true) {
-    return { action: 'skipped', reason: cmp.state, compare: cmp }
-  }
-  return syncIntel(root, { ...options, force: options.force === true })
-}
 
 /** 状态汇总：面板行 / preflight / 工具共用。不联网时只报本地。 */
 export function intelSyncStatus(root) {

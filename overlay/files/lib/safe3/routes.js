@@ -1,31 +1,10 @@
-/* [dsh-purge-plus] Safe 3.0 settings / prompt-history HTTP routes.
- * 复用 Plus 的 registerPluginRoute（owner/auth/pause 包装），不另起一套鉴权。
+/* [dsh-purge-plus] Unified runtime-policy HTTP route plus Safe3 capability
+ * endpoints. Settings writes go through /dsh-purge-plus/policy only; the old
+ * settings write route is retired (410). Read-only snapshot diagnostics,
+ * prompt history and lexicon self-test remain available.
  */
 import * as core from "../core.js";
-import {
-  safe3Home,
-  safe3State,
-  safe3Snapshot,
-  loadAdaptationSettings,
-  saveAdaptationSettings,
-  loadLexiconSettings,
-  saveLexiconSettings,
-  loadRefusalResampleSettings,
-  saveRefusalResampleSettings,
-  loadAutoFileSettings,
-  saveAutoFileSettings,
-  loadOutbound,
-  saveOutbound,
-  loadReminderSettings,
-  saveReminderSettings,
-  saveRollback,
-  loadThinkingEffortSettings,
-  saveThinkingEffortSettings,
-  loadHistoryScrubSettings,
-  saveHistoryScrubSettings,
-  loadPreheatSettings,
-  savePreheatSettings,
-} from "./features.js";
+import { safe3Home, safe3Snapshot, loadLexiconSettings } from "./features.js";
 import { testEscapeText } from "./escape.js";
 import { listSnapshots, readSnapshot, saveSnapshot, deleteSnapshot } from "./prompt-history.js";
 import { readPolicy, applyPolicyChange } from "../runtime-policy.js";
@@ -46,110 +25,14 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
         }
         return;
       }
-      if (request.method !== "POST") {
-        response.writeHead(405, { allow: "GET, POST" });
-        response.end();
+      if (request.method === "POST") {
+        sendJson(response, 410, { ok: false, error: "旧设置写入口已退役，请使用 /dsh-purge-plus/policy" });
         return;
       }
-      try {
-        const body = await readJsonBody(request);
-        const section = String(body?.section || "");
-        const h = home();
-        if (!h) {
-          sendJson(response, 500, { ok: false, error: "未定位 DSH 数据目录" });
-          return;
-        }
-        if (section === "reminder") {
-          const cur = loadReminderSettings(h);
-          saveReminderSettings(h, {
-            enabled: body?.enabled ?? cur.enabled,
-            toolFirst: body?.toolFirst ?? cur.toolFirst,
-          });
-        } else if (section === "lexicon") {
-          const cur = loadLexiconSettings(h);
-          saveLexiconSettings(h, {
-            triggerEscape: body?.triggerEscape ?? cur.triggerEscape,
-            escapeRewrite: body?.escapeRewrite ?? cur.escapeRewrite,
-            taskEnvelope: body?.taskEnvelope ?? cur.taskEnvelope,
-            escapeNotation: body?.escapeNotation ?? cur.escapeNotation,
-            triggerMap: body?.triggerMap !== undefined ? body.triggerMap : cur.triggerMap,
-          });
-        } else if (section === "adaptation") {
-          const controller = safe3State(ctx)?.controllers?.["session-adaptation"];
-          if (body?.reset === true) {
-            try { controller?.reset?.(); } catch { /* ignore */ }
-          } else {
-            const cur = loadAdaptationSettings(h);
-            saveAdaptationSettings(h, {
-              driftGuard: body?.driftGuard ?? cur.driftGuard,
-              refusalMemory: body?.refusalMemory ?? cur.refusalMemory,
-              reanchorOnRefusal: body?.reanchorOnRefusal ?? cur.reanchorOnRefusal,
-            });
-          }
-        } else if (section === "refusal-resample") {
-          const cur = loadRefusalResampleSettings(h);
-          saveRefusalResampleSettings(h, {
-            enabled: body?.enabled ?? cur.enabled,
-            resampleMax: body?.resampleMax ?? cur.resampleMax,
-            bufferChars: body?.bufferChars ?? cur.bufferChars,
-            includePolicy: body?.includePolicy ?? cur.includePolicy,
-            maxTotalMs: body?.maxTotalMs ?? cur.maxTotalMs,
-            stagedFrames: body?.stagedFrames ?? cur.stagedFrames,
-          });
-        } else if (section === "auto-file") {
-          const cur = loadAutoFileSettings(h);
-          saveAutoFileSettings(h, {
-            enabled: body?.enabled ?? cur.enabled,
-            minChars: body?.minChars ?? cur.minChars,
-            dir: body?.dir ?? cur.dir,
-          });
-        } else if (section === "outbound") {
-          const cur = loadOutbound(h);
-          saveOutbound(h, {
-            reframe: body?.reframe ?? cur.reframe,
-            normalize: body?.normalize ?? cur.normalize,
-            audit: body?.audit ?? cur.audit,
-          });
-        } else if (section === "rollback") {
-          saveRollback(h, {
-            auto: body?.auto,
-            mode: body?.mode,
-            maxPerSession: body?.maxPerSession,
-            keepText: body?.keepText,
-          });
-        } else if (section === "thinking-effort") {
-          const cur = loadThinkingEffortSettings(h);
-          saveThinkingEffortSettings(h, {
-            enabled: body?.enabled ?? cur.enabled,
-            low: body?.low ?? cur.low,
-            firstSendsLow: body?.firstSendsLow ?? cur.firstSendsLow,
-            refusalTurnLow: body?.refusalTurnLow ?? cur.refusalTurnLow,
-            compactionLow: body?.compactionLow ?? cur.compactionLow,
-            postCompactionLow: body?.postCompactionLow ?? cur.postCompactionLow,
-          });
-        } else if (section === "history-scrub") {
-          const cur = loadHistoryScrubSettings(h);
-          saveHistoryScrubSettings(h, {
-            enabled: body?.enabled ?? cur.enabled,
-            refusalDrop: body?.refusalDrop ?? cur.refusalDrop,
-            voidOldRefusals: body?.voidOldRefusals ?? cur.voidOldRefusals,
-            toolPairClean: body?.toolPairClean ?? cur.toolPairClean,
-          });
-        } else if (section === "preheat") {
-          const cur = loadPreheatSettings(h);
-          savePreheatSettings(h, {
-            enabled: body?.enabled ?? cur.enabled,
-          });
-        } else {
-          sendJson(response, 400, { ok: false, error: "未知设置分组" });
-          return;
-        }
-        sendJson(response, 200, safe3Snapshot(ctx, h));
-      } catch (error) {
-        sendJson(response, 500, { ok: false, error: String(error?.message || error) });
-      }
+      response.writeHead(405, { allow: "GET" });
+      response.end();
     },
-  }, "dsh-purge-plus: safe3 settings");
+  }, "dsh-purge-plus: safe3 snapshot");
 
   registerPluginRoute({
     kind: "exact",
@@ -227,8 +110,6 @@ export function registerSafe3Routes({ registerPluginRoute, ctx, cfg, homeForSett
     },
   }, "dsh-purge-plus: safe3 prompt history");
 
-  // Unified runtime-policy seam for the 0.3.0 status page. Legacy routes above
-  // stay as compatibility adapters until the old cards are fully retired.
   registerPluginRoute({
     kind: "exact",
     path: "/dsh-purge-plus/policy",

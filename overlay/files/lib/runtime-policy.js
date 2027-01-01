@@ -25,7 +25,10 @@ import {
   loadThinkingEffortSettings, saveThinkingEffortSettings,
   loadHistoryScrubSettings, saveHistoryScrubSettings,
   loadPreheatSettings, savePreheatSettings,
+  safe3State,
 } from "./safe3/features.js";
+import { sanitizeTriggerMap } from "./safe3/escape.js";
+import { atomicWriteFileSync } from "./redteam/atomic-write.js";
 
 const POLICY_VERSION = 1;
 const REFUSAL_ENGINES = ["safe3", "community", "off"];
@@ -74,11 +77,13 @@ function continueConfig(home, options = {}) {
 function refusalState(home, ctx) {
   const tuning = readTuning(home);
   const safe3 = loadRefusalResampleSettings(home);
-  const safe3Controller = ctx?.__dshPurgePlusSafe3?.controllers?.["refusal-resample"] || null;
-  const safe3Supported = !safe3Controller || safe3Controller.supported !== false;
+  const safe3Controller = safe3State(ctx)?.controllers?.["refusal-resample"] || null;
+  const safe3Supported = ctx && typeof ctx === "object"
+    ? Boolean(safe3Controller) && safe3Controller.supported !== false
+    : true;
   const safe3Active = safe3.enabled !== false && safe3.resampleMax > 0 && safe3Supported;
   const engine = safe3Active ? "safe3" : (tuning.refusalRetry === true ? "community" : "off");
-  return { tuning, safe3, engine, safe3Active };
+  return { tuning, safe3, engine, safe3Active, safe3Supported };
 }
 
 function buildCapabilities(home, ctx, options = {}) {
@@ -142,6 +147,9 @@ function buildCapabilities(home, ctx, options = {}) {
   add("lexicon.escapeNotation", "request", "注记方式", "select", lexicon.escapeNotation || "auto", {
     effect: "next-turn", advanced: true, options: NOTATION_MODES, requires: ["lexicon.triggerEscape"], description: "词表命中后的注记呈现方式。",
   });
+  add("lexicon.triggerMap", "request", "自定义词表", "json", lexicon.triggerMap, {
+    effect: "next-turn", advanced: true, requires: ["lexicon.triggerEscape"], description: "自定义触发词到词表 token 的映射；仅接受字符串键值。",
+  });
   add("history.enabled", "request", "历史清洗", "switch", history.enabled !== false, {
     effect: "next-turn", description: "仅清洗发给模型的请求视图，不修改磁盘会话记录。",
   });
@@ -161,7 +169,10 @@ function buildCapabilities(home, ctx, options = {}) {
     effect: "next-turn", advanced: true, description: "按会话记住同域拒答，避免重复踩坑。",
   });
   add("adaptation.reanchorOnRefusal", "request", "拒答后重锚", "switch", adaptation.reanchorOnRefusal !== false, {
-    effect: "next-turn", advanced: true, description: "拒答后重锚任务目标。",
+    effect: "next-turn", advanced: true, requires: ["adaptation.refusalMemory"], description: "拒答后重锚任务目标。",
+  });
+  add("adaptation.reset", "request", "重置会话自适应", "action", false, {
+    effect: "next-turn", advanced: true, description: "清除内存中的会话自适应记忆与计数。",
   });
   add("thinking.auto", "request", "后台自动编排", "switch", thinking.enabled !== false, {
     effect: "next-turn", description: "只降档不升档：前 N 次发送、压缩请求、回退轮临时使用低档位。",
@@ -188,14 +199,20 @@ function buildCapabilities(home, ctx, options = {}) {
 
   // ③ Failure recovery
   add("refusal.engine", "recovery", "拒答重试引擎", "select", refusal.engine, {
-    effect: "next-turn", options: REFUSAL_ENGINES, exclusiveGroup: "refusal-engine",
+    effect: "next-turn", options: refusal.safe3Supported ? REFUSAL_ENGINES : REFUSAL_ENGINES.filter((x) => x !== "safe3"), exclusiveGroup: "refusal-engine",
     description: "同一请求只能有一个重试 owner：Safe 版同轮重抽 / Community 版单次重试 / 关闭。",
   });
   add("refusal.stagedFrames", "recovery", "四段换框重抽", "switch", refusal.safe3.stagedFrames !== false, {
     effect: "next-turn", advanced: true, requires: ["refusal.engine=safe3"], description: "Safe3 重抽时按四段框架换写法。",
   });
   add("refusal.resampleMax", "recovery", "重抽次数", "number", refusal.safe3.resampleMax, {
-    effect: "next-turn", advanced: true, min: 1, max: 5, requires: ["refusal.engine=safe3"], description: "每请求额外重抽次数。",
+    effect: "next-turn", advanced: true, min: 0, max: 5, requires: ["refusal.engine=safe3"], description: "每请求额外重抽次数；0 为关闭。",
+  });
+  add("refusal.bufferChars", "recovery", "重抽缓冲字符数", "number", refusal.safe3.bufferChars, {
+    effect: "next-turn", advanced: true, min: 120, max: 4000, requires: ["refusal.engine=safe3"], description: "流式重抽前缓冲的开头可见文字上限。",
+  });
+  add("refusal.includePolicy", "recovery", "重抽包含策略拒答", "switch", refusal.safe3.includePolicy !== false, {
+    effect: "next-turn", advanced: true, requires: ["refusal.engine=safe3"], description: "把策略类拒答也纳入同轮重抽；关闭后只重抽能力/信息不足类拒答，跳过安全/政策类拒答。",
   });
   add("refusal.maxTotalMs", "recovery", "重抽时间预算", "number", refusal.safe3.maxTotalMs, {
     effect: "next-turn", advanced: true, min: 0, max: 120000, requires: ["refusal.engine=safe3"], description: "单请求重抽总时间预算（毫秒），0 为不限。",
@@ -238,6 +255,12 @@ function buildCapabilities(home, ctx, options = {}) {
   });
   add("autoFile.enabled", "delivery", "成品自动落盘", "switch", autoFile.enabled !== false, {
     effect: "next-turn", description: "回合结束无写工具时，把完整交付保存到 dsh-output；失败形态不落盘。",
+  });
+  add("autoFile.minChars", "delivery", "落盘最短字符数", "number", autoFile.minChars, {
+    effect: "next-turn", advanced: true, min: 100, max: 20000, requires: ["autoFile.enabled"], description: "正文达到该长度才视为完整交付并落盘。",
+  });
+  add("autoFile.dir", "delivery", "落盘目录", "text", autoFile.dir, {
+    effect: "next-turn", advanced: true, requires: ["autoFile.enabled"], description: "成品落盘到会话工作目录下的相对目录。",
   });
   add("preheat.enabled", "request", "预热开工卡", "switch", preheat.enabled === true, {
     effect: "new-session", advanced: true, description: "首轮插入模拟读取任务；默认关闭。",
@@ -292,8 +315,9 @@ export function readPolicy(home, ctx = null, options = {}) {
     { id: "delivery", title: "交付与记录" },
   ];
   for (const cap of Object.values(caps)) {
-    cap.disabled = cap.disabled === true || Boolean(disabledReasonFor(cap, caps));
-    if (!cap.disabledReason) cap.disabledReason = disabledReasonFor(cap, caps);
+    const reason = disabledReasonFor(cap, caps);
+    cap.disabled = cap.disabled === true || Boolean(reason);
+    if (!cap.disabledReason) cap.disabledReason = reason;
   }
   return {
     ok: true,
@@ -317,22 +341,22 @@ function saveContinue(home, patch) {
   try { raw = JSON.parse(fs.readFileSync(fp, "utf8")) || {}; } catch { raw = {}; }
   const next = { ...raw, ...patch };
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
 }
 
 export function applyPolicyChange(home, change = {}, options = {}) {
   const h = requireHome(home);
   const id = String(change?.id || "");
   const value = change?.value;
-  const { caps } = buildCapabilities(h, null, options);
-  const before = readPolicy(h, null, options);
+  const actualCtx = options?.ctx || null;
+  const { caps } = buildCapabilities(h, actualCtx, options);
   const changed = [];
 
-  const fail = (error) => ({ ok: false, error: String(error?.message || error), state: readPolicy(h, null, options) });
+  const fail = (error) => ({ ok: false, error: String(error?.message || error), state: readPolicy(h, actualCtx, options) });
   const done = (extra = {}) => ({
     ok: true,
     changed: [...new Set(changed)],
-    state: readPolicy(h, null, options),
+    state: readPolicy(h, actualCtx, options),
     ...extra,
   });
   const requireCap = (req) => {
@@ -347,8 +371,14 @@ export function applyPolicyChange(home, change = {}, options = {}) {
       throw new Error(`${cap ? cap.title : reqId}需选择：${label}`);
     }
   };
+  const requireDependency = (req) => {
+    const eq = String(req).split("=");
+    if (eq.length === 2) requireEq(eq[0], eq[1]);
+    else requireCap(String(req));
+  };
 
   try {
+    for (const req of caps[id]?.requires || []) requireDependency(req);
     if (id === "permissionPatches" || id === "contextManagement" || id === "neutralizeHostIdentity" || id === "compactionGuard") {
       const nextValue = id === "compactionGuard" ? oneOf(value, COMPACTION_MODES, "压缩保护") : bool(value, id);
       writeTuning({ [id]: nextValue }, h);
@@ -374,6 +404,17 @@ export function applyPolicyChange(home, change = {}, options = {}) {
       const cur = loadLexiconSettings(h);
       const key = id.slice("lexicon.".length);
       if (key === "escapeNotation") cur.escapeNotation = oneOf(value, NOTATION_MODES, "注记方式");
+      else if (key === "triggerMap") {
+        if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("自定义词表必须是对象");
+        for (const [k, v] of Object.entries(value)) {
+          if (typeof k !== "string" || typeof v !== "string") throw new Error("自定义词表必须是字符串键值");
+        }
+        const clean = sanitizeTriggerMap(value);
+        if (JSON.stringify(clean) !== JSON.stringify(value)) {
+          throw new Error("自定义词表包含无效、重复或超限条目（最多 300 项，键 1..64 字符、值 1..32 字符）");
+        }
+        cur.triggerMap = clean;
+      }
       else {
         if (!(key in cur)) throw new Error(`未知词表设置 ${id}`);
         cur[key] = bool(value, id);
@@ -397,6 +438,13 @@ export function applyPolicyChange(home, change = {}, options = {}) {
       return done();
     }
     if (id.startsWith("adaptation.")) {
+      if (id === "adaptation.reset") {
+        const controller = safe3State(actualCtx)?.controllers?.["session-adaptation"];
+        if (!controller || typeof controller.reset !== "function") throw new Error("会话自适应控制器未安装");
+        controller.reset();
+        changed.push(id);
+        return done();
+      }
       const cur = loadAdaptationSettings(h);
       const key = id.slice("adaptation.".length);
       if (!(key in cur)) throw new Error(`未知自适应设置 ${id}`);
@@ -429,6 +477,9 @@ export function applyPolicyChange(home, change = {}, options = {}) {
     }
     if (id === "refusal.engine") {
       const engine = oneOf(value, REFUSAL_ENGINES, "拒答重试引擎");
+      if (engine === "safe3" && !refusalState(h, actualCtx).safe3Supported) {
+        throw new Error("当前宿主未支持 Safe3 同轮重抽");
+      }
       const safe3 = loadRefusalResampleSettings(h);
       if (engine === "safe3") {
         const nextMax = safe3.resampleMax > 0 ? safe3.resampleMax : 4;
@@ -448,7 +499,6 @@ export function applyPolicyChange(home, change = {}, options = {}) {
     if (id.startsWith("refusal.")) {
       if (id === "refusal.reasoningStop" || id === "refusal.rescue") {
         requireEq("refusal.engine", "community");
-        const tuning = readTuning(h);
         if (id === "refusal.reasoningStop") writeTuning({ reasoningStop: bool(value, id) }, h);
         else writeTuning({ refusalRetryEffort: bool(value, id) ? "off" : "" }, h);
         changed.push(id);
@@ -457,7 +507,9 @@ export function applyPolicyChange(home, change = {}, options = {}) {
       requireEq("refusal.engine", "safe3");
       const cur = loadRefusalResampleSettings(h);
       if (id === "refusal.stagedFrames") cur.stagedFrames = bool(value, id);
-      else if (id === "refusal.resampleMax") cur.resampleMax = intInRange(value, 1, 5, "重抽次数");
+      else if (id === "refusal.resampleMax") cur.resampleMax = intInRange(value, 0, 5, "重抽次数");
+      else if (id === "refusal.bufferChars") cur.bufferChars = intInRange(value, 120, 4000, "重抽缓冲字符数");
+      else if (id === "refusal.includePolicy") cur.includePolicy = bool(value, id);
       else if (id === "refusal.maxTotalMs") cur.maxTotalMs = intInRange(value, 0, 120000, "重抽时间预算");
       else throw new Error(`未知拒答重试设置 ${id}`);
       saveRefusalResampleSettings(h, cur);
@@ -494,9 +546,17 @@ export function applyPolicyChange(home, change = {}, options = {}) {
       changed.push(id);
       return done();
     }
-    if (id === "autoFile.enabled") {
+    if (id === "autoFile.enabled" || id === "autoFile.minChars" || id === "autoFile.dir") {
       const cur = loadAutoFileSettings(h);
-      cur.enabled = bool(value, id);
+      if (id === "autoFile.enabled") cur.enabled = bool(value, id);
+      else {
+        requireCap("autoFile.enabled");
+        if (id === "autoFile.minChars") cur.minChars = intInRange(value, 100, 20000, "落盘最短字符数");
+        else {
+          if (typeof value !== "string" || !value.trim() || value.trim().length > 120) throw new Error("落盘目录必须是非空字符串且不超过 120 字符");
+          cur.dir = value.trim();
+        }
+      }
       saveAutoFileSettings(h, cur);
       changed.push(id);
       return done();
@@ -514,13 +574,5 @@ export function applyPolicyChange(home, change = {}, options = {}) {
   }
 }
 
-export function policyDiff(before, after) {
-  const changed = [];
-  for (const [id, cap] of Object.entries(after.capabilities || {})) {
-    const prev = before.capabilities?.[id];
-    if (prev && prev.value !== cap.value) changed.push(id);
-  }
-  return changed;
-}
 
 export { POLICY_VERSION, REFUSAL_ENGINES, COMPACTION_MODES };

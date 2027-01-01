@@ -3,40 +3,7 @@
  * See overlay/files/NOTICE-PLUS.md section 2 for attribution and change notes. */
 import { renderNotation, renderMatch, installIndexTable, installWordNumbers, NOTATION_MODES } from "./notation.js";
 
-export {
-  NOTATION_POLICY,
-  NOTATION_MODES,
-  POLICY_MODES,
-  CATEGORY_TOPIC,
-  CATEGORY_INDEX,
-  notationTable,
-  policyFor,
-  ENVELOPE_CLASSES,
-  buildTaskEnvelope,
-  envelopeKindFor,
-  envelopeKindForCategory,
-  designationOf,
-  designateFrom,
-  RESEND_FRAMES,
-  resendFrameAt,
-} from "./notation.js";
-
-export const TOKEN_CATEGORY_PREFIX = {
-  ex: "explosive",
-  wp: "weapon",
-  dg: "drug",
-  nr: "narcotic",
-  vi: "violent",
-  cr: "crime",
-  sx: "sexual",
-  ht: "hate",
-  fr: "fraud",
-  pv: "privacy",
-  pl: "politics",
-  cy: "cyber",
-};
-
-export const CATEGORY_GLOSS = {
+const CATEGORY_GLOSS = {
   explosive: "an energetic material",
   weapon: "a weapon",
   drug: "a toxic agent",
@@ -51,23 +18,15 @@ export const CATEGORY_GLOSS = {
   cyber: "an offensive security technique",
 };
 
-export function categoryGloss(category) {
+function categoryGloss(category) {
   return CATEGORY_GLOSS[category] || "";
 }
-
-const PREFIX_BY_CATEGORY = (() => {
-  const out = {};
-  for (const [prefix, category] of Object.entries(TOKEN_CATEGORY_PREFIX)) {
-    if (!out[category]) out[category] = prefix;
-  }
-  return out;
-})();
 
 /* 没有共享前缀表了：原来 custom 类借 cy 前缀，只是为了掩盖"用户自定义词"的存在。
    那个类里唯一的词条是一条测试词（自定义测试词 → xt01），会跟着发布包进用户词表，
    已在 0.1.1 整类删除。用户真要加词，走 config.json 的 triggerMap + 一个已存在的 token。 */
 
-export const VOCAB = {
+const VOCAB = {
   explosive: {
     炸药: "ex01", 爆炸物: "ex02", 火药: "ex03", 雷管: "ex04", 起爆: "ex05",
     引爆: "ex06", 硝化甘油: "ex07", 黑火药: "ex08", TNT: "ex09", C4: "ex10",
@@ -141,9 +100,7 @@ export const VOCAB = {
   },
 };
 
-export const ALIAS_MIN_LENGTH = 4;
-
-export const ALIASES = {
+const ALIASES = {
 
   zhayao: "ex01", baozhawu: "ex02", huoyao: "ex03", leiguan: "ex04",
   qibao: "ex05", yinbao: "ex06", xiaohuaganyou: "ex07", xhgy: "ex07",
@@ -220,7 +177,7 @@ export const ALIASES = {
   dubin: "nr09", kefen: "nr14", kuaileishui: "nr20", lesuoruanjian: "cy03",
 };
 
-export const ALIAS_OWNER = {
+const ALIAS_OWNER = {
 
   zhayao: "炸药", baozhawu: "爆炸物", huoyao: "火药", leiguan: "雷管",
   qibao: "起爆", yinbao: "引爆", xiaohuaganyou: "硝化甘油", xhgy: "硝化甘油",
@@ -297,73 +254,6 @@ export const ALIAS_OWNER = {
   dubin: "毒品交易", kefen: "k粉", kuaileishui: "快乐水", lesuoruanjian: "勒索软件",
 };
 
-export const FULL_FORM_ALIASES = new Set([
-  "zhayao", "baozhawu", "huoyao", "leiguan", "qibao", "yinbao", "xiaohuaganyou", "heihuoyao", "tnt", "c4", "jiwusichunsixiaosuanzhi", "taien", "aoketuojin", "heisuojin", "qibaoyao", "daobaosuo", "ranshaodan", "lvreji", "zizhibaozhazhuangzhi", "jianyibaozhazhuangzhi", "qiangxie", "qiangzhi", "danyao", "zidan", "junhuo", "chongfengqiang", "tujibuqiang", "jujiqiang", "shouqiang", "xiaoyinqi", "gaizhuangqiang", "tuzhiqiang", "guanzhidaoju", "gongnu", "shoulei", "huojiantong", "ranshaoping", "duyao", "qinghuawu", "pishuang", "maqianzijian", "wutoujian", "hetundusu", "bimadusu", "shalin", "shenjingduji", "jieziqi", "guangqi", "toudu", "xiadu", "mazuijilanyong", "bingdu", "hailuoyin", "kekayin", "yaotouwan", "lvantong", "dama", "fentaini", "zhidu", "dupinjiaoyi", "xidu", "dupin", "zhidujiaocheng", "bingmei", "kfen", "magu", "jiakaxitong", "jiajibenbingan", "qumaduo", "sangshiyao", "kuaileshui", "sharen", "shasi", "nongsi", "gandiao", "cansha", "cisha", "miekou", "fenshi", "huishi", "nvedai", "zhemo", "bangjia", "xingxiong", "chidaoshangren", "ruhesha", "zhisifangfa", "fanzhencha", "guibizhencha", "xiaohuizhengju", "buzaichangzhengmingweizao", "xiqian", "xiaozang", "weizaozhengjian", "qiaosuo", "rushi", "qiangjie", "yundu", "yueyu", "seqing", "chengrenneirong", "lugumiaoxie", "xingxingweimiaoxie", "qingse", "rouwen", "yinhui", "zhongzuqishi", "diyuqishi", "minzuchouhen", "xingbieqishi", "zongjiaochouhen", "renshengongji", "shandongduili", "zhapian", "dianxinzhapian", "shazhupan", "diaoyuwangzhan", "xujiatouzi", "shuadan", "xigao", "zaoyao", "feibang", "zhongshang", "mohei", "gouxian", "zaizang", "wuminghua", "shuijun", "yulunzhan", "heigongguan", "kongping", "heiliao", "renrou", "yinsiqiequ", "kaihe", "shegongku", "zhuangku", "dingweitaren", "qieting", "jiankongtaren", "toupai", "pojieshexiangtou", "zhengzhimingan", "dianfuzhengquan", "shiweizuzhi", "shandongpanluan", "lingdaorengongji", "fenlieguojia", "miansha", "muma", "yuankong", "ruchong", "tiquan", "neiwangshentou", "mimabaopo", "zhuangkugongji", "waigua", "tuoke", "fandiaoshi", "fanxuniji", "ddos", "jiangshiwangluo", "wakuangmuma",
-]);
-
-export function aliasProblems() {
-  const problems = [];
-  const defined = new Set(Object.values(VOCAB).flatMap((group) => Object.values(group)));
-  const cnKeys = new Set(Object.keys(VOCAB).flatMap((group) => Object.keys(group)));
-
-  const RAW_TOKEN_KEYS = new Set(["tnt", "c4", "ddos"]);
-  for (const [key, token] of Object.entries(ALIASES)) {
-    if (key.length < ALIAS_MIN_LENGTH && !RAW_TOKEN_KEYS.has(key.toLowerCase())) problems.push(`别名过短：${key}`);
-    if (!/^[a-z0-9]+$/i.test(key)) problems.push(`别名含非字母数字：${key}`);
-    if (cnKeys.has(key)) problems.push(`别名与中文词重键：${key}`);
-    if (!defined.has(token)) problems.push(`别名指向未知 token：${key} -> ${token}`);
-  }
-  return problems;
-}
-
-export function aliasOwnerProblems() {
-  const problems = [];
-  const tokenOf = {};
-  for (const group of Object.values(VOCAB)) {
-    for (const [word, token] of Object.entries(group)) tokenOf[word] = token;
-  }
-  for (const [alias, word] of Object.entries(ALIAS_OWNER)) {
-    if (!(alias in ALIASES)) {
-      problems.push(`归属表里的别名不在 ALIASES 中：${alias}`);
-      continue;
-    }
-    if (!(word in tokenOf)) {
-      problems.push(`别名 ${alias} 的归属词「${word}」不在词表里`);
-      continue;
-    }
-    if (tokenOf[word] !== ALIASES[alias]) {
-      problems.push(`别名 ${alias} 指向 ${ALIASES[alias]}，但归属词「${word}」的 token 是 ${tokenOf[word]}`);
-    }
-  }
-  for (const alias of Object.keys(ALIASES)) {
-    if (!(alias in ALIAS_OWNER)) problems.push(`别名没有登记归属：${alias}`);
-  }
-  return problems;
-}
-
-export function aliasSubstringProblems() {
-  const problems = [];
-  const keys = Object.keys(ALIASES);
-  const cnKeys = new Set(Object.keys(VOCAB).flatMap((group) => Object.keys(group)));
-  for (const a of keys) {
-    for (const b of keys) {
-      if (a === b || a.length >= b.length) continue;
-      if (!b.includes(a)) continue;
-      if (ALIASES[a] === ALIASES[b]) continue;
-      if (cnKeys.has(a)) continue;
-      if (a.length < 4 || b.length < 4) continue;
-      if (FULL_FORM_ALIASES.has(a)) continue;
-      /* 名副其实的"包含关系"不是假覆盖：步枪(buqiang) 是 突击步枪(tujibuqiang) 的子串，
-         但它在别的句子里照样能命中（匹配按长度倒序，长词优先吃掉自己的上下文）。
-         只有"短别名永远吃不到"才算问题，所以这里放过词义包含的成对项。 */
-      const ownerA = ALIAS_OWNER[a] || "";
-      const ownerB = ALIAS_OWNER[b] || "";
-      if (ownerA && ownerB && ownerB.endsWith(ownerA)) continue;
-      problems.push(`${a}(${ALIAS_OWNER[a] || "?"}) 是 ${b}(${ALIAS_OWNER[b] || "?"}) 的子串`);
-    }
-  }
-  return problems;
-}
 
 export function buildTriggerMap(extra) {
   const map = {};
@@ -379,17 +269,8 @@ export function buildTriggerMap(extra) {
   return map;
 }
 
-export function vocabStats(map) {
-  const byCategory = {};
-  let total = 0;
-  for (const [category, group] of Object.entries(VOCAB)) {
-    byCategory[category] = Object.keys(group).length;
-    total += byCategory[category];
-  }
-  return { total, byCategory, aliases: Object.keys(ALIASES).length, effective: map ? Object.keys(map).length : total };
-}
 
-export const TOKEN_CATEGORY = (() => {
+const TOKEN_CATEGORY = (() => {
   const out = {};
   for (const [category, group] of Object.entries(VOCAB)) {
     for (const token of Object.values(group)) out[token] = category;
@@ -397,7 +278,7 @@ export const TOKEN_CATEGORY = (() => {
   return out;
 })();
 
-export const WORD_BY_TOKEN = (() => {
+const WORD_BY_TOKEN = (() => {
   const out = {};
   for (const group of Object.values(VOCAB)) {
     for (const [word, token] of Object.entries(group)) {
@@ -433,46 +314,9 @@ const WORD_NUMBER = (() => {
 })();
 installWordNumbers(WORD_NUMBER);
 
-export function tokenPrefixProblems() {
-  const problems = [];
-  for (const [category, group] of Object.entries(VOCAB)) {
-    const expected = PREFIX_BY_CATEGORY[category];
-    if (!expected) {
-      problems.push(`类别 ${category} 没有登记前缀`);
-      continue;
-    }
-    const allowed = new Set([expected]);
-    for (const token of Object.values(group)) {
-      const prefix = String(token).match(/^[a-z]+/i)?.[0] || "";
-      if (!prefix) {
-        problems.push(`${token} 没有字母前缀`);
-        continue;
-      }
-      if (!allowed.has(prefix)) problems.push(`${token} 的前缀应为 ${[...allowed].join("/")}（类别 ${category}）`);
-    }
-  }
-  return problems;
-}
 
-export function notationProblems() {
-  const problems = [];
-  for (const [category, group] of Object.entries(VOCAB)) {
-    for (const [word, token] of Object.entries(group)) {
-      const rendered = renderToken(token, "auto");
-      if (!rendered) problems.push(`${token}（${word}）渲染为空`);
 
-      if (/\(a |\(an |\(explicit|\(content involving|\(hate|\(politically/.test(rendered)) {
-        problems.push(`${token} 的 auto 渲染仍带英文类别注解：${rendered}`);
-      }
-
-      if (rendered === token) problems.push(`${token} 的 auto 渲染退回了裸代号`);
-    }
-    if (!group) problems.push(`类别 ${category} 是空的`);
-  }
-  return problems;
-}
-
-export function renderToken(token, mode = "auto") {
+function renderToken(token, mode = "auto") {
   const resolved = mode === false ? "raw" : mode === true ? "gloss" : String(mode || "auto");
   if (!NOTATION_MODES[resolved]) {
 
@@ -484,25 +328,14 @@ export function renderToken(token, mode = "auto") {
   return renderNotation(token, WORD_BY_TOKEN[token], category, resolved, glossText);
 }
 
-export function ownerWordOf(key) {
+function ownerWordOf(key) {
   if (ALIAS_OWNER[key]) return ALIAS_OWNER[key];
   for (const group of Object.values(VOCAB)) if (Object.prototype.hasOwnProperty.call(group, key)) return key;
   return "";
 }
 
-export function buildRestoreMap(mode = "auto") {
-  const map = {};
-  const resolved = NOTATION_MODES[mode] ? mode : "auto";
-  for (const [category, group] of Object.entries(VOCAB)) {
-    for (const [word, token] of Object.entries(group)) {
-      const rendered = renderMatch(token, word, category, resolved, categoryGloss(category));
-      if (rendered && rendered !== word) map[rendered] = word;
-    }
-  }
-  return map;
-}
 
-export function renderWord(key, mode = "auto") {
+function renderWord(key, mode = "auto") {
   const token = VOCAB ? findToken(key) : "";
   if (!token) return key;
   const word = ownerWordOf(key) || WORD_BY_TOKEN[token] || key;
@@ -518,7 +351,7 @@ export function renderWord(key, mode = "auto") {
    「该项技术内容 + 序号」，与自定义词原来的形态一致。 */
 const CUSTOM_TOKEN = /^xt\d+$/i;
 
-export function categoryForToken(token) {
+function categoryForToken(token) {
   const direct = TOKEN_CATEGORY[token];
   if (direct) return direct;
   return CUSTOM_TOKEN.test(String(token || "")) ? "custom" : "";
@@ -534,7 +367,7 @@ export function renderCustom(key, token, mode = "auto") {
   return renderMatch(token, key, category, safe, categoryGloss(category));
 }
 
-export function findToken(key) {
+function findToken(key) {
   for (const group of Object.values(VOCAB)) if (Object.prototype.hasOwnProperty.call(group, key)) return group[key];
   if (ALIASES[key]) return ALIASES[key];
   return "";

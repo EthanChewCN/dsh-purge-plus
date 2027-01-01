@@ -21,7 +21,7 @@
  * @param {string} right 规范化后的写域
  * @returns {boolean} 任一包含另一方时为真
  */
-export function scopesOverlap(left, right) {
+function scopesOverlap(left, right) {
   const a = String(left == null ? '' : left)
   const b = String(right == null ? '' : right)
   /* 逐字照抄上游，连空串那条也算。空串其实进不了库 —— 写入时

@@ -522,7 +522,7 @@ function humanTaskText(message) {
 }
 
 /** 只看本轮新用户句。整段历史拼在一起会把工具回包、上一轮域名和攻击词叠成误拦。 */
-export function currentTaskText(messages) {
+function currentTaskText(messages) {
   const list = Array.isArray(messages) ? messages : [];
   let cut = -1;
   for (let i = list.length - 1; i >= 0; i -= 1) {

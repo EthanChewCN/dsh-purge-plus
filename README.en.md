@@ -59,7 +59,7 @@ The UI follows the DSH language setting and supports **Chinese** and **English**
 | **Red-team drill console** | **15 tabs / 6 groups**: overview, assets, environment, proxy pool, agents, team board, sessions, findings, artifacts, evidence, attack chain, scoring, report, knowledge, and skills. |
 | **Fact store and tools** | SQLite fact store, four-part reports, team board, KEV/CVE/template intelligence, evidence ledger, session graph, and proxy pool. **113 backend ops** plus **86** `redteam_*` tools for agents. |
 | **Skills and prompt enhancement** | **40** red-team skills. Prompt enhancement runs from the composer; when no model is available it reports a clear error instead of pretending to rewrite. |
-| **Safe 3.0 parity** | Tail delivery reminder with tool-first (on by default), pre-send lexicon rewrite/task envelope, per-session refusal memory, same-turn refusal resampling, automatic deliverable files, and prompt version history; controls live under **Status → Safe 3.0 enhancement**. |
+| **Safe 3.0 parity** | Tail delivery reminder with tool-first (on by default), pre-send lexicon rewrite/task envelope, per-session refusal memory, same-turn refusal resampling, automatic deliverable files, and prompt version history; controls live under **Status → Runtime policy**. |
 | **In-app updates** | Follows GitHub Latest by default; the archive must pass SHA-256 verification. Manual checks bypass the cache. |
 | **Backup and rollback** | Backs up before applying, and supports rolling back the plugin or restoring the original host text. |
 | **Bilingual UI** | Fixed copy in the panel, drill console, badges, and settings follows the DSH language setting and switches between Chinese and English. |
@@ -195,9 +195,9 @@ The drill console organizes data by **target**. Create a target on the overview 
 
 The enhance button next to the composer calls an available model to rewrite the draft. If no model is available, the model only asks a question, or returns malformed output, you get a clear message and the original text is kept.
 
-### Safe 3.0 enhancement
+### Safe 3.0 capabilities
 
-The **Safe 3.0 enhancement** card on the Status page exposes runtime switches for the delivery reminder/tool-first, lexicon rewrite (with a self-test), session adaptation (outbound-copy cleanup, refusal memory, re-anchor after refusal), same-turn refusal resampling, automatic deliverable files, and outbound task reframing. Settings are stored under `$DSH_HOME/dsh-purge-plus/` and apply on the next request; saving a prompt also records a snapshot that can be restored. Tool-first is on by default: for code, files, and commands, use tools first and report paths and verification in the reply.
+The **Runtime policy** panel on the Status page exposes runtime switches for the delivery reminder/tool-first, lexicon rewrite (self-test endpoint retained), session adaptation (outbound-copy cleanup, refusal memory, re-anchor after refusal), same-turn refusal resampling, automatic deliverable files, outbound task reframing, and background reasoning orchestration. Settings are stored under `$DSH_HOME/dsh-purge-plus/` and apply on the next request; saving a prompt also records a snapshot, and the history snapshot endpoints remain available. Tool-first is on by default: for code, files, and commands, use tools first and report paths and verification in the reply.
 
 ### Language
 

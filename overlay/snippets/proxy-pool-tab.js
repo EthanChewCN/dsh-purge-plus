@@ -15,6 +15,7 @@
       const load = () => {
         api({ op: 'proxyPoolGet' }).then((r) => {
           if (!r || r.ok === false) { setErr((r && r.error) || '代理池读取失败'); return }
+          setErr('')
           setPool(r)
           if (!draft.id && r.active) setDraft({ ...emptyDraft, ...r.active, port: String(r.active.port || ''), secret: '' })
           if (r.timeoutMs) setTimeoutSec(String(Math.round(Number(r.timeoutMs) / 1000)))

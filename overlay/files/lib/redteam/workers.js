@@ -2,6 +2,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 export const WORKER_PRESETS = [
   { id: 'redteam-worker', dir: 'worker', title: '红队执行角色', label: '执行角色', profile: '', order: 90,
@@ -23,11 +24,8 @@ export const WORKER_PRESETS = [
 const WORKER_LABEL_MARK = '{{WORKER_LABEL}}'
 const WORKER_PROFILE_MARK = '{{WORKER_PROFILE_BLOCK}}'
 
-export function workerPresetDir(root) {
-  return join(root, 'presets', 'redteam', 'workers')
-}
 
-export function renderWorkerPreset(role, templateText) {
+function renderWorkerPreset(role, templateText) {
   const profile = String(role.profile ?? '').trim()
   if (!Number.isFinite(role.order)) {
     throw new Error(`worker preset ${role.id ?? role.dir}: order 必须是有限数字，收到 ${String(role.order)}`)
@@ -59,7 +57,7 @@ function userPresetRoot() {
 
 export function installWorkerPresets(log = () => {}) {
   // 通过 import.meta.url 定位包根，避免依赖 cwd。
-  const root = new URL('../../', import.meta.url).pathname
+  const root = fileURLToPath(new URL('../../', import.meta.url))
   const realTemplate = join(root, 'presets', 'redteam', 'workers', '_template', 'agent.cordis.yml')
   const fp = realTemplate
   if (!existsSync(fp)) return { action: 'missing', written: 0 }

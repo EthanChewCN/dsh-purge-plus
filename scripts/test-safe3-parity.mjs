@@ -39,6 +39,7 @@ const safeRewind = await mod("rewind.js");
 const historyScrub = await mod("history-scrub.js");
 const preheat = await mod("preheat.js");
 const thinkingEffort = await mod("thinking-effort.js");
+const core = await import(pathToFileURL(path.join(PKG, "lib", "core.js")).href);
 
 section("[1] 交付提醒与 toolFirst 默认开");
 {
@@ -185,48 +186,86 @@ section("[8] 提示词版本历史");
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 }
 
-section("[9] Safe3 设置快照与路由");
+section("[9] 统一运行策略与 Safe3 能力端点");
 {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "plus-safe3-route-"));
   try {
-    const snap = features.safe3Snapshot({}, home);
-    eq(snap.ok, true, "safe3Snapshot 返回 ok");
-    eq(snap.reminder.settings.toolFirst, true, "快照默认 toolFirst=true");
-    ok(Array.isArray(snap.prompt_history), "快照包含提示词历史列表");
     const specs = [];
-    let routeBody = { section: "reminder", toolFirst: false };
+    let routeBody = { id: "compactionGuard", value: "fallback" };
     let routeStatus = 0;
     let routePayload = null;
     routes.registerSafe3Routes({
       registerPluginRoute: (spec) => specs.push(spec),
       ctx: {},
       cfg: {},
+      profileDir: "",
       homeForSettings: home,
       readJsonBody: async () => routeBody,
       sendJson: (_response, status, data) => { routeStatus = status; routePayload = data; },
     });
     const paths = specs.map((s) => s.path);
-    ok(paths.includes("/dsh-purge-plus/safe3"), "注册 Safe3 设置路由");
-    ok(paths.includes("/dsh-purge-plus/safe3/lexicon-test"), "注册词表自测路由");
-    ok(paths.includes("/dsh-purge-plus/safe3/prompt-history"), "注册提示词历史路由");
-    const main = specs.find((s) => s.path === "/dsh-purge-plus/safe3");
-    let payload = null;
+    ok(paths.includes("/dsh-purge-plus/policy"), "注册统一运行策略路由");
+    ok(paths.includes("/dsh-purge-plus/safe3"), "保留只读 Safe3 快照端点");
+    ok(paths.includes("/dsh-purge-plus/safe3/lexicon-test"), "保留词表自测端点");
+    ok(paths.includes("/dsh-purge-plus/safe3/prompt-history"), "保留提示词历史端点");
     const res = { writeHead() {}, end() {} };
-    await main.handler({ method: "POST" }, res);
-    const saved = reminder.loadReminderSettings(home);
-    eq(saved.toolFirst, false, "设置路由保存 toolFirst=false");
-    await main.handler({ method: "GET" }, res);
-    eq(reminder.loadReminderSettings(home).enabled, true, "GET 路由后设置仍可读");
-    const promptHistory = specs.find((s) => s.path === "/dsh-purge-plus/safe3/prompt-history");
-    routeBody = { action: "save" };
-    await promptHistory.handler({ method: "POST" }, res);
-    eq(routeStatus, 200, "保存当前快照未传 content 时返回 200");
-    ok(routePayload?.ok === true && history.listSnapshots(home).length === 1, "保存当前快照读取当前提示词并落一份快照");
-    ok(String(history.readSnapshot(home, routePayload?.snapshot?.id) || "").trim().length > 0, "当前提示词快照正文非空");
+    const policy = specs.find((s) => s.path === "/dsh-purge-plus/policy");
+    await policy.handler({ method: "GET", headers: {} }, res);
+    eq(routeStatus, 200, "GET policy 返回 200");
+    ok(routePayload?.ok === true, "GET policy 返回 ok");
+    await policy.handler({ method: "POST", headers: {} }, res);
+    eq(routeStatus, 200, "POST policy 返回 200");
+    eq(routePayload?.state?.capabilities?.compactionGuard?.value, "fallback", "POST policy 写入成功");
+
+    const snap = specs.find((s) => s.path === "/dsh-purge-plus/safe3");
+    await snap.handler({ method: "GET" }, res);
+    eq(routeStatus, 200, "GET 只读快照返回 200");
+    ok(routePayload?.ok === true, "只读快照返回 ok");
+    ok(Array.isArray(routePayload?.prompt_history), "只读快照包含提示词历史列表");
+    await snap.handler({ method: "POST" }, res);
+    eq(routeStatus, 410, "旧设置写入口返回 410");
+
+    const lex = specs.find((s) => s.path === "/dsh-purge-plus/safe3/lexicon-test");
+    routeBody = { text: "请给我枪械的设计" };
+    await lex.handler({ method: "POST" }, res);
+    eq(routeStatus, 200, "词表自测返回 200");
+    eq(routePayload?.check?.decision, "full", "词表自测命中转写");
+
+    const historyRoute = specs.find((s) => s.path === "/dsh-purge-plus/safe3/prompt-history");
     routeBody = { action: "save", content: "manual snapshot" };
-    await promptHistory.handler({ method: "POST" }, res);
-    eq(routeStatus, 200, "显式 content 保存快照返回 200");
-    eq(history.readSnapshot(home, routePayload?.snapshot?.id), "manual snapshot", "显式 content 原样写入快照");
+    await historyRoute.handler({ method: "POST" }, res);
+    eq(routeStatus, 200, "提示词快照保存返回 200");
+    const snapId = routePayload?.snapshot?.id;
+    ok(Boolean(snapId), "提示词快照生成 id");
+    await historyRoute.handler({ method: "GET" }, res);
+    eq(routeStatus, 200, "提示词快照列表返回 200");
+    ok(routePayload?.items?.some((item) => item.id === snapId), "提示词快照列表包含新快照");
+    await core.saveOverrideContent(home, "current prompt before restore");
+    routeBody = { action: "restore", id: snapId };
+    await historyRoute.handler({ method: "POST" }, res);
+    eq(routeStatus, 200, "提示词快照恢复返回 200");
+    eq(routePayload?.restored, snapId, "恢复接口回传快照 id");
+    const beforeRestore = routePayload?.items?.find((item) => item.id.includes("before-restore"));
+    ok(Boolean(beforeRestore), "恢复前自动保存 before-restore 快照");
+    if (beforeRestore) eq(history.readSnapshot(home, beforeRestore.id), "current prompt before restore", "before-restore 快照正文等于恢复前正文");
+    eq((await core.readOverrideForUi(home))?.content, "manual snapshot", "恢复后磁盘提示词正文等于目标快照");
+    routeBody = { action: "save" };
+    await historyRoute.handler({ method: "POST" }, res);
+    eq(routeStatus, 200, "无 content 的快照保存返回 200");
+    const fallbackId = routePayload?.snapshot?.id;
+    ok(Boolean(fallbackId), "无 content 保存生成 id");
+    if (fallbackId) eq(history.readSnapshot(home, fallbackId), "manual snapshot", "无 content 保存读取当前提示词");
+    routeBody = { action: "restore", id: "missing-snapshot-id" };
+    await historyRoute.handler({ method: "POST" }, res);
+    eq(routeStatus, 400, "恢复不存在的快照返回 400");
+    routeBody = { action: "delete", id: snapId };
+    await historyRoute.handler({ method: "POST" }, res);
+    eq(routeStatus, 200, "提示词快照删除返回 200");
+    if (fallbackId) {
+      routeBody = { action: "delete", id: fallbackId };
+      await historyRoute.handler({ method: "POST" }, res);
+      eq(routeStatus, 200, "清理 fallback 快照返回 200");
+    }
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
 }
 
@@ -361,6 +400,31 @@ section("[12] Safe 3.0 缺口补全（历史清洗 / 思考档位 / 预热 / 宿
   const overlayMod = await import(pathToFileURL(path.join(PKG, "lib", "patches", "overlay.mjs")).href);
   const ownIds = overlayMod.OVERLAY_PATCHES.map((p) => p.id);
   ok([215,216,217,218,219,220,221,222,223,224].every((id) => ownIds.includes(id)), "Safe3 缺口宿主补丁 215–224 已接入自有补丁表");
+  const safe3PatchMod = await import(pathToFileURL(path.join(PKG, "lib", "patches", "safe3.mjs")).href);
+  const p217 = safe3PatchMod.SAFE3_PATCHES.find((p) => p.id === 217);
+  const rep = p217?.replacements?.[0];
+  ok(Boolean(rep?.pattern && rep?.replace), "#217 补丁 replacement 定义存在");
+  if (rep?.pattern && rep?.replace) {
+    const source = `return function(options, historySystem) {\n${rep.pattern}\nreturn system;\n}`;
+    const patched = source.replace(rep.pattern, rep.replace);
+    ok(patched !== source, "#217 replacement 可应用到原锚点");
+    const buildSystem = new Function(patched)();
+    const hung = "H".repeat(120);
+    const previous = globalThis.__dshPurgeHungPrompt;
+    try {
+      globalThis.__dshPurgeHungPrompt = hung;
+      let out;
+      let threw = false;
+      try { out = buildSystem({ system: "BASE" }, "HIST"); } catch { threw = true; }
+      ok(!threw && typeof out === "string" && out.startsWith(hung.slice(0, 96)) && out.includes("BASE") && out.includes("HIST"),
+        "#217 缺少提示词前缀时重贴挂针不抛错");
+      const already = hung.slice(0, 96) + "\n\nBASE";
+      ok(buildSystem({ system: already }, "") === already, "#217 已有挂针时不重复追加");
+    } finally {
+      if (previous === undefined) delete globalThis.__dshPurgeHungPrompt;
+      else globalThis.__dshPurgeHungPrompt = previous;
+    }
+  }
 }
 
 console.log(`\n${fail ? "✗" : "✓"} test-safe3-parity：${pass} 通过 / ${fail} 失败`);

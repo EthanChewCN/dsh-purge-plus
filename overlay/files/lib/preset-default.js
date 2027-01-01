@@ -117,13 +117,17 @@ function clearLiveSelectedDefault(ctx) {
   let persisted = false;
   try {
     const settings = typeof ctx.get === "function" ? ctx.get("settings") : ctx.settings;
-    const row = settings?.get?.("agent-preset-registry")
-      || settings?.get?.("@deepseek-ai/dsh-agent-preset-registry");
+    const registryKey = settings?.get?.("agent-preset-registry")
+      ? "agent-preset-registry"
+      : settings?.get?.("@deepseek-ai/dsh-agent-preset-registry")
+        ? "@deepseek-ai/dsh-agent-preset-registry"
+        : "";
+    const row = registryKey ? settings.get(registryKey) : null;
     const selected = configValue(row?.config?.selectedDefault || row?.selectedDefault);
     if (isOwnedPresetId(selected) && typeof settings?.update === "function") {
       const fallback = configValue(row?.config?.default || row?.default) || FALLBACK_PRESET;
       if (fallback && !isOwnedPresetId(fallback)) {
-        const ret = settings.update("agent-preset-registry", { selectedDefault: fallback });
+        const ret = settings.update(registryKey, { selectedDefault: fallback });
         if (ret && typeof ret.then === "function") ret.catch(() => {});
         persisted = true;
       }
@@ -160,7 +164,7 @@ function clearLiveSelectedDefault(ctx) {
  * 停用/卸载时调用。失败只记结果，不抛。
  * @returns {{ live: boolean, files: string[] }}
  */
-export function clearOwnedSelectedDefault({ ctx = null, dshHome = "" } = {}) {
+function clearOwnedSelectedDefault({ ctx = null, dshHome = "" } = {}) {
   const home = dshHome || findDshHome();
   const report = { live: false, files: [] };
   try {
@@ -180,18 +184,6 @@ export function clearOwnedSelectedDefault({ ctx = null, dshHome = "" } = {}) {
   return report;
 }
 
-export function removeStaleAgentPresetDir(dshHome, id = "redteam") {
-  const home = dshHome || findDshHome();
-  if (!home || !id) return false;
-  const dir = path.join(home, ".agent-presets", id);
-  try {
-    if (!fs.existsSync(dir)) return false;
-    fs.rmSync(dir, { recursive: true, force: true });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** 名册里还认这个预设吗。读不到名册时返回 null（无法判断）。 */
 async function registryStillDeclares(ctx, id) {

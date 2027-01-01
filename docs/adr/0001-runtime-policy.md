@@ -29,7 +29,7 @@ applyPolicyChange(home, { id, value }) -> { ok, changed, state }
 ```
 
 - 现有设置文件仍是唯一存储，不新增第二份状态文件。
-- 旧路由保留为兼容适配，内部委托统一层。
+- Safe3 设置写入统一到 `/dsh-purge-plus/policy`；旧 `/dsh-purge-plus/safe3` 的 POST 写入口在 0.3.2 退役（410），GET 只读快照、`/safe3/lexicon-test` 与 `/safe3/prompt-history` 保留。Community 旧路由保留为兼容入口，读写各自原有 settings 文件；与统一 policy 共用存储，但互斥/依赖校验只在统一入口强制。
 - UI 通过统一接口读取/写入，不再直接拼多个端点。
 
 ### 2.2 互斥与依赖

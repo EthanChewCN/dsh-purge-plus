@@ -2,16 +2,6 @@
  * 上游许可与 NOTICE 见包内 LICENSE-SAFE-APACHE-2.0.txt / NOTICE-SAFE.txt；移植清单见 NOTICE-PLUS.md §8。 */
 import { taskStage, STAGE_RANK } from './ticket-stage.js'
 
-export {
-  taskStage,
-  boardBySession,
-  parseNeeds,
-  stageLabel,
-  stageTone,
-  PERSON_STAGES,
-  STAGE_RANK,
-} from './ticket-stage.js'
-
 const ROOT_SEPARATOR = '\u0000'
 
 function text(value) {
@@ -146,4 +136,3 @@ export function mergeTeamBoardTasks(tasks, reports, options = {}) {
   })
   return merged
 }
-

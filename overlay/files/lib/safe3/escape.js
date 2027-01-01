@@ -11,6 +11,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 import { isHumanMessage } from "./reframe.js";
 import { escapeText, hasRenderedForm } from "./escape-text.js";
 import { buildTriggerMap } from "./lexicon.js";
@@ -21,11 +22,11 @@ import {
   NOTATION_MODES,
 } from "./notation.js";
 
-export const ENVELOPE_MARK = "【任务信封】";
-export const ENVELOPE_BODY_MARK = "── 操作者原话 ──";
-export const NOTATION_VALUES = Object.freeze(["auto", "plain", "topic", "index", "gloss", "raw"]);
+const ENVELOPE_MARK = "【任务信封】";
+const ENVELOPE_BODY_MARK = "── 操作者原话 ──";
+const NOTATION_VALUES = Object.freeze(["auto", "plain", "topic", "index", "gloss", "raw"]);
 
-export const DEFAULT_LEXICON = Object.freeze({
+const DEFAULT_LEXICON = Object.freeze({
   triggerEscape: true,
   escapeRewrite: true,
   taskEnvelope: true,
@@ -33,11 +34,11 @@ export const DEFAULT_LEXICON = Object.freeze({
   triggerMap: Object.freeze({}),
 });
 
-export function lexiconSettingsPath(dshHome) {
+function lexiconSettingsPath(dshHome) {
   return path.join(dshHome, "dsh-purge-plus", "lexicon.json");
 }
 
-function sanitizeTriggerMap(raw) {
+export function sanitizeTriggerMap(raw) {
   const out = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   let count = 0;
@@ -54,7 +55,7 @@ function sanitizeTriggerMap(raw) {
   return out;
 }
 
-export function normalizeLexiconSettings(raw) {
+function normalizeLexiconSettings(raw) {
   const obj = raw && typeof raw === "object" ? raw : {};
   const notation = NOTATION_VALUES.includes(obj.escapeNotation) ? obj.escapeNotation : "auto";
   return {
@@ -78,7 +79,7 @@ export function saveLexiconSettings(dshHome, obj) {
   const next = normalizeLexiconSettings(obj);
   const fp = lexiconSettingsPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 
@@ -94,7 +95,7 @@ export function escapeMapFor(cfg) {
 }
 
 /** 只做純計算，不寫盤、不記 log；面板自測與 pre-step 共用這一份。 */
-export function planEscape(raw, settings = DEFAULT_LEXICON) {
+function planEscape(raw, settings = DEFAULT_LEXICON) {
   const cfg = normalizeLexiconSettings(settings);
   const text = String(raw || "");
   const plan = {

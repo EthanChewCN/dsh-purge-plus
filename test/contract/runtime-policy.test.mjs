@@ -27,6 +27,65 @@ function withHome(fn) {
   finally { fs.rmSync(home, { recursive: true, force: true }); }
 }
 
+const EXPECTED_DEFAULTS = {
+  permissionPatches: true,
+  hooksDeny: true,
+  contextManagement: false,
+  neutralizeHostIdentity: false,
+  "outbound.reframe": true,
+  "outbound.normalize": false,
+  "lexicon.triggerEscape": true,
+  "lexicon.escapeRewrite": true,
+  "lexicon.taskEnvelope": true,
+  "lexicon.escapeNotation": "auto",
+  "lexicon.triggerMap": {},
+  "history.enabled": true,
+  "history.refusalDrop": true,
+  "history.voidOldRefusals": true,
+  "history.toolPairClean": true,
+  "adaptation.driftGuard": true,
+  "adaptation.refusalMemory": true,
+  "adaptation.reanchorOnRefusal": true,
+  "adaptation.reset": false,
+  "thinking.auto": true,
+  "thinking.low": "low",
+  "thinking.firstSendsLow": 2,
+  "thinking.refusalTurnLow": true,
+  "thinking.compactionLow": true,
+  "thinking.postCompactionLow": true,
+  "thinking.offDefault": false,
+  "refusal.engine": "safe3",
+  "refusal.stagedFrames": true,
+  "refusal.resampleMax": 4,
+  "refusal.bufferChars": 800,
+  "refusal.includePolicy": true,
+  "refusal.maxTotalMs": 30000,
+  "refusal.reasoningStop": true,
+  "refusal.rescue": false,
+  "rollback.auto": false,
+  "rollback.mode": "round",
+  "rollback.maxPerSession": 2,
+  "rollback.keepText": true,
+  compactionGuard: "off",
+  "continue.autoContinue": false,
+  "continue.autoRetry": true,
+  "reminder.enabled": true,
+  "reminder.toolFirst": true,
+  "autoFile.enabled": true,
+  "autoFile.minChars": 500,
+  "autoFile.dir": "dsh-output",
+  "preheat.enabled": false,
+};
+
+function legalValue(cap) {
+  if (cap.control === "switch") return !cap.value;
+  if (cap.control === "select") return (cap.options || []).find((x) => x !== cap.value);
+  if (cap.control === "number") return cap.value === cap.min ? cap.min + 1 : cap.min;
+  if (cap.control === "text") return "dsh-output-test";
+  if (cap.control === "json") return { alpha: "xt01" };
+  throw new Error(`unhandled control ${cap.control} for ${cap.id}`);
+}
+
 test("readPolicy exposes unified groups, defaults, and summary", () => withHome((home) => {
   const p = policy.readPolicy(home, null, {});
   assert.equal(p.ok, true);
@@ -43,6 +102,16 @@ test("readPolicy exposes unified groups, defaults, and summary", () => withHome(
   assert.match(p.summary.join("\n"), /拒答重试：Safe 版同轮重抽（4 次）/);
   assert.equal(p.capabilities["rollback.maxPerSession"].disabledReason, "需开启“自动回退”");
   assert.equal(p.capabilities["refusal.reasoningStop"].disabledReason, "拒答重试引擎需选择：Community 版单次重试");
+  const unsupported = policy.readPolicy(home, {}, {});
+  assert.equal(unsupported.capabilities["refusal.engine"].options.includes("safe3"), false);
+}));
+
+test("policy surface is exactly 47 capabilities with locked defaults", () => withHome((home) => {
+  const p = policy.readPolicy(home, null, {});
+  assert.deepEqual(Object.keys(p.capabilities).sort(), Object.keys(EXPECTED_DEFAULTS).sort());
+  for (const [id, expected] of Object.entries(EXPECTED_DEFAULTS)) {
+    assert.deepEqual(p.capabilities[id].value, expected, id);
+  }
 }));
 
 test("refusal engine is one exclusive slot and writes both legacy stores", () => withHome((home) => {
@@ -86,10 +155,54 @@ test("dependent options reject illegal writes", () => withHome((home) => {
   assert.equal(r.error, "需开启“历史清洗”");
 }));
 
+test("every dependent capability rejects writes while its prerequisite is unsatisfied", () => withHome((home) => {
+  const initial = policy.readPolicy(home, null, {});
+  const dependents = Object.entries(initial.capabilities).filter(([, cap]) => (cap.requires || []).length > 0);
+  assert.equal(dependents.length, 23);
+  for (const [id, cap] of dependents) {
+    for (const req of cap.requires) {
+      withHome((h) => {
+        const before = policy.readPolicy(h, null, {});
+        if (String(req).includes("=")) {
+          const [rid, expected] = String(req).split("=");
+          const target = before.capabilities[rid];
+          const other = (target.options || []).find((v) => String(v) !== expected);
+          assert.ok(other !== undefined, `${id}: no alternate option for ${req}`);
+          const changed = policy.applyPolicyChange(h, { id: rid, value: other }, {});
+          assert.equal(changed.ok, true, `${id}: preparing ${req}: ${changed.error}`);
+        } else if (before.capabilities[req]?.value !== false) {
+          const changed = policy.applyPolicyChange(h, { id: req, value: false }, {});
+          assert.equal(changed.ok, true, `${id}: disabling ${req}: ${changed.error}`);
+        }
+        const after = policy.readPolicy(h, null, {});
+        assert.equal(after.capabilities[id].disabled, true, `${id} should be disabled when ${req} is unsatisfied`);
+        const rejected = policy.applyPolicyChange(h, { id, value: legalValue(after.capabilities[id]) }, {});
+        assert.equal(rejected.ok, false, `${id} must reject writes when ${req} is unsatisfied`);
+        assert.match(rejected.error, /需开启|需选择/, `${id}: ${rejected.error}`);
+      });
+    }
+  }
+}));
+
+test("lexicon triggerMap rejects entries that sanitize would silently trim", () => withHome((home) => {
+  const tooMany = Object.fromEntries(Array.from({ length: 301 }, (_, i) => [`k${i}`, "x"]));
+  let r = policy.applyPolicyChange(home, { id: "lexicon.triggerMap", value: tooMany }, {});
+  assert.equal(r.ok, false);
+  assert.match(r.error, /无效、重复或超限/);
+  r = policy.applyPolicyChange(home, { id: "lexicon.triggerMap", value: JSON.parse('{"__proto__":"x"}') }, {});
+  assert.equal(r.ok, false);
+  r = policy.applyPolicyChange(home, { id: "lexicon.triggerMap", value: { a: "x".repeat(33) } }, {});
+  assert.equal(r.ok, false);
+  r = policy.applyPolicyChange(home, { id: "lexicon.triggerMap", value: { alpha: "xt01" } }, {});
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.state.capabilities["lexicon.triggerMap"].value, { alpha: "xt01" });
+}));
+
 test("enum and numeric bounds are enforced", () => withHome((home) => {
   assert.equal(policy.applyPolicyChange(home, { id: "compactionGuard", value: "fallback" }, {}).state.capabilities.compactionGuard.value, "fallback");
   assert.equal(policy.applyPolicyChange(home, { id: "compactionGuard", value: "bogus" }, {}).ok, false);
-  assert.equal(policy.applyPolicyChange(home, { id: "refusal.resampleMax", value: 0 }, {}).ok, false);
+  assert.equal(policy.applyPolicyChange(home, { id: "refusal.resampleMax", value: 0 }, {}).ok, true);
+  assert.equal(policy.applyPolicyChange(home, { id: "refusal.engine", value: "safe3" }, {}).ok, true);
   assert.equal(policy.applyPolicyChange(home, { id: "refusal.resampleMax", value: 6 }, {}).ok, false);
   assert.equal(policy.applyPolicyChange(home, { id: "refusal.resampleMax", value: 2 }, {}).state.capabilities["refusal.resampleMax"].value, 2);
   assert.equal(policy.applyPolicyChange(home, { id: "thinking.low", value: "max" }, {}).ok, false);
@@ -150,6 +263,60 @@ test("auto-file rejects every non-delivered failure shape", () => {
   for (const sample of [skeleton, downgraded, refusal]) {
     const verdict = autoFile.isDeliverableText(sample);
     assert.equal(verdict.ok, false, `should reject ${delivery.classifyDelivery(sample).shape}`);
+  }
+});
+
+test("every policy capability round-trips a legal value or is explicitly disabled", () => {
+  const initialHome = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-plus-policy-shape-"));
+  const initial = policy.readPolicy(initialHome, null, {});
+  fs.rmSync(initialHome, { recursive: true, force: true });
+  // Use a fresh home per capability so parent/child writes cannot hide one another.
+  const ids = Object.keys(initial.capabilities);
+  assert.equal(ids.length, 47, `expected 47 policy capabilities, got ${ids.length}`);
+  for (const id of ids) {
+    withHome((home) => {
+      const first = policy.readPolicy(home, null, {});
+      const cap = first.capabilities[id];
+      if (id === "thinking.offDefault") {
+        assert.equal(cap.disabled, true);
+        assert.match(cap.disabledReason, /profile|配置|模型/);
+        return;
+      }
+      if (id === "adaptation.reset") {
+        let called = 0;
+        const ctx = { __dshPurgePlusSafe3: { controllers: { "session-adaptation": { reset() { called += 1; } } } } };
+        const r = policy.applyPolicyChange(home, { id, value: true }, { ctx });
+        assert.equal(r.ok, true, `${id}: ${r.error}`);
+        assert.equal(called, 1);
+        return;
+      }
+      const enable = (req) => {
+        if (String(req).includes("=")) {
+          const [rid, val] = String(req).split("=");
+          const r = policy.applyPolicyChange(home, { id: rid, value: val }, {});
+          assert.equal(r.ok, true, `${id}: enabling ${req}: ${r.error}`);
+        } else {
+          const r = policy.applyPolicyChange(home, { id: req, value: true }, {});
+          assert.equal(r.ok, true, `${id}: enabling ${req}: ${r.error}`);
+        }
+      };
+      let current = policy.readPolicy(home, null, {});
+      for (const req of current.capabilities[id].requires || []) enable(req);
+      current = policy.readPolicy(home, null, {});
+      const target = current.capabilities[id];
+      const value = legalValue(target);
+      const r = policy.applyPolicyChange(home, { id, value }, {});
+      assert.equal(r.ok, true, `${id}: ${r.error}`);
+      assert.deepEqual(r.state.capabilities[id].value, value, id);
+    });
+  }
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-plus-policy-unknown-"));
+  try {
+    const r = policy.applyPolicyChange(home, { id: "does.not.exist", value: true }, {});
+    assert.equal(r.ok, false);
+    assert.match(r.error, /未知策略项/);
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });
 

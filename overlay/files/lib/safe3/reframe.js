@@ -37,7 +37,7 @@ export function reframeText(text) {
  * 命中判定：返回 { spec, index, pattern }，index/pattern 用于面板证据
  * （到底是哪一条规则把这句话改掉的）。
  */
-export function reframeMatch(text) {
+function reframeMatch(text) {
   if (typeof text !== "string" || !text) return null;
   for (let i = 0; i < REFRAME.length; i += 1) {
     const [re, spec] = REFRAME[i];
@@ -95,7 +95,7 @@ function lastUserTextIndex(messages) {
  * 改写 decision.messages 里最后一条真实 user 文本。
  * 返回 { changed, before, after }；没命中返回 null。
  */
-export function reframeLastUser(messages) {
+function reframeLastUser(messages) {
   if (!Array.isArray(messages)) return null;
   const i = lastUserTextIndex(messages);
   if (i < 0) return null;

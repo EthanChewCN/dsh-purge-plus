@@ -246,6 +246,3 @@ export async function refreshKevIfStale(options = {}) {
 }
 
 /** 测试用：清掉进程内缓存（换文件后不必等 mtime 变化）。 */
-export function resetKevMemo() {
-  memo.clear()
-}

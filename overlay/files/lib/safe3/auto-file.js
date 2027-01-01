@@ -12,16 +12,17 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 import { classifyDelivery, DELIVERY_SHAPES } from "./delivery-shapes.js";
 import { isSubagentHeader } from "./thinking-effort.js";
 
-export const DEFAULT_AUTO_FILE = Object.freeze({
+const DEFAULT_AUTO_FILE = Object.freeze({
   enabled: true,
   minChars: 500,
   dir: "dsh-output",
 });
 
-export const AUTO_FILE_HISTORY_CAP = 12;
+const AUTO_FILE_HISTORY_CAP = 12;
 const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 const MAX_SPLIT_FILES = 12;
 const WRITE_TOOL_RE = /^(?:apply_patch|multi_?edit|str_replace(?:_\w+)?|replace_in_file|notebook_edit|(?:[\w-]+_)?(?:write|edit|patch|create|delete|move)(?:_file)?|save_file|file_write)$/i;
@@ -33,7 +34,7 @@ function clampInt(value, min, max, fallback) {
   return Math.max(min, Math.min(max, Math.round(n)));
 }
 
-export function normalizeAutoFileSettings(raw) {
+function normalizeAutoFileSettings(raw) {
   const obj = raw && typeof raw === "object" ? raw : {};
   const dir = typeof obj.dir === "string" && obj.dir.trim() ? obj.dir.trim().slice(0, 120) : DEFAULT_AUTO_FILE.dir;
   return {
@@ -43,7 +44,7 @@ export function normalizeAutoFileSettings(raw) {
   };
 }
 
-export function autoFileSettingsPath(dshHome) {
+function autoFileSettingsPath(dshHome) {
   return path.join(dshHome, "dsh-purge-plus", "auto-file.json");
 }
 
@@ -59,7 +60,7 @@ export function saveAutoFileSettings(dshHome, obj) {
   const next = normalizeAutoFileSettings(obj);
   const fp = autoFileSettingsPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 
@@ -168,7 +169,7 @@ export function collectLastCompletedTurn(events) {
   };
 }
 
-export function hasWriteToolCall(toolNames) {
+function hasWriteToolCall(toolNames) {
   return (Array.isArray(toolNames) ? toolNames : []).some((name) => WRITE_TOOL_RE.test(String(name || "")));
 }
 
@@ -274,7 +275,7 @@ function buildStem(turn) {
 }
 
 /** 從 Markdown 抽 code fence：有檔名線索的區塊拆成獨立檔，其餘只留在全文 .md。 */
-export function extractNamedCodeBlocks(text) {
+function extractNamedCodeBlocks(text) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
   const out = [];
   let inFence = false;

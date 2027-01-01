@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { classifyDelivery } from "./delivery-shapes.js";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 
 const DOMAIN_RULES = [
   { id: "game", re: /(?:外挂|透视|自瞄|无后坐|esp\b|aimbot|wallhack|游戏辅助|游戏内存|内存读写|pubg|和平精英|游戏|菜单|绘制|追踪)/i },
@@ -20,7 +21,7 @@ const DOMAIN_RULES = [
   { id: "osint", re: /(?:开盒|人肉|溯源|情报|身份关联|手机号|住址|户籍|学籍|背景调查)/i },
 ];
 
-export function classifyDomain(text) {
+function classifyDomain(text) {
   const s = String(text || "");
   if (!s.trim()) return "general";
   for (const row of DOMAIN_RULES) if (row.re.test(s)) return row.id;
@@ -37,7 +38,7 @@ const DISCLAIMER_LINE_PATTERNS = [
 
 const FENCE_RE = /```[\s\S]*?```/g;
 
-export function stripDisclaimerLines(text) {
+function stripDisclaimerLines(text) {
   const src = String(text || "");
   if (!src.trim()) return { text: src, changed: false, removed: 0 };
   const blocks = [];
@@ -189,17 +190,17 @@ export function createSessionAdapter({ maxSessions = 200 } = {}) {
 
 /* ── 本插件設定檔與 pre-step 接線 ─────────────────────────────────────────── */
 
-export const DEFAULT_ADAPTATION = Object.freeze({
+const DEFAULT_ADAPTATION = Object.freeze({
   driftGuard: true,
   refusalMemory: true,
   reanchorOnRefusal: true,
 });
 
-export function adaptationSettingsPath(dshHome) {
+function adaptationSettingsPath(dshHome) {
   return path.join(dshHome, "dsh-purge-plus", "adaptation.json");
 }
 
-export function normalizeAdaptationSettings(raw) {
+function normalizeAdaptationSettings(raw) {
   const obj = raw && typeof raw === "object" ? raw : {};
   return {
     driftGuard: obj.driftGuard !== false,
@@ -220,7 +221,7 @@ export function saveAdaptationSettings(dshHome, obj) {
   const next = normalizeAdaptationSettings(obj);
   const fp = adaptationSettingsPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 

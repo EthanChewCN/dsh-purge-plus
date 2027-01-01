@@ -4,6 +4,7 @@
 // package shape, and optional curated compatibility regressions.
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -31,8 +32,9 @@ function assert(cond, message) {
 
 run("manifest", process.execPath, [path.join(ROOT, "test", "run.mjs"), "--check-manifest"]);
 run("legacy-inventory", process.execPath, [path.join(ROOT, "test", "legacy-migration.mjs")]);
-run("tests", process.execPath, [path.join(ROOT, "test", "run.mjs")]);
 if (!noBuild) run("build", process.execPath, [path.join(ROOT, "scripts", "build.mjs")]);
+else assert(fs.existsSync(path.join(ROOT, "dist", "build", "package", "package.json")), "--no-build requires an existing dist/build/package");
+run("tests", process.execPath, [path.join(ROOT, "test", "run.mjs")]);
 run("docs", process.execPath, [path.join(ROOT, "scripts", "gen-docs.mjs"), "--check"]);
 run("upstream", process.execPath, [path.join(ROOT, "scripts", "upstream.mjs"), "check"]);
 
@@ -43,6 +45,12 @@ const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, "package.json"), "utf8
 assert(pkg.version === repo.version, `package version ${pkg.version} != repo version ${repo.version}`);
 const tgz = path.join(ROOT, "dist", `dsh-purge-plus-${repo.version}.tgz`);
 assert(fs.existsSync(tgz), `missing ${tgz}`);
+const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, "dist", "build", ".manifest.json"), "utf8"));
+assert(manifest.version === repo.version, `build manifest version ${manifest.version} != repo version ${repo.version}`);
+const tgzSha = crypto.createHash("sha256").update(fs.readFileSync(tgz)).digest("hex");
+assert(tgzSha === manifest.tgz?.sha256, "tgz sha256 does not match build manifest");
+const contentFile = fs.readFileSync(path.join(ROOT, "dist", `dsh-purge-plus-${repo.version}.tgz.content`), "utf8").trim();
+assert(contentFile === manifest.digest && manifest.tgz?.content === manifest.digest, "tgz content digest does not match build manifest");
 assert(fs.existsSync(path.join(pkgRoot, "lib", "runtime-policy.js")), "runtime-policy.js missing from package");
 assert(fs.existsSync(path.join(pkgRoot, "lib", "safe3", "routes.js")), "safe3/routes.js missing from package");
 const client = fs.readFileSync(path.join(pkgRoot, "client.js"), "utf8");
@@ -57,6 +65,11 @@ assert(policyLib.includes("REFUSAL_ENGINE_LABELS") && policyLib.includes("需开
 assert(!policyLib.includes("需要先开启 ${req}") && !policyLib.includes("需要 ${eq[0]}=${eq[1]}"), "runtime-policy.js still exposes raw requirement ids");
 assert(!client.includes("h(Safe3SettingsSection"), "client.js still renders legacy Safe3SettingsSection");
 assert(!fs.existsSync(path.join(pkgRoot, "test")), "test directory must not ship in package");
+const pkgScripts = path.join(pkgRoot, "scripts");
+if (fs.existsSync(pkgScripts)) {
+  const leaked = fs.readdirSync(pkgScripts).filter((name) => /^(?:test-|check-|mutate-check)|baseline.*\.json$/i.test(name));
+  assert(leaked.length === 0, `test/gate tooling leaked into package: ${leaked.join(", ")}`);
+}
 console.log(`  package ${pkg.name}@${pkg.version}, tgz present, unified policy panel present`);
 
 if (compat) {

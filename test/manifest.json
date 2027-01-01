@@ -2,7 +2,23 @@
   "version": 1,
   "files": [
     {
+      "path": "test/contract/l10n.test.mjs",
+      "category": "contract"
+    },
+    {
       "path": "test/contract/legacy-migration.test.mjs",
+      "category": "contract"
+    },
+    {
+      "path": "test/contract/op-contract.test.mjs",
+      "category": "contract"
+    },
+    {
+      "path": "test/contract/package-imports.test.mjs",
+      "category": "contract"
+    },
+    {
+      "path": "test/contract/runtime-policy-ui.test.mjs",
       "category": "contract"
     },
     {
@@ -10,8 +26,40 @@
       "category": "contract"
     },
     {
+      "path": "test/contract/team-board-ui.test.mjs",
+      "category": "contract"
+    },
+    {
       "path": "test/contract/upstream.test.mjs",
       "category": "contract"
+    },
+    {
+      "path": "test/integration/build-inputs.test.mjs",
+      "category": "integration"
+    },
+    {
+      "path": "test/integration/community-history.test.mjs",
+      "category": "integration"
+    },
+    {
+      "path": "test/integration/intel.test.mjs",
+      "category": "integration"
+    },
+    {
+      "path": "test/integration/redteam-core.test.mjs",
+      "category": "integration"
+    },
+    {
+      "path": "test/integration/runtime-config.test.mjs",
+      "category": "integration"
+    },
+    {
+      "path": "test/integration/ui.test.mjs",
+      "category": "integration"
+    },
+    {
+      "path": "test/integration/update-release.test.mjs",
+      "category": "integration"
     }
   ]
 }

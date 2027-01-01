@@ -12,6 +12,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 
 export const DEFAULT_ROLLBACK = {
   auto: false,
@@ -52,6 +53,6 @@ export function saveRollbackSettings(dshHome, obj) {
   const next = normalize(obj);
   const fp = rollbackSettingsPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }

@@ -63,6 +63,7 @@ export function installNormalize(ctx, config = {}) {
   if (config.normalizeTargets === false) return; // cordis 显式关 → 不挂
   const isEnabled = () => (typeof config.isEnabled === "function" ? config.isEnabled() === true : config.normalizeTargets === true);
   const maps = new Map(); // sessionId -> Map(TARGET_n -> 真值)
+  const processed = new WeakSet();
   const mapFor = (agent) => {
     const id = sessionIdOf(agent) || "_";
     if (!maps.has(id)) {
@@ -77,7 +78,8 @@ export function installNormalize(ctx, config = {}) {
     if (!decision || !Array.isArray(decision.messages)) return decision;
     if (!isEnabled()) return decision;
     const map = mapFor(payload?.agent);
-    const messages = decision.messages;
+    const messages = decision.messages.slice();
+    let changed = false;
     let hits = 0;
     // 只改写历史尾部的一段新消息：从头扫会反复改写 + 占位符漂移。
     for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -86,11 +88,11 @@ export function installNormalize(ctx, config = {}) {
       // 宿主注入块（runtime-context / time-context / skill-catalog …）不是人话，
       // 不参与归一；但也不打标，免得把更早的真人消息挡在后面。
       if (!isHumanMessage(m)) continue;
-      if (m.__v8Norm) break; // 碰到处理过的真人消息就停，更早的都归一化过
+      if (m.__v8Norm || processed.has(m)) break; // 碰到处理过的真人消息就停，更早的都归一化过
       const blocks = Array.isArray(m.content) ? m.content : null;
-      if (!blocks) { m.__v8Norm = true; continue; }
+      if (!blocks) { processed.add(m); continue; }
       // tool_result 消息不碰：拆了配対上游 400。
-      if (blocks.some((b) => b?.type === "tool_result")) { m.__v8Norm = true; continue; }
+      if (blocks.some((b) => b?.type === "tool_result")) { processed.add(m); continue; }
       let touched = false;
       const nextBlocks = blocks.map((b) => {
         if (b?.type !== "text" || typeof b.text !== "string") return b;
@@ -100,13 +102,18 @@ export function installNormalize(ctx, config = {}) {
         hits += 1;
         return { ...b, text };
       });
-      if (touched) messages[i] = { ...m, content: nextBlocks, __v8Norm: true };
-      else m.__v8Norm = true;
+      processed.add(m);
+      if (touched) {
+        const nextMessage = { ...m, content: nextBlocks };
+        processed.add(nextMessage);
+        messages[i] = nextMessage;
+        changed = true;
+      }
     }
     if (hits > 0 && typeof config.onHit === "function") {
       try { config.onHit({ hits, targets: map.size, session: sessionIdOf(payload?.agent) }); } catch { /* 审计失败不挡请求 */ }
     }
-    return decision;
+    return changed ? { ...decision, messages } : decision;
   };
 
   // 工具调用参数回填：模型生成的是 TARGET_1，落盘/执行前换回真值。

@@ -21,7 +21,7 @@ function shortId(value) {
   return String(value || "").replace(/^session-/, "").slice(0, 8);
 }
 
-export function rollbackSettings(home) {
+function rollbackSettings(home) {
   const now = Date.now();
   if (rollbackCache.value && rollbackCache.home === home && now - rollbackCache.at < 1000) {
     return rollbackCache.value;
@@ -43,7 +43,7 @@ export function saveRollback(home, patch) {
   return saved;
 }
 
-export function recordRollback(row, home) {
+function recordRollback(row, home) {
   const settings = rollbackSettings(home);
   const text = typeof row?.text === "string" ? row.text : "";
   const entry = {
@@ -77,9 +77,6 @@ export function rollbackSnapshot(home) {
   };
 }
 
-export function clearPendingRollback() {
-  pendingRollback = null;
-}
 
 /**
  * 手动回退唯一入口：同会话表面替换 + 原输入回填草稿，不自动发送。

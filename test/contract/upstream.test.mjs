@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -19,7 +20,7 @@ test("diffTrees is zero against itself and reports added files", () => {
   const vendor = path.join(ROOT, "vendor", "community");
   const zero = upstream.diffTrees("community", vendor, vendor);
   assert.deepEqual(zero.counts, { added: 0, removed: 0, modified: 0 });
-  const tmp = fs.mkdtempSync(path.join(ROOT, ".tmp-upstream-test-"));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dsh-plus-upstream-test-"));
   try {
     fs.cpSync(vendor, tmp, { recursive: true });
     fs.mkdirSync(path.join(tmp, "lib"), { recursive: true });

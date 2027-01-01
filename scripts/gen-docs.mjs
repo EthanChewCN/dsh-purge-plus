@@ -44,7 +44,7 @@ write("tests.md", `# 测试清单（生成物）\n\n> 来源：\`test/manifest.j
 
 const legacy = readJson(path.join(ROOT, "test", "legacy-migration.json"));
 const legacyRows = legacy.tests.map((t) => `| \`${t.file}\` | ${t.domain} | ${t.disposition} | ${t.target} | ${t.reason} |`);
-write("legacy-migration.md", `# 旧测试迁移/退役清单（生成物）\n\n> 来源：\`test/legacy-migration.json\`。不要手改。\n\n- 基线：${legacy.baseline}\n- 总数：${legacy.tests.length}\n- migrate：${legacy.counts.migrate}\n- compat-retained：${legacy.counts["compat-retained"]}\n- retire：${legacy.counts.retire}\n- 旧 verify 归档：\`${legacy.legacyVerify.path}\`（${legacy.legacyVerify.role}）\n\n| 旧测试 | 领域 | 处置 | 目标 | 理由 |\n|---|---|---|---|---|\n${legacyRows.join("\n")}\n`);
+write("legacy-migration.md", `# 旧测试迁移/退役清单（生成物）\n\n> 来源：\`test/legacy-migration.json\`。不要手改。\n\n- 基线：${legacy.baseline}\n- 总数：${legacy.tests.length}\n- migrate：${legacy.counts.migrate}\n- planned：${legacy.counts.planned}\n- compat-retained：${legacy.counts["compat-retained"]}\n- retire：${legacy.counts.retire}\n- 旧 verify 归档：\`${legacy.legacyVerify.path}\`（${legacy.legacyVerify.role}）\n\n| 旧测试 | 领域 | 处置 | 目标 | 理由 |\n|---|---|---|---|---|\n${legacyRows.join("\n")}\n`);
 
 const lock = readJson(path.join(ROOT, "upstream.lock.json"));
 const upRows = [

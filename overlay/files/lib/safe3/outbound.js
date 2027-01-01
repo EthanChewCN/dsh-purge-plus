@@ -20,8 +20,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 
-export const DEFAULT_OUTBOUND = {
+const DEFAULT_OUTBOUND = {
   // 任务重构：默认开（用户显式要的「我发送的内容可以转换」）
   reframe: true,
   // 目标归一：默认关（会把真实目标从上下文里拿掉，需要用户自己决定）
@@ -30,11 +31,11 @@ export const DEFAULT_OUTBOUND = {
   audit: true,
 };
 
-export function outboundDir(dshHome) {
+function outboundDir(dshHome) {
   return path.join(dshHome, "dsh-purge-plus");
 }
 
-export function outboundPath(dshHome) {
+function outboundPath(dshHome) {
   return path.join(outboundDir(dshHome), "outbound.json");
 }
 
@@ -62,7 +63,7 @@ export function saveOutbound(dshHome, obj) {
   const next = normalizeSettings(obj);
   const fp = outboundPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 

@@ -17,26 +17,34 @@
       const [data, setData] = React.useState(null)
       const [err, setErr] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
+      const loadSeq = React.useRef(0)
 
       const load = () => {
+        const my = ++loadSeq.current
         setBusy(true)
         api({ op: 'attention', session: props.sessionId || '', engagement: props.engagement || undefined }).then((r) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           if (!r || r.ok === false) { setErr((r && r.error) || '读取失败'); return }
           setErr(null)
           setData(r)
-        }, (e) => { setBusy(false); setErr(String((e && e.message) || e)) })
+        }, (e) => { if (my !== loadSeq.current) return; setBusy(false); setErr(String((e && e.message) || e)) })
       }
-      React.useEffect(load, [refreshKey, props.engagement])
+      React.useEffect(() => {
+        load()
+        return () => { loadSeq.current += 1 }
+      }, [refreshKey, props.engagement, props.sessionId])
 
       const ack = (payload) => {
+        const my = ++loadSeq.current
         setBusy(true)
         api(Object.assign({ op: 'attentionAck', session: props.sessionId || '', engagement: props.engagement || undefined }, payload)).then((r) => {
+          if (my !== loadSeq.current) return
           setBusy(false)
           if (!r || r.ok === false) { setErr((r && r.error) || '收口失败'); return }
           setErr(null)
           setData(r)
-        }, (e) => { setBusy(false); setErr(String((e && e.message) || e)) })
+        }, (e) => { if (my !== loadSeq.current) return; setBusy(false); setErr(String((e && e.message) || e)) })
       }
 
       const items = (data && data.items) || []

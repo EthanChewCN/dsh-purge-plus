@@ -29,7 +29,7 @@ function clipText(text, max, suffix = "") {
   return s.length > max ? s.slice(0, max) + suffix : s;
 }
 
-export class EnhanceFailure extends Error {
+class EnhanceFailure extends Error {
   constructor(code, message) {
     super(message);
     this.code = code;
@@ -104,7 +104,7 @@ function hasTarget(text) {
 }
 
 /** 草稿本身是不是一条渗透指令。宁可漏判：漏了只是走官方腔，误判会把官方任务写歪。 */
-export function looksLikeRedteamDraft(draft) {
+function looksLikeRedteamDraft(draft) {
   const text = String(draft ?? "");
   if (!REDTEAM_INTENT.test(text)) return false;
   return hasTarget(text) || STRONG_REDTEAM_INTENT.test(text);

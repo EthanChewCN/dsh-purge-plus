@@ -169,7 +169,7 @@ function isSubagentHeader(header) {
   return header.origin === "subagent" || (header.delegationDepth ?? 0) > 0;
 }
 
-export function pendingInboxInserts(events) {
+function pendingInboxInserts(events) {
   const list = Array.isArray(events) ? events : [];
   let lastEnd = -1;
   let lastStart = -1;
@@ -195,7 +195,7 @@ export function pendingInboxInserts(events) {
   return ids;
 }
 
-export function lastTurnSubagentIds(events, fromSeq = -1) {
+function lastTurnSubagentIds(events, fromSeq = -1) {
   const list = Array.isArray(events) ? events : [];
   let floor = Number(fromSeq);
   if (!Number.isFinite(floor) || floor < 0) {
@@ -276,7 +276,7 @@ function turnStartFor(events, turn, beforeSeq) {
 }
 
 /** once = 撤最后一步；round = 撤最后一整轮。fork 的 atSeq 含这一条，之后的消息都不要。 */
-export function planRewind(events, mode = "once") {
+function planRewind(events, mode = "once") {
   return mode === "round" ? planRewindTurn(events) : planRewindStep(events);
 }
 
@@ -333,7 +333,7 @@ const SURFACE_ELIGIBLE_TYPES = new Set([
 ]);
 
 /** 按表面替换/追加折叠出现行模型可见节点序列（与宿主 surface 规则一致，纯函数）。 */
-export function foldSurfaceNodes(events) {
+function foldSurfaceNodes(events) {
   const rows = eventsInOrder(events);
   let nodes = [];
   for (const row of rows) {
@@ -359,7 +359,7 @@ export function foldSurfaceNodes(events) {
  * 取该回合占用的连续表面节点切片，用一条 surfaceOp=replace 的空系统消息遮蔽它。
  * 原事件不删不改；同一会话继续用。
  */
-export function planSurfaceRewind(events, mode = "round") {
+function planSurfaceRewind(events, mode = "round") {
   const list = asEventList(events);
   const rows = eventsInOrder(list);
   const nodes = foldSurfaceNodes(list);
@@ -465,11 +465,8 @@ export function pendingSurfaceFor(sessionId) {
   return pendingSurface.get(String(sessionId || "")) || null;
 }
 
-export function clearPendingSurface(sessionId) {
-  return pendingSurface.delete(String(sessionId || ""));
-}
 
-export function buildSurfaceReplacementEvent(shadowSeqs, coords, now = Date.now()) {
+function buildSurfaceReplacementEvent(shadowSeqs, coords, now = Date.now()) {
   const seqs = Array.isArray(shadowSeqs) ? shadowSeqs.map(Number).filter(Number.isFinite) : [];
   const turn = Number(coords?.turn);
   const step = Number(coords?.step);
@@ -638,7 +635,7 @@ function rememberDraft(sessionId, text, parentId, extra = {}) {
   return rec;
 }
 
-export function getDraft(sessionId) {
+function getDraft(sessionId) {
   if (!sessionId) return null;
   const rec = pendingDrafts.get(sessionId);
   if (!rec) return null;
@@ -649,22 +646,9 @@ export function getDraft(sessionId) {
   return rec;
 }
 
-export function takeDraft(sessionId) {
-  const rec = getDraft(sessionId);
-  if (rec) pendingDrafts.delete(sessionId);
-  return rec;
-}
 
-export function getPending() {
-  if (!lastPending) return null;
-  if (Date.now() - lastPending.at > DRAFT_TTL_MS) {
-    lastPending = null;
-    return null;
-  }
-  return lastPending;
-}
 
-export function lastHumanUserText(events) {
+function lastHumanUserText(events) {
   const list = Array.isArray(events) ? events : [];
   for (let i = list.length - 1; i >= 0; i -= 1) {
     if (isHumanUserEvent(list[i])) return userTextFromEvent(list[i]);
@@ -672,15 +656,6 @@ export function lastHumanUserText(events) {
   return "";
 }
 
-export async function readLastUserText(ctx, sessionId) {
-  if (!sessionId) return { ok: false, text: "", error: "没有当前会话" };
-  try {
-    const log = await readSessionLog(ctx, sessionId);
-    return { ok: true, text: lastHumanUserText(log.events) };
-  } catch (err) {
-    return { ok: false, text: "", error: errorText(err) };
-  }
-}
 
 function disposeObservation(observed) {
   try {
@@ -1308,44 +1283,6 @@ export async function analyzeRewind(ctx, sessionId) {
 }
 
 /** 讀 attachments/v1 裡的原始圖片/檔案位元組，供回退草稿還原到輸入框。 */
-export async function readAttachmentForRestore(ctx, sessionId, attachmentId, kind = "file") {
-  const id = String(attachmentId || "");
-  const match = /^sha256:([a-f0-9]{64})$/.exec(id);
-  if (!match || !sessionId) return { ok: false, error: "invalid-attachment" };
-  const digest = match[1];
-  let log = null;
-  try { log = await readSessionLog(ctx, sessionId); } catch { log = null; }
-  if (!log) try { log = readSessionLogFromDisk(sessionId); } catch { log = null; }
-  if (!log) return { ok: false, error: "session-not-found" };
-  let ref = null;
-  for (const event of asEventList(log.events)) {
-    if (event?.type !== "user/message") continue;
-    for (const block of Array.isArray(event.data?.content) ? event.data.content : []) {
-      if (!block || block.type !== kind || !block.attachment) continue;
-      if (block.attachment.attachmentId === id) { ref = block.attachment; break; }
-    }
-    if (ref) break;
-  }
-  if (!ref) return { ok: false, error: "attachment-not-in-session" };
-  const home = path.normalize(String(process.env.DSH_HOME || path.join(os.homedir(), ".dsh")));
-  const root = path.join(home, "attachments", "v1");
-  const candidates = kind === "image"
-    ? [path.join(root, "objects", digest.slice(0, 2), digest)]
-    : [path.join(root, "file-objects", digest.slice(0, 2), digest), path.join(root, "files", digest.slice(0, 2), digest, path.basename(String(ref.name || "file")))];
-  for (const fp of candidates) {
-    try {
-      const data = fs.readFileSync(fp);
-      return {
-        ok: true,
-        data,
-        bytes: data.length,
-        name: String(ref.name || (kind === "image" ? "image" : "file")),
-        mediaType: kind === "image" ? String(ref.mediaType || "image/png") : "application/octet-stream",
-      };
-    } catch { /* try next candidate */ }
-  }
-  return { ok: false, error: "attachment-file-missing" };
-}
 
 export async function applyRewind(ctx, sessionId, mode) {
   if (!sessionId) return { ok: false, error: "没有当前会话" };
@@ -1376,32 +1313,4 @@ export async function applyRewind(ctx, sessionId, mode) {
   } catch (err) {
     return { ok: false, error: errorText(err) };
   }
-}
-
-/* [dsh-purge-plus] 兼容 Community 的 derive 过滤器：Safe 引擎只追加 surfaceOp replace，
- * 不再创建 rewind-* 空 user 消息；保留这个导出让旧调用点与历史 rewind 标记继续可用。 */
-export function isRewindDerivedMessage(message) {
-  if (!message) return true;
-  const id = message.id;
-  return message.role === "user" && typeof id === "string" && id.startsWith("rewind-")
-    && Array.isArray(message.content) && message.content.length === 0;
-}
-
-export function wrapSessionDeriveMessages(session, active = () => true) {
-  if (!session || typeof session.deriveMessages !== "function") return session;
-  if (session.__dshPurgeRewindDerive) {
-    if (typeof session.__dshPurgeRewindDerive === "object" && !session.__dshPurgeRewindDerive.active())
-      session.__dshPurgeRewindDerive.active = active;
-    return session;
-  }
-  const binding = { active };
-  const orig = session.deriveMessages;
-  session.deriveMessages = function deriveMessagesWithoutRewind(...args) {
-    const messages = orig.apply(this, args);
-    if (!binding.active()) return messages;
-    if (!Array.isArray(messages)) return [];
-    return messages.filter((message) => !isRewindDerivedMessage(message));
-  };
-  session.__dshPurgeRewindDerive = binding;
-  return session;
 }

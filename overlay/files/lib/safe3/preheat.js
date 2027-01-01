@@ -5,18 +5,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { atomicWriteFileSync } from "../redteam/atomic-write.js";
 
 const BUNDLED_CARD = fileURLToPath(new URL("./preheat-card.md", import.meta.url));
 const CANDIDATES = ["progress.md", "README.md", "AGENTS.md", "package.json"];
 
-export const DEFAULT_PREHEAT = Object.freeze({ enabled: false });
+const DEFAULT_PREHEAT = Object.freeze({ enabled: false });
 
-export function normalizePreheatSettings(raw) {
+function normalizePreheatSettings(raw) {
   const obj = raw && typeof raw === "object" ? raw : {};
   return { enabled: obj.enabled === true };
 }
 
-export function preheatSettingsPath(dshHome) {
+function preheatSettingsPath(dshHome) {
   return path.join(dshHome, "dsh-purge-plus", "preheat.json");
 }
 
@@ -32,7 +33,7 @@ export function savePreheatSettings(dshHome, obj) {
   const next = normalizePreheatSettings(obj);
   const fp = preheatSettingsPath(dshHome);
   fs.mkdirSync(path.dirname(fp), { recursive: true });
-  fs.writeFileSync(fp, JSON.stringify(next, null, 2) + "\n", "utf8");
+  atomicWriteFileSync(fp, JSON.stringify(next, null, 2) + "\n");
   return next;
 }
 
