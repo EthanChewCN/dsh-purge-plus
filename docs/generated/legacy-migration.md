@@ -23,11 +23,11 @@
 | `test-board-clock.mjs` | redteam-core | migrate | test/integration/redteam-core.test.mjs | 演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。 |
 | `test-build-syntax-gate.mjs` | build-inputs | migrate | test/integration/build-inputs.test.mjs | 构建输入、锚点幂等、解包与受控输入的真实行为，迁入集成层；删除对旧门禁脚本的自指断言。 |
 | `test-cleanup.mjs` | redteam-core | migrate | test/integration/redteam-core.test.mjs | 演练台/数据层/运行时真实行为，迁入集成层；保留行为断言，去掉旧组号和源码存在性计数。 |
-| `test-community-1813.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
-| `test-community-1816.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
-| `test-community-1820.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
-| `test-community-1822.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
-| `test-community-1823.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
+| `test-community-1813.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
+| `test-community-1816.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
+| `test-community-1820.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
+| `test-community-1822.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
+| `test-community-1823.mjs` | community-history | migrate | test/integration/community-history.test.mjs | 旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。 |
 | `test-community-1912.mjs` | compatibility | compat-retained | test/verify.mjs --compat | 0.3.0 保留的精选行为回归；从 legacy-migration.json 读取，不再依赖旧 verify 组号。 |
 | `test-community-194.mjs` | compatibility | compat-retained | test/verify.mjs --compat | 0.3.0 保留的精选行为回归；从 legacy-migration.json 读取，不再依赖旧 verify 组号。 |
 | `test-community-196.mjs` | compatibility | compat-retained | test/verify.mjs --compat | 0.3.0 保留的精选行为回归；从 legacy-migration.json 读取，不再依赖旧 verify 组号。 |

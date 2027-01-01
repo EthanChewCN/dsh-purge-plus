@@ -140,6 +140,8 @@ try {
     ok(st.templates.dir !== null, "模板目录被识别", st.templates.dir);
     ok(typeof st.templates.age_hours === "number" || st.templates.age_hours === null, "age_hours 是数字或 null", st.templates.age_hours);
     ok(st.templates.owned === true, "插件自己那份标 owned", st.templates.owned);
+    const aliasDir = path.join(store.root, "toolkit", "NUCLEI-TEMPLATES");
+    if (fs.existsSync(aliasDir)) ok(RedteamStore._isOwnedTemplatesDir(aliasDir, store.root) === true, "大小写别名指向同一自有模板目录时识别为 owned");
     ok(st.kev.count === 2, "KEV 条目数 = 2", st.kev.count);
     ok(st.kev.available === true, "KEV 可用", st.kev.available);
     ok(String(st.kev.note || "").length > 0, "KEV 带一句说明", st.kev.note);
@@ -151,6 +153,76 @@ try {
     ok(st2.kev.count === 1, "KEV 文件变了计数跟着变（缓存按 mtime/size）", st2.kev.count);
     /* 老调用方只看 resources[]，不能被新字段破坏 */
     ok(Array.isArray(st.resources) && st.resources.length === 3, "resources[] 仍是三项", st.resources.length);
+
+    /* 环境适配配置了外部 nucleiTemplatesDir 时，intelStatus 必须采用它，而不是回退到默认 toolkit。 */
+    const external = tmp("ext-nuclei-");
+    fs.writeFileSync(path.join(external, "custom.yaml"), "id: custom\n");
+    platform.savePlatformConfig({ nucleiTemplatesDir: external }, store.root);
+    const stExt = store.intelStatus();
+    ok(stExt.templates.dir === path.resolve(external), "配置的外部 nucleiTemplatesDir 被 intelStatus 采用", { got: stExt.templates.dir, want: path.resolve(external) });
+    ok(stExt.templates.count === 1, "外部模板目录计数来自配置目录", stExt.templates.count);
+    ok(stExt.templates.owned === false, "外部模板目录标记 owned=false", stExt.templates.owned);
+    const updExt = await store.intelUpdate("nuclei", { dry_run: true });
+    ok(updExt.results[0].action === "skipped" && /外部模板目录/.test(String(updExt.results[0].reason || "")), "外部模板目录不会被手动更新替换", updExt.results[0]);
+    const fakeCfgFile = path.join(store.root, "config.json");
+    fs.writeFileSync(fakeCfgFile, "{}");
+    ok(platform.nucleiTemplatesDirOf({ nucleiTemplatesDir: fakeCfgFile }, store.root) === null, "nucleiTemplatesDirOf 拒绝非目录路径");
+    const sibling = store.root + "-templates";
+    fs.mkdirSync(sibling, { recursive: true });
+    platform.savePlatformConfig({ nucleiTemplatesDir: sibling }, store.root);
+    const stSib = store.intelStatus();
+    ok(stSib.templates.owned === false, "兄弟前缀目录不算插件自有", stSib.templates);
+    const updSib = await store.intelUpdate("nuclei", { dry_run: true });
+    ok(updSib.results[0].action === "skipped", "兄弟前缀目录不会被手动更新替换", updSib.results[0]);
+    const engagementsDir = path.join(store.root, "engagements");
+    fs.mkdirSync(engagementsDir, { recursive: true });
+    platform.savePlatformConfig({ nucleiTemplatesDir: engagementsDir }, store.root);
+    const updEng = await store.intelUpdate("nuclei", { dry_run: true });
+    ok(updEng.results[0].action === "skipped", "root/engagements 不会被当模板目录替换", updEng.results[0]);
+    const toolkitRoot = path.join(store.root, "toolkit");
+    ok(RedteamStore._isOwnedTemplatesDir(toolkitRoot, store.root) === false, "toolkit 根目录不算自有模板目录");
+    platform.savePlatformConfig({ nucleiTemplatesDir: toolkitRoot }, store.root);
+    const updToolkit = await store.intelUpdate("nuclei", { dry_run: true });
+    ok(updToolkit.results[0].action === "skipped", "toolkit 根目录不会被手动更新替换", updToolkit.results[0]);
+    const otherTool = path.join(store.root, "toolkit", "other-tool");
+    fs.mkdirSync(otherTool, { recursive: true });
+    ok(RedteamStore._isOwnedTemplatesDir(otherTool, store.root) === false, "toolkit 下其它工具目录不算自有模板目录");
+    platform.savePlatformConfig({ nucleiTemplatesDir: otherTool }, store.root);
+    const updOther = await store.intelUpdate("nuclei", { dry_run: true });
+    ok(updOther.results[0].action === "skipped", "toolkit 下其它工具目录不会被手动更新替换", updOther.results[0]);
+    const linkDir = path.join(store.root, "toolkit", "linked-templates");
+    fs.symlinkSync(external, linkDir);
+    ok(RedteamStore._isOwnedTemplatesDir(linkDir, store.root) === false, "指向外部的 symlink 不算自有模板目录");
+    const defaultDir = path.join(store.root, "toolkit", "nuclei-templates");
+    fs.rmSync(defaultDir, { recursive: true, force: true });
+    fs.symlinkSync(external, defaultDir);
+    ok(RedteamStore._isOwnedTemplatesDir(defaultDir, store.root) === false, "精确 nuclei-templates symlink 指向外部不算自有模板目录");
+    platform.savePlatformConfig({ nucleiTemplatesDir: defaultDir }, store.root);
+    const updLinked = await store.intelUpdate("nuclei", { dry_run: true });
+    ok(updLinked.results[0].action === "skipped", "精确 nuclei-templates symlink 不会被手动更新替换", updLinked.results[0]);
+    platform.savePlatformConfig({ nucleiTemplatesDir: external }, store.root);
+    const symRoot = tmp("sym-toolkit-");
+    const extToolkit = tmp("ext-toolkit-");
+    fs.mkdirSync(path.join(extToolkit, "nuclei-templates"), { recursive: true });
+    fs.symlinkSync(extToolkit, path.join(symRoot, "toolkit"));
+    const symLeaf = path.join(symRoot, "toolkit", "nuclei-templates");
+    ok(RedteamStore._isOwnedTemplatesDir(symLeaf, symRoot) === false, "toolkit 父目录 symlink 到外部不算自有模板目录");
+    const symStore = new RedteamStore(symRoot);
+    try {
+      platform.savePlatformConfig({ nucleiTemplatesDir: symLeaf }, symRoot);
+      const updSym = await symStore.intelUpdate("nuclei", { dry_run: true });
+      ok(updSym.results[0].action === "skipped", "toolkit 父目录 symlink 时更新被跳过", updSym.results[0]);
+    } finally { symStore.close(); }
+    const oldHours = process.env.REDTEAM_TEMPLATE_REFRESH_HOURS;
+    try {
+      process.env.REDTEAM_TEMPLATE_REFRESH_HOURS = "0";
+      platform.savePlatformConfig({ templatesRefreshedAt: Date.now() }, store.root);
+      const stZero = store.intelStatus();
+      ok(stZero.templates.auto_refresh_hours === 0 && stZero.templates.stale === false, "刷新窗口 0 与 bootstrap 一致关闭过期判定", stZero.templates);
+    } finally {
+      if (oldHours === undefined) delete process.env.REDTEAM_TEMPLATE_REFRESH_HOURS;
+      else process.env.REDTEAM_TEMPLATE_REFRESH_HOURS = oldHours;
+    }
   }
 
   /* ── ④ 并发名额：挂起的让出名额 ──────────────────────────────────── */

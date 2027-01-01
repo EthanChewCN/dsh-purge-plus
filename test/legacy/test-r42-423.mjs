@@ -347,7 +347,7 @@ section("[12] R42B-safe 阻断修复：HTTP attentionAck 根解析 + net-scope �
       const req = Readable.from([Buffer.from(JSON.stringify({ op: "attentionAck", session: "child-2", session_id: "missing" }))]);
       Object.assign(req, {
         method: "POST", url: "/redteam/api",
-        headers: { host: "127.0.0.1:43120", origin: "http://127.0.0.1:43120" },
+        headers: { host: "127.0.0.1:43120", origin: "http://127.0.0.1:43120", "content-type": "application/json" },
         socket: { remoteAddress: "127.0.0.1" },
       });
       let status = 0; let text = "";

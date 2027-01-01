@@ -14,29 +14,6 @@ export function r427Edits(repo) {
     'var PURGE_CSS = base_default + "\\n" + compaction_guard_default;',
     'var PURGE_CSS = base_default + "\\n" + compaction_guard_default + "\\n" + ' + JSON.stringify(PROMPT_SWITCH_CSS) + ';'));
 
-  // 演练台 VersionBar 的在线更新只支持 npm registry；Plus 由 GitHub Release 分发并走状态页官方更新。
-  // 这里明确禁用该入口，避免 checkLatest 回退 GitHub tags 后又交给 npm/pnpm 安装而必然失败。
-  edits.push(E("lib/redteam/ui.js",
-    "  const gh = await checkLatestFromGithub(pkg.homepage)\n" +
-    "  if (gh.ok) return gh",
-    "  const gh = await checkLatestFromGithub(pkg.homepage)\n" +
-    "  if (gh.ok) {\n" +
-    "    if (name === \"dsh-purge-plus\") return { ok: false, error: \"当前版本通过 GitHub Release 分发，演练台在线更新不适用；请使用 Purge 状态页的维护更新。\" };\n" +
-    "    return gh;\n" +
-    "  }"));
-  edits.push(E("lib/redteam/ui.js",
-    "  if (pre.blockers.length > 0) {\n" +
-    "    return { ok: false, error: '现在不能更新：' + pre.blockers.join(' '), blockers: pre.blockers, notes: pre.notes }\n" +
-    "  }\n" +
-    "  /* target 会被原样拼进 `npm install <target>`：",
-    "  if (pre.blockers.length > 0) {\n" +
-    "    return { ok: false, error: '现在不能更新：' + pre.blockers.join(' '), blockers: pre.blockers, notes: pre.notes }\n" +
-    "  }\n" +
-    "  if (pkg.name === \"dsh-purge-plus\") {\n" +
-    "    return { ok: false, error: \"当前版本通过 GitHub Release 分发，演练台一键更新不适用；请在 Purge 状态页使用维护更新。\", current: pkg.version };\n" +
-    "  }\n" +
-    "  /* target 会被原样拼进 `npm install <target>`："));
-
   // 旧版靶标 engagement.yaml 没有 target_name；其余列表/快照/报告都以 id 兜底。
   // 归档管理不能只因为旧记录缺名称就把正常靶标判成损坏，统一按目录 id 补齐名称。
   edits.push(E(store,

@@ -144,6 +144,12 @@
     const dest = options.dest || this.#intelPaths('nuclei')[0]
     try {
       if (!dest) throw new Error('找不到可写的模板目录（HOME 为空？）')
+      /* 外部目录由用户自行维护；状态页标 owned=false / “不碰”，手动更新也不能替换它。 */
+      if (!options.dest && !RedteamStore._isOwnedTemplatesDir(dest, this.root)) {
+        const reason = '外部模板目录由用户自行维护，未自动替换：' + dest
+        this.#intelLog({ key: 'nuclei', action: 'skipped', reason: reason })
+        return { key: 'nuclei', action: 'skipped', reason: reason, dest: dest }
+      }
       /* 已经是 git 仓库就走增量拉取：几百 MB 的 tar 每次全量下载太浪费。 */
       if (existsSync(join(dest, '.git'))) {
         if (options.dry_run === true) return { key: 'nuclei', action: 'dry-run', mode: 'git', dest: dest }

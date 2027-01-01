@@ -1,78 +1,104 @@
 #!/usr/bin/env node
 /**
- * /redteam/api 来源校验回归（2026-11-23 收紧回环放行后新增）。
+ * /redteam/api 来源校验回归。
  *
- * 为什么单独一个脚本：这条判据**写在闭包里**，没有任何导出，功能测试碰不到；
- * 而它守的是「浏览器里任意网页能不能向 127.0.0.1 写资产/漏洞/凭据」。
- * 所以这里把判据从产物里**切出来**，配假 req 跑真值表 —— 断言的是行为，
- * 不是「源码里有这行字」。
- *
- * 背景：原判据 `if (loopback) return true` 只看 remoteAddress。浏览器向
- * 127.0.0.1 POST 时 remoteAddress 恒为回环，等于没有来源校验（CSRF）。
+ * Community 1.9.14 把面板访问校验收进了共享的 owner-admission：
+ *   - allowOwnerRequest：先要求 Host 已认证的 owner Peer；
+ *   - allowPluginRequest：再要求 Host 属于本机/显式信任，且 Origin 同源、非 cross-site。
+ * 这里直接测产物里的真实导出函数，并核对 /redteam/api 入口确实接上了这两层。
  */
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-/* 既能在仓库里跑（scripts/../dist/build/package），也能在**已安装的包里**跑
-   （发布包现在带 test-*.mjs，脚本所在包的根就是包根；审计 B-5）。
-   注意这里用脚本自身位置而不是 ROOT —— 有些测试的 ROOT 是临时库目录。 */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const PKG = fs.existsSync(path.join(HERE, "..", "..", "dist", "build", "package"))
   ? path.join(HERE, "..", "..", "dist", "build", "package")
   : path.join(HERE, "..", "..");
 
 const UI = path.join(PKG, "lib", "redteam", "ui.js");
+const OWNER = path.join(PKG, "lib", "owner-admission.js");
 
 let pass = 0;
 const fails = [];
 const ok = (cond, name) => { if (cond) { pass += 1; } else { fails.push(name); } };
 
+const { allowPluginRequest, allowOwnerRequest, trustedHostnames } = await import(pathToFileURL(OWNER).href);
 const src = fs.readFileSync(UI, "utf8");
 
-/* 0. 旧判据必须不存在 */
 ok(!src.includes("if (loopback) return true"), "旧判据 `if (loopback) return true` 已移除");
+ok(!src.includes("const originOk = (() => {"), "旧闭包 originOk 已由共享准入替代");
+ok(src.includes("if (!allowOwnerRequest(ctx, req, res)) return"), "/redteam/api 入口先调用 allowOwnerRequest");
+ok(src.includes("if (!allowPluginRequest(req, res, trusted, { desktopForwarding: true })) return"), "/redteam/api 入口调用 allowPluginRequest 并开启 desktopForwarding");
 
-/* 1. 切出判据 */
-const at = src.indexOf("const remote = req.socket");
-const originAt = src.indexOf("const originOk = (() => {", at);
-const endAt = src.indexOf("})()", originAt);
-ok(at >= 0 && originAt > at && endAt > originAt, "能从产物里切出 originOk 判据块");
-if (!(at >= 0 && originAt > at && endAt > originAt)) {
-  console.error(`✗ test-redteam-origin：${pass} 通过 / ${fails.length} 失败\n  ` + fails.join("\n  "));
-  process.exit(1);
-}
-const block = src.slice(at, endAt + 4);
-const makeJudge = new Function("req", `${block}\n return originOk;`);
+const makeRes = () => ({
+  status: 0,
+  headers: null,
+  body: "",
+  writeHead(status, headers) { this.status = status; this.headers = headers; },
+  end(chunk) { if (chunk) this.body += String(chunk); },
+});
+const req = (remote, headers = {}) => ({ socket: { remoteAddress: remote }, headers });
+const judge = (r, { trusted = trustedHostnames("127.0.0.1"), desktopForwarding = true } = {}) => {
+  const res = makeRes();
+  const allowed = allowPluginRequest(r, res, trusted, { desktopForwarding });
+  return { allowed, status: res.status, body: res.body };
+};
 
 const LB = "127.0.0.1";
-const req = (remote, headers = {}) => ({ socket: { remoteAddress: remote }, headers });
-
-/* 2. 真值表 */
 const cases = [
-  // [描述, req, 期望]
-  ["回环 + 无 Origin（curl / 插件自身 fetch）", req(LB, {}), true],
-  ["回环 + Origin: null（桌面端沙箱渲染进程）", req(LB, { origin: "null" }), true],
-  ["回环 + Origin: app://dsh", req(LB, { origin: "app://dsh" }), true],
-  ["回环 + Origin: file://", req(LB, { origin: "file://" }), true],
-  ["回环 + 同源 http://127.0.0.1:56722", req(LB, { host: "127.0.0.1:56722", origin: "http://127.0.0.1:56722" }), true],
-  ["回环 + localhost 与 127.0.0.1 互认", req(LB, { host: "127.0.0.1:56722", origin: "http://localhost:56722" }), true],
-  ["回环 + 跨站 https://evil.example（CSRF）", req(LB, { host: "127.0.0.1:56722", origin: "https://evil.example" }), false],
-  ["回环 + 局域网 http://192.168.1.5:8080", req(LB, { host: "127.0.0.1:56722", origin: "http://192.168.1.5:8080" }), false],
-  ["非回环 + 无 Origin", req("192.168.1.9", {}), false],
-  ["非回环 + 同源", req("10.0.0.2", { host: "10.0.0.2:1234", origin: "http://10.0.0.2:1234" }), true],
-  ["回环 + 畸形 Origin", req(LB, { host: "127.0.0.1:56722", origin: "http://[bad" }), false],
+  // [描述, req, 选项, 期望]
+  ["回环 Host + 无 Origin（curl / 插件自身 fetch）", req(LB, { host: "127.0.0.1:43120" }), {}, true],
+  ["回环 Host + 同源 http://127.0.0.1:43120", req(LB, { host: "127.0.0.1:43120", origin: "http://127.0.0.1:43120" }), {}, true],
+  ["回环 Host + localhost 与 127.0.0.1 不互认", req(LB, { host: "127.0.0.1:43120", origin: "http://localhost:43120" }), {}, false],
+  ["回环 Host + 跨站 https://evil.example（CSRF）", req(LB, { host: "127.0.0.1:43120", origin: "https://evil.example" }), {}, false],
+  ["回环 Host + Origin: null", req(LB, { host: "127.0.0.1:43120", origin: "null" }), {}, false],
+  ["回环 Host + sec-fetch-site: cross-site", req(LB, { host: "127.0.0.1:43120", "sec-fetch-site": "cross-site" }), {}, false],
+  ["回环 Host + 桌面 app://app（desktopForwarding）", req(LB, { host: "127.0.0.1:43120", origin: "app://app" }), { desktopForwarding: true }, true],
+  ["回环 Host + app://app 但非 desktopForwarding", req(LB, { host: "127.0.0.1:43120", origin: "app://app" }), { desktopForwarding: false }, false],
+  ["缺少 Host 头", req(LB, {}), {}, false],
+  ["非回环 Host + 无信任配置", req("192.168.1.9", { host: "192.168.1.9:1234", origin: "http://192.168.1.9:1234" }), { trusted: trustedHostnames("127.0.0.1") }, false],
+  ["显式信任的主机 + 同源", req("192.168.1.9", { host: "dsh.local:1234", origin: "http://dsh.local:1234" }), { trusted: trustedHostnames("0.0.0.0", ["dsh.local"]) }, true],
+  ["DNS rebinding：evil.example 同源但未信任", req(LB, { host: "evil.example:43120", origin: "http://evil.example:43120" }), { trusted: trustedHostnames("127.0.0.1") }, false],
+  ["IPv6 回环 Host + 同源", req("::1", { host: "[::1]:43120", origin: "http://[::1]:43120" }), {}, true],
+  ["畸形 Origin", req(LB, { host: "127.0.0.1:43120", origin: "http://[bad" }), {}, false],
 ];
 
-for (const [name, r, want] of cases) {
-  let got;
-  try { got = makeJudge(r); } catch (e) { got = `throw:${e.message}`; }
-  ok(got === want, `${name} → ${want}（实际 ${got}）`);
+for (const [name, r, opts, want] of cases) {
+  const got = judge(r, opts);
+  ok(got.allowed === want, `${name} → ${want}（实际 ${got.allowed}，HTTP ${got.status || "-"}）`);
 }
 
-/* 3. 判据必须真的在请求入口被调用（切出来能跑，不等于接上了） */
-ok(/if \(!originOk\)[\s\S]{0,120}cross-origin request rejected/.test(src), "originOk 为 false 时返回 403");
+const ownerCase = (ctx) => {
+  const res = makeRes();
+  const allowed = allowOwnerRequest(ctx, req(LB, { host: "127.0.0.1:43120" }), res);
+  return { allowed, status: res.status, body: res.body };
+};
+{
+  const owner = ownerCase({ connection: { admit: () => ({ peer: { principal: { kind: "owner" } } }) } });
+  ok(owner.allowed === true, "allowOwnerRequest：owner 放行");
+  const guest = ownerCase({ connection: { admit: () => ({ peer: { principal: { kind: "guest" } } }) } });
+  ok(guest.allowed === false && guest.status === 403, "allowOwnerRequest：非 owner 返回 403", guest);
+  const denied = ownerCase({ connection: { admit: () => ({ rejection: 401 }) } });
+  ok(denied.allowed === false && denied.status === 401, "allowOwnerRequest：认证拒绝返回 401", denied);
+  const asyncDecision = ownerCase({ connection: { admit: async () => ({ peer: { principal: { kind: "owner" } } }) } });
+  ok(asyncDecision.allowed === false && asyncDecision.status === 503, "allowOwnerRequest：异步决定按不可用拒绝", asyncDecision);
+  const missing = ownerCase({});
+  ok(missing.allowed === false && missing.status === 503, "allowOwnerRequest：服务缺失返回 503", missing);
+  const thrown = ownerCase({ connection: { admit: () => { throw new Error("boom"); } } });
+  ok(thrown.allowed === false && thrown.status === 503, "allowOwnerRequest：异常按不可用拒绝", thrown);
+  let releaseScope;
+  const scopedCtx = {
+    inject(_names, cb) { releaseScope = cb({ connection: { admit: () => ({ peer: { principal: { kind: "owner" } } }) } }); },
+    get() { return undefined; },
+  };
+  const scopedOwner = ownerCase(scopedCtx);
+  ok(scopedOwner.allowed === true, "allowOwnerRequest：通过 ctx.inject 作用域解析 owner", scopedOwner);
+  if (typeof releaseScope === "function") releaseScope();
+  const afterDispose = ownerCase(scopedCtx);
+  ok(afterDispose.allowed === false && afterDispose.status === 503, "allowOwnerRequest：作用域释放后不再放行", afterDispose);
+}
 
 if (fails.length) {
   console.error(`✗ test-redteam-origin：${pass} 通过 / ${fails.length} 失败\n  ` + fails.join("\n  "));

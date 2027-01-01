@@ -13,6 +13,36 @@
     { key: 'wordlists', label: '字典库', kind: 'dir', stale_days: 30 },
   ]
 
+  /* 只有 root/toolkit/nuclei-templates 这个专用目录才是插件自有模板库；防止
+     toolkit 根/其它工具目录、engagements/pocs/kb/intel、兄弟前缀目录或指向外部的
+     symlink 被当成可替换目标。 */
+  static _isOwnedTemplatesDir(dir, root) {
+    if (!dir || !root) return false
+    const rootAbs = resolve(root)
+    const ownedDir = join(rootAbs, 'toolkit', 'nuclei-templates')
+    const dirAbs = resolve(dir)
+    try {
+      if (existsSync(dirAbs)) {
+        if (!existsSync(ownedDir)) return false
+        const rootReal = realpathSync(rootAbs)
+        if (realpathSync(join(rootAbs, 'toolkit')) !== join(rootReal, 'toolkit')) return false
+        const ownedLstat = lstatSync(ownedDir)
+        const dirLstat = lstatSync(dirAbs)
+        if (!ownedLstat.isDirectory() || !dirLstat.isDirectory()) return false
+        const ownedStat = statSync(ownedDir)
+        const dirStat = statSync(dirAbs)
+        return ownedStat.dev === dirStat.dev && ownedStat.ino === dirStat.ino
+      }
+      if (dirAbs !== ownedDir) return false
+      const toolkitDir = join(rootAbs, 'toolkit')
+      if (existsSync(toolkitDir)) {
+        const rootReal = realpathSync(rootAbs)
+        if (realpathSync(toolkitDir) !== join(rootReal, 'toolkit')) return false
+      }
+      return true
+    } catch { return false }
+  }
+
   /** 每个资源可能落盘的几个位置（按顺序取第一个存在的）。 */
   #intelPaths(key) {
     const home = process.env.HOME || ''
@@ -30,7 +60,7 @@
          bootstrap-runtime 的 templatesStatus 同一优先级，否则面板显示的目录
          与实际刷新的目录会是两个（R21 审计 RB-06）。 */
       const configured = (() => {
-        try { return String(nucleiTemplatesDirOf(this.root) || '') } catch { return '' }
+        try { return String(nucleiTemplatesDirOf(loadPlatformConfig(this.root), this.root) || '') } catch { return '' }
       })()
       return [
         configured,
@@ -84,16 +114,17 @@
     const count = dir === '' ? 0 : (stored > 0 ? stored : this.#countYamlCached(dir))
     const refreshedAt = Number(cfg.templatesRefreshedAt) || 0
     const ageHours = refreshedAt > 0 ? Math.round(((Date.now() - refreshedAt) / 3600000) * 10) / 10 : null
-    const limit = 72
+    const rawLimit = Number(process.env.REDTEAM_TEMPLATE_REFRESH_HOURS)
+    const limit = Number.isFinite(rawLimit) && rawLimit >= 0 ? rawLimit : 72
     return {
       dir: dir || null,
       count,
       refreshed_at: refreshedAt,
       age_hours: ageHours,
       /* 有库但从没刷新过也算过期（老机器装完就没动过）；没有库不谈过期 */
-      stale: dir !== '' && (ageHours === null || ageHours >= limit),
+      stale: dir !== '' && (ageHours === null ? true : (limit > 0 && ageHours >= limit)),
       auto_refresh_hours: limit,
-      owned: dir !== '' && dir.startsWith(this.root),
+      owned: dir !== '' && RedteamStore._isOwnedTemplatesDir(dir, this.root),
       last_error: String(cfg.templatesLastError || ''),
     }
   }

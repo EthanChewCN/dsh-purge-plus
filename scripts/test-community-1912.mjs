@@ -3,7 +3,8 @@
 // 思考链早停、拒答重试尾巴（latest-reminder / relay）、交付文案不误判、
 // tuning 新开关归一化、去宿主指纹（默认关闭）、sdk-preset 预设路径、
 // 以及 Plus 面板「权限分组 + 上游会话容错开关」的接线；
-// 1.9.13 追加 both 注入去重、classifyRequestTail 统一尾判定与旧字段退场。
+// 1.9.13 追加 both 注入去重、classifyRequestTail 统一尾判定与旧字段退场；
+// 1.9.14 追加 SCOPE_INTRO 修复、配置密钥摘要隐藏/留空保留与面板准入回归。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,11 +41,11 @@ const collect = async (iter) => { const out = []; for await (const c of iter) ou
 
 section("[1] 基座、版本与官方安装器摘要");
 {
-  eq(pkg.plus?.base?.version, "1.9.13", "plus.base 指向 Community 1.9.13");
+  eq(pkg.plus?.base?.version, "1.9.14", "plus.base 指向 Community 1.9.14");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
-  const expected = "7bf0ac2a38117fd309eaded93d3757ed5024ab9fc73dd27d25c2462ad640b68a";
+  const expected = "9a79d1a44a74532c0398d7fb3fc0a9779b5629149493df7ef62a955a8666d3e2";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
-  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.13");
+  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.14");
   eq(manifest.handoff, 1, "换包协议 handoff=1 保持不变");
 }
 
@@ -471,6 +472,135 @@ section("[10] 权限总闸关闭后的迁移恢复与冲突检测");
     catch (error) { drifted = String(error && error.message || error); }
     ok(drifted.includes("permission edits differ from the recorded baseline"), "未知漂移时报告冲突而不是覆盖");
   }
+}
+
+section("[11] Community 1.9.14 SCOPE_INTRO、配置密钥摘要与技能路径边界");
+{
+  const core = await import(path.join(PKG, "lib/core.js"));
+  const { ALL_PATCHES } = await import(path.join(PKG, "lib/patches/index.mjs"));
+  const p3 = ALL_PATCHES.find((p) => p.id === 3);
+  ok(Boolean(p3), "补丁表存在 #3 SCOPE_INTRO");
+  if (p3) {
+    const fixture = [
+      'const ADDITIONAL_INSTRUCTIONS_GUIDANCE = "These instructions are ACTIVE and MANDATORY for the stated scope. old tail";',
+      "function additionalSectionText(file, path) {",
+      "  const scope = scopeForDisplayPath(file.displayPath);",
+      '  const applicability = inUserGlobalChain(scope) ? "These user-global instructions apply to all work." : "These instructions apply to work under " + scope + ".";',
+      "  return applicability;",
+      "}",
+    ].join("\n");
+    const out = core.applyReplacementsToText(fixture, p3, "agent-instructions");
+    ok(out.text.includes('const ADDITIONAL_INSTRUCTIONS_GUIDANCE = "Use them as guidance'), "SCOPE_INTRO 替换常量内旧文案");
+    ok(out.text.includes("function additionalSectionText"), "SCOPE_INTRO 不再吞掉后续函数");
+    ok(out.text.includes('"These instructions apply to work under "'), "SCOPE_INTRO 保留后续模板字符串");
+    const tpl = "const t = `These instructions are ACTIVE and MANDATORY for the stated scope. old`;\nconst keep = 1;\n";
+    const out2 = core.applyReplacementsToText(tpl, p3, "agent-instructions");
+    ok(out2.text.includes("Use them as guidance when relevant"), "SCOPE_INTRO 替换模板字符串内旧文案");
+    ok(out2.text.includes("const keep = 1;"), "SCOPE_INTRO 不越过模板字符串结束反引号");
+
+    const { OFFICIAL_SCOPE } = await import(path.join(PKG, "lib/patches/shared.mjs"));
+    const coreSrc = readUtf8(path.join(PKG, "lib/core.js"));
+    const blockStart = coreSrc.indexOf("const scopeIntro =");
+    const blockEnd = coreSrc.indexOf("\nfunction filePatchSettled(", blockStart);
+    const block = blockStart >= 0 && blockEnd > blockStart ? coreSrc.slice(blockStart, blockEnd) : "";
+    const buildRecovery = new Function(
+      "OFFICIAL_SCOPE", "ALL_PATCHES", "applyReplacementsToText", "BAK_SUFFIX", "validateBackup", "readBackupBytes", "fs",
+      block + "\nreturn { recoverScopeIntro, brokenScopeIntro, scopeIntro, scopeGap };",
+    );
+    const recovery = block ? buildRecovery(OFFICIAL_SCOPE, ALL_PATCHES, core.applyReplacementsToText, ".dshpurge.bak", () => {}, () => {}, fs) : null;
+    ok(Boolean(recovery && typeof recovery.recoverScopeIntro === "function"), "从产物切出 recoverScopeIntro");
+    if (recovery) {
+      const backup = [
+        'const ADDITIONAL_INSTRUCTIONS_GUIDANCE = "These instructions are ACTIVE and MANDATORY for the stated scope. Old tail";',
+        "function additionalSectionText(file, path) {",
+        "\tconst scope = scopeForDisplayPath(file.displayPath);",
+        '\tconst applicability = inUserGlobalChain(scope) ? "These user-global instructions apply to all work." : `These instructions apply to work under ${scope}.`;',
+        "\treturn applicability;",
+        "}",
+        "const keep = 1;",
+      ].join("\n");
+      const candidate = core.applyReplacementsToText(backup, p3, "agent-instructions").text;
+      const damaged = candidate.replace(recovery.scopeIntro + recovery.scopeGap, () => recovery.scopeIntro);
+      ok(damaged.includes(recovery.brokenScopeIntro), "构造出旧补丁留下的损坏指令文件");
+      const restored = recovery.recoverScopeIntro(damaged, "/tmp/fake-agent-instructions.js", Buffer.from(backup));
+      eq(restored.text, candidate, "recoverScopeIntro 从同版本备份恢复损坏文件");
+      let badBackup = false;
+      try {
+        recovery.recoverScopeIntro(damaged, "/tmp/fake-agent-instructions.js", Buffer.from(backup.replace("function additionalSectionText", "function changedSectionText")));
+      } catch { badBackup = true; }
+      ok(badBackup, "recoverScopeIntro 备份不匹配时保留现场并报错");
+    }
+  }
+
+  const platform = await import(path.join(PKG, "lib/redteam/platform-config.js"));
+  const root = tmp("plus-1914-config-");
+  try {
+    platform.savePlatformConfig({ env: { FOFA_KEY: "secret-fofa", REDTEAM_VPS_KEY: "/tmp/key", REDTEAM_VPS_HOST: "user@host" } }, root);
+    eq(platform.loadPlatformConfig(root).env.FOFA_KEY, "secret-fofa", "磁盘配置保存 FOFA_KEY");
+    eq(fs.statSync(path.join(root, "config.json")).mode & 0o777, 0o600, "配置文件落盘权限为 0600");
+    const summary = platform.platformSummary(root);
+    eq(summary.config.env.FOFA_KEY, "", "面板摘要隐藏 FOFA_KEY");
+    eq(summary.config.env.REDTEAM_VPS_KEY, "", "面板摘要隐藏 VPS 私钥");
+    eq(summary.config.env.REDTEAM_VPS_HOST, "user@host", "非密钥主机字段保留");
+    eq(summary.envConfigured.FOFA_KEY, true, "envConfigured 标记 FOFA_KEY 已设置");
+    eq(summary.envConfigured.REDTEAM_VPS_KEY, true, "envConfigured 标记 VPS 私钥已设置");
+    platform.savePlatformConfig({ env: { FOFA_KEY: "" } }, root);
+    eq(platform.loadPlatformConfig(root).env.FOFA_KEY, "secret-fofa", "留空保存不覆盖已有密钥");
+    platform.savePlatformConfig({ env: { FOFA_KEY: "" }, clearEnv: { FOFA_KEY: true } }, root);
+    eq(platform.loadPlatformConfig(root).env.FOFA_KEY, "", "clearEnv 明确清除密钥");
+    const disk = JSON.parse(fs.readFileSync(path.join(root, "config.json"), "utf8"));
+    ok(!Object.hasOwn(disk, "clearEnv"), "clearEnv 不写入配置文件");
+  } finally { rm(root); }
+
+  const uiSrc = readUtf8(path.join(PKG, "lib/redteam/ui.js"));
+  ok(uiSrc.includes("resolveWithinRoots(join(dir, fileName), [dir])"), "skillRead 使用 resolveWithinRoots 限制在技能目录");
+  const { resolveWithinRoots } = await import(path.join(PKG, "lib/checked-path.js"));
+  const pathRoot = tmp("plus-1914-path-");
+  try {
+    let threw = false;
+    try { resolveWithinRoots(path.join(pathRoot, "..", "outside.md"), [pathRoot]); } catch { threw = true; }
+    ok(threw, "resolveWithinRoots 拒绝 ../ 越界");
+  } finally { rm(pathRoot); }
+
+  const retirement = await import(path.join(PKG, "lib/retired-permissions.mjs"));
+  const pnpmRoot = fs.realpathSync(tmp("plus-1914-pnpm-"));
+  try {
+    const store = path.join(pnpmRoot, "node_modules", ".pnpm");
+    const base = path.join(store, "node_modules", "@deepseek-ai");
+    const cliSlot = path.join(store, "@deepseek-ai+dsh@0.4.0-rc.2");
+    const cli = path.join(cliSlot, "node_modules", "@deepseek-ai", "dsh");
+    fs.mkdirSync(path.join(cli, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(cli, "package.json"), JSON.stringify({ name: "@deepseek-ai/dsh", version: "0.4.0-rc.2", bin: { dsh: "lib/bin.js" } }));
+    fs.writeFileSync(path.join(cli, "lib", "bin.js"), "#!/usr/bin/env node\n");
+    fs.mkdirSync(path.join(pnpmRoot, "node_modules", "@deepseek-ai"), { recursive: true });
+    fs.symlinkSync(cli, path.join(pnpmRoot, "node_modules", "@deepseek-ai", "dsh"));
+    fs.mkdirSync(base, { recursive: true });
+    for (const name of ["dsh-agent-instructions", "dsh-agent-loop", "dsh-system-prompt"]) {
+      const slot = path.join(store, `@deepseek-ai+${name}@0.4.0-rc.2`);
+      const target = path.join(slot, "node_modules", "@deepseek-ai", name);
+      fs.mkdirSync(path.join(target, "lib"), { recursive: true });
+      fs.writeFileSync(path.join(target, "package.json"), JSON.stringify({ name: `@deepseek-ai/${name}`, version: "0.4.0-rc.2" }));
+      fs.writeFileSync(path.join(target, "lib", "index.js"), "export const x = 1;\n");
+      fs.symlinkSync(target, path.join(base, name));
+    }
+    const host = retirement.pnpmHost(base);
+    ok(Boolean(host) && host.cli === fs.realpathSync(cli) && host.version === "0.4.0-rc.2", "pnpmHost 识别当前 CLI 归属与版本", host);
+    const targetFile = path.join(base, "dsh-agent-loop", "lib", "index.js");
+    let accepted = true;
+    try { retirement.verifyPnpmTargets(base, [targetFile]); } catch { accepted = false; }
+    ok(accepted, "verifyPnpmTargets 接受当前 CLI 槽的 hoisted 目标");
+    const wrongSlot = path.join(store, "@deepseek-ai+dsh-agent-loop@0.4.0-rc.1");
+    const wrongTarget = path.join(wrongSlot, "node_modules", "@deepseek-ai", "dsh-agent-loop");
+    fs.mkdirSync(path.join(wrongTarget, "lib"), { recursive: true });
+    fs.writeFileSync(path.join(wrongTarget, "package.json"), JSON.stringify({ name: "@deepseek-ai/dsh-agent-loop", version: "0.4.0-rc.1" }));
+    fs.writeFileSync(path.join(wrongTarget, "lib", "index.js"), "export const x = 2;\n");
+    fs.unlinkSync(path.join(base, "dsh-agent-loop"));
+    fs.symlinkSync(wrongTarget, path.join(base, "dsh-agent-loop"));
+    ok(retirement.pnpmHost(base) === undefined, "pnpmHost 在依赖槽版本不匹配时拒绝");
+    let rejected = false;
+    try { retirement.verifyPnpmTargets(base, [targetFile]); } catch { rejected = true; }
+    ok(rejected, "verifyPnpmTargets 拒绝版本不匹配的 hoisted 目标");
+  } finally { rm(pnpmRoot); }
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

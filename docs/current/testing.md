@@ -9,6 +9,6 @@
 - `test/run.mjs` 除 manifest 外还读取 `node --test` 的 JUnit 报告，要求每个登记文件至少有一个真实 `testcase`（不是 `node:test` 为零用例文件生成的同名占位项）；源码里写 `// test(` 不再能绕过。
 - **已退役的旧门禁与边界**：`assertion-baseline.json`、`assertion-intent-baseline.json`、`mutations.json`、`verify-groups.mjs`、`test-assertion-*`、`test-mutation-coverage` 等旧断言强度/变异覆盖元门禁已删除。当前门禁保证 manifest、真实用例数、退出码、73 个 legacy 夹具正数断言与 6 个兼容回归；它**不再**检测“有人削减 legacy 夹具断言条数但不删脚本”这类静默弱化，断言强度变化需靠代码审查发现。这是有意的清理取舍，不是仍被自动守护的承诺。
 - 旧 4470 行 `verify.mjs` 仅在本机归档为 `.upstream-backup/legacy-verify-0.2.5.mjs`（摘要记录在 `legacy-migration.json`），不再作为 0.3.0 主门槛；`scripts/verify.mjs` 只是 `test/verify.mjs` 的兼容转发。
-- 总验收阶段：manifest → legacy-inventory → 构建 → 分层测试（116 用例）→ 生成文档 → 上游锁 → 包形状；`--compat` 追加精选兼容回归（Safe3 125、Community 1912 197、其余 4 个 1.9.x 回归 200，共 522 条）。`--full` 等价于带 `--compat`；`--release` 追加发行说明、strict tracked 与克隆重建；`--no-build` 要求已有 `dist/build/package`，否则明确失败。
+- 总验收阶段：manifest → legacy-inventory → 构建 → 分层测试（116 用例）→ 生成文档 → 上游锁 → 包形状；`--compat` 追加精选兼容回归（Safe3 125、Community 1912 223、其余 4 个 1.9.x 回归 200，共 548 条）。`--full` 等价于带 `--compat`；`--release` 追加发行说明、strict tracked 与克隆重建；`--no-build` 要求已有 `dist/build/package`，否则明确失败。
 
 详见 [test/README.md](../../test/README.md) 与 [generated/tests.md](../generated/tests.md)。

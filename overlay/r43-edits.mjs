@@ -563,14 +563,22 @@ const MAX_DOWNLOAD_BYTES = 512 * 1024 * 1024`));
           "aria-modal": "true",
           "aria-labelledby": "rt-update-title",
           tabIndex: -1,
-          onKeyDown: (e) => { if (e.key === "Escape") { e.stopPropagation(); closeModal(); } },
+          onKeyDown: (e) => {
+            if (e.key === "Escape") { e.stopPropagation(); closeModal(); return; }
+            if (e.key !== "Tab") return;
+            const nodes = e.currentTarget.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])');
+            const focusables = Array.from(nodes).filter((el) => !el.disabled);
+            if (!focusables.length) { e.preventDefault(); return; }
+            const first = focusables[0], last = focusables[focusables.length - 1];
+            if (e.shiftKey && (document.activeElement === first || document.activeElement === e.currentTarget)) {
+              e.preventDefault(); last.focus();
+            } else if (!e.shiftKey && document.activeElement === last) {
+              e.preventDefault(); first.focus();
+            }
+          },
           onClick: closeModal`));
   edits.push(E(client, `          h2("h4", { style: { marginTop: 0 } }, "\\u66F4\\u65B0 RedTeam \\u6A21\\u5F0F"),`, `          h2("h4", { id: "rt-update-title", style: { marginTop: 0 } }, "\\u66F4\\u65B0 RedTeam \\u6A21\\u5F0F"),`));
-  edits.push(E(client, `              "button",
-              { className: "rt-btn", onClick: closeModal },
-              "\\u5173\\u95ED"`, `              "button",
-              { className: "rt-btn", autoFocus: true, onClick: closeModal },
-              "\\u5173\\u95ED"`));
+  edits.push(E(client, `          h2("button", { className: "rt-btn", onClick: closeModal }, "\\u5173\\u95ED")`, `          h2("button", { className: "rt-btn", autoFocus: true, onClick: closeModal }, "\\u5173\\u95ED")`));
   // ── UI-11：行级键盘事件不吞内部按钮的 Enter/Space ──
   edits.push(E(client, `          onKeyDown: (e) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -1174,8 +1182,72 @@ const profileOptions = cliProfileOptions();\n// Resolve the running/explicit ins
   edits.push(E("client.js", "h2(SessionTab, { engagement: eng, refreshKey })", "h2(SessionTab, { key: \"sessions-\" + eng, engagement: eng, refreshKey })"));
   edits.push(E("client.js", "    else if (st.tab === \"findings\")\n      body = h2(FindingsTab, { engagement: eng, refreshKey })", "    else if (st.tab === \"findings\")\n      body = h2(FindingsTab, { key: \"findings-\" + eng, engagement: eng, refreshKey })"));
   edits.push(E("client.js", "h2(ScoreTab, { engagement: eng, refreshKey })", "h2(ScoreTab, { key: \"scores-\" + eng, engagement: eng, refreshKey })"));
-  edits.push(E("client.js", "    const countdownRef = import_react2.default.useRef(null);", "    const countdownRef = import_react2.default.useRef(null) /* r43-focus */;\n    const triggerRef = import_react2.default.useRef(null);"));
-  edits.push(E("client.js", "    const closeModal = import_react2.default.useCallback(() => {\n      clearCountdown();\n      setCountdown(0);\n      setOpen(false);\n    }, [clearCountdown]);", "    const closeModal = import_react2.default.useCallback(() => {\n      clearCountdown();\n      setCountdown(0);\n      setOpen(false);\n      if (triggerRef.current && typeof triggerRef.current.focus === \"function\") {\n        setTimeout(() => { try { triggerRef.current.focus(); } catch {} }, 0);\n      }\n    }, [clearCountdown]);\n    import_react2.default.useEffect(() => {\n      if (!open) return undefined;\n      const onEscape = (e) => {\n        if (e.key === \"Escape\") {\n          e.stopPropagation();\n          e.preventDefault();\n          closeModal();\n        }\n      };\n      document.addEventListener(\"keydown\", onEscape, true);\n      return () => document.removeEventListener(\"keydown\", onEscape, true);\n    }, [open, closeModal]);"));
-  edits.push(E("client.js", "          className: \"rt-btn rt-btn-primary\",\n          disabled: busy,\n          onClick: () => {\n            setOpen(true);\n            setMsg(null);\n          },", "          className: \"rt-btn rt-btn-primary\",\n          ref: triggerRef,\n          disabled: busy,\n          onClick: () => {\n            setOpen(true);\n            setMsg(null);\n          },"));
+  edits.push(E("client.js", "    const [open, setOpen] = import_react2.default.useState(false);\n    const closeModal = () => setOpen(false);", "    const [open, setOpen] = import_react2.default.useState(false);\n    const triggerRef = import_react2.default.useRef(null);\n    const closeModal = () => {\n      setOpen(false);\n      if (triggerRef.current && typeof triggerRef.current.focus === \"function\") {\n        setTimeout(() => { try { triggerRef.current.focus(); } catch {} }, 0);\n      }\n    };"));
+  edits.push(E("client.js", "          className: \"rt-btn rt-btn-primary\",\n          disabled: busy,\n          onClick: () => {\n            setOpen(true);\n          },", "          className: \"rt-btn rt-btn-primary\",\n          ref: triggerRef,\n          disabled: busy,\n          onClick: () => {\n            setOpen(true);\n          },"));
+  // ── 1.9.14 复验补丁：HTTP 非 2xx 也会 resolve，跳过请求先检查 r.ok ──
+  edits.push(E("client.js",
+    "              redteamApiRequest({ op: \"platformEnvAdaptSkip\", skip: true }).then((r) => {\n" +
+    "                setBusy(false);\n" +
+    "                cacheRef.current = {\n" +
+    "                  at: Date.now(),\n" +
+    "                  ready: true,\n" +
+    "                  skipped: true\n" +
+    "                };\n" +
+    "                setStatus(r);\n" +
+    "                setOpen(false);\n" +
+    "                setConfirmSkip(false);\n" +
+    "              }).catch(() => {",
+    "              redteamApiRequest({ op: \"platformEnvAdaptSkip\", skip: true }).then((r) => {\n" +
+    "                setBusy(false);\n" +
+    "                /* [dsh-purge-plus] HTTP 400/500 的 JSON 也会 resolve；先看 ok，不能把失败当跳过成功。 */\n" +
+    "                if (!r || r.ok === false) {\n" +
+    "                  setStatus({ ok: false, message: r && r.error ? r.error : t(\"envGate.lead\") });\n" +
+    "                  return;\n" +
+    "                }\n" +
+    "                cacheRef.current = {\n" +
+    "                  at: Date.now(),\n" +
+    "                  ready: true,\n" +
+    "                  skipped: true\n" +
+    "                };\n" +
+    "                setStatus(r);\n" +
+    "                setOpen(false);\n" +
+    "                setConfirmSkip(false);\n" +
+    "              }).catch(() => {"));
+  // ── 1.9.14 复验补丁：环境跳过请求失败不能本地放行 ──
+  edits.push(E("client.js",
+    "              }).catch(() => {\n" +
+    "                setBusy(false);\n" +
+    "                cacheRef.current = {\n" +
+    "                  at: Date.now(),\n" +
+    "                  ready: true,\n" +
+    "                  skipped: true\n" +
+    "                };\n" +
+    "                setOpen(false);\n" +
+    "              });",
+    "              }).catch(() => {\n" +
+    "                setBusy(false);\n" +
+    "                /* [dsh-purge-plus] 跳过请求失败时不能把本地缓存标成 ready；保留对话框让用户重试。 */\n" +
+    "                setStatus({ ok: false, message: t(\"envGate.lead\") });\n" +
+    "              });"));
+  // ── 1.9.14 复验补丁：nucleiTemplatesDir 必须是目录，避免把配置文件当模板目录替换 ──
+  edits.push(E("lib/redteam/platform-config.js",
+    "export function nucleiTemplatesDirOf(cfg, root) {\n" +
+    "  const c = cfg || loadPlatformConfig(root)\n" +
+    "  if (c.nucleiTemplatesDir && existsSync(c.nucleiTemplatesDir)) return resolve(c.nucleiTemplatesDir)\n" +
+    "  return null\n" +
+    "}",
+    "export function nucleiTemplatesDirOf(cfg, root) {\n" +
+    "  const c = cfg || loadPlatformConfig(root)\n" +
+    "  if (c.nucleiTemplatesDir) {\n" +
+    "    try {\n" +
+    "      const dir = resolve(c.nucleiTemplatesDir)\n" +
+    "      if (statSync(dir).isDirectory()) return dir\n" +
+    "    } catch { /* 路径不存在或不可读：视为未配置 */ }\n" +
+    "  }\n" +
+    "  return null\n" +
+    "}"));
+  edits.push(E("lib/redteam/store-core.js",
+    "  copyFileSync, lstatSync, appendFileSync, renameSync, rmdirSync, unlinkSync, cpSync,\n} from 'node:fs'",
+    "  copyFileSync, lstatSync, appendFileSync, renameSync, rmdirSync, unlinkSync, cpSync, realpathSync,\n} from 'node:fs'"));
   return edits;
 }

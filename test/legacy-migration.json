@@ -120,7 +120,7 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "reason": "旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
       "fixture": "test/legacy/test-community-1813.mjs"
     },
     {
@@ -129,7 +129,7 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "reason": "旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
       "fixture": "test/legacy/test-community-1816.mjs"
     },
     {
@@ -138,7 +138,7 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "reason": "旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
       "fixture": "test/legacy/test-community-1820.mjs"
     },
     {
@@ -147,7 +147,7 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "reason": "旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
       "fixture": "test/legacy/test-community-1822.mjs"
     },
     {
@@ -156,7 +156,7 @@
       "domain": "community-history",
       "disposition": "migrate",
       "target": "test/integration/community-history.test.mjs",
-      "reason": "旧版本回归包含仍存活的上游行为；按当前 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
+      "reason": "旧版本回归包含仍存活的上游行为；按迁移时 1.9.13 基线筛选后迁入，纯版本号/旧签名断言退役。",
       "fixture": "test/legacy/test-community-1823.mjs"
     },
     {

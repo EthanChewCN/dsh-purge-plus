@@ -204,6 +204,13 @@
       "tarballBytes": 2713002,
       "contentDigest": "93ac28e1a17d49134971f0dff0278918297e31c33a6311e90ba74f614f102696",
       "note": "2027-01-01 实测：正式 Release API 标 tag v1.9.13（published_at 2027-01-01T07:35:07Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 489 个文件，contentDigest 由 scripts/content-digest.mjs 实算；both 注入去重（头部全文 + 尾部短锚 TAIL_ANCHOR_TEXT）、移除 askNoBlock/permissionPatches 旧 tuning 字段、refusal-retry 抽出 classifyRequestTail() 统一尾判定；官方安装器摘要更新。"
+    },
+    "dsh-purge-community@1.9.14": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.14/dsh-purge-community-1.9.14.tgz",
+      "tarballSha256": "57c2fb3e1e42616a38f0e43510fa4ceb0370dbc71164434bc9f0fa38bff94f5a",
+      "tarballBytes": 2710635,
+      "contentDigest": "ae831ea82cfd78ab8acc3f3258f573d1fc738aa53de11ed532db79b7cec5528a",
+      "note": "2027-01-01 实测：正式 Release API 标 tag v1.9.14（published_at 2027-01-01T14:18:24Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 490 个文件，contentDigest 由 scripts/content-digest.mjs 实算；SCOPE_INTRO 补丁限定当前字符串修复 agent-instructions 误伤、指令/依赖恢复加固、面板访问/配置/安装引导加固；官方安装器摘要更新。"
     }
   },
   "reference": {
@@ -411,6 +418,12 @@
       "tag": "v1.9.13",
       "commit": "e6e142128210d70eca821bb5cda41ad8e4ae21d5",
       "note": "2027-01-01 经 GitHub Release API 与 annotated tag 对象 327126d43f9633a000c9fdff9a5f4ad786831d1c 解引用核对；解引用 commit 与 master HEAD 一致；正式 Release，非草稿非预发布。"
+    },
+    "community@1.9.14": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.14",
+      "commit": "b2b2c8d24dfbf3b3d04cc2f9a3d3353f5c69292b",
+      "note": "2027-01-01 经 GitHub Release API 与 annotated tag 对象 0cf01744e5565a94586d1f40684abd945a5c8645 解引用核对；正式 Release，非草稿非预发布；解引用 commit b2b2c8d24dfbf3b3d04cc2f9a3d3353f5c69292b。发布后 master 已前进到 bfbf1b28407d1c2b99f923604e70a502c3e030ab，本轮只同步正式发行物 v1.9.14。"
     }
   },
   "partialPorts": {
