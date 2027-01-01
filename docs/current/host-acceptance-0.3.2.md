@@ -5,7 +5,7 @@
 - 本机 DSH：`0.4.0-rc.2`
 - 隔离环境：`DSH_HOME=/tmp/dsh-purge-032-smoke`，profile `smoke` 从 shipped `web` 模板创建，`dsh plugin --profile smoke add file:.../dist/dsh-purge-plus-0.3.2.tgz`
 - 启动：`dsh --profile smoke --no-open --port 0` → `http://127.0.0.1:61194/`
-- 结论：**Web 真实宿主通过；Desktop rev480 实机复验发现压缩诊断误报并修复为 rev481；rev481 重启后实测版本/47 项/97 补丁/压缩诊断均通过；多轮独立复审共发现 2 Must / 8 Should，已修复并重建 rev485（107/107，`verify --full` EXIT=0）并通过原班复审；rev485 已安装到 Desktop profile，用户完全退出重开后最终实机复验通过，进入发布。**
+- 结论：**Web 真实宿主通过；Desktop rev480 实机复验发现压缩诊断误报并修复为 rev481；rev481 重启后实测版本/47 项/97 补丁/压缩诊断均通过；多轮独立复审共发现 2 Must / 8 Should，已修复并重建 rev485（107/107，`verify --full` EXIT=0）并通过原班复审；rev485 已安装到 Desktop profile，用户完全退出重开后最终实机复验通过；已发布 v0.3.2。**
 
 ## 页面证据
 
@@ -107,3 +107,4 @@
 - 压缩诊断展开实测：`模式：fallback · 本地兜底：可用`、`暂无压缩失败记录`，带只读刷新按钮。
 - `预设`、`提示词`、`规则`、`技能`、`演练台`、`更多` 六个页签均正常渲染；未点击应用、停用、卸载、恢复默认等破坏性按钮。
 - 演练台 → 协同进度 → 任务板：团队任务板正常渲染，停滞阈值输入为 `20`；点击保存后页面提示 `已保存：20 分钟`，`~/.dsh/redteam/settings.json` 回读 `stallMinutes: 20`，无残留变更。
+- 发布：commit `20f7bfdb882990f370f691fd9c3b5c2bba118b78`，annotated tag `v0.3.2`，GitHub Release 正式且为 latest；`dsh-purge-plus-0.3.2.tgz` 与 `SHA256SUMS.txt` 匿名下载成功，校验和 OK，与本地 `dist` 逐字节一致。
