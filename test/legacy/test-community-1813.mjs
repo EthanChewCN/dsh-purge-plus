@@ -38,7 +38,7 @@ const { readDesktopHandoff } = await import(path.join(PKG, "lib/desktop-handoff.
 const { fixesForIssue } = await import(path.join(PKG, "lib/redteam/skill-fixes.js"));
 
 section("[1] 基座与兼容声明");
-eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
+eq(pkg.plus?.base?.version, "1.9.18", "plus.base 指向 Community 1.9.18");
 eq(pkg.dsh?.compatibility?.dshReleases?.["0.3.0-rc.4"], "compatible", "dshReleases 登记 rc.4 兼容");
 eq(pkg.dsh?.compatibility?.dshReleases?.["0.3.0-rc.5"], "compatible", "dshReleases 登记 rc.5 兼容");
 eq(pkg.dsh?.compatibility?.dshReleases?.["0.4.0-rc.2"], "compatible", "dshReleases 登记 rc.2 兼容");

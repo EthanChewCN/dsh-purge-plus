@@ -36,7 +36,7 @@ const historyProto = await import(path.join(PKG, "lib/refusal-history.js"));
 const prefillProto = await import(path.join(PKG, "lib/refusal-prefill.js"));
 
 section("[1] 基座 1.9.10 与新增模块");
-eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
+eq(pkg.plus?.base?.version, "1.9.18", "plus.base 指向 Community 1.9.18");
 for (const rel of ["lib/runtime-evidence.js", "lib/refusal-shapes.js", "lib/refusal-history.js", "lib/refusal-prefill.js", "lib/checked-path.js"]) {
   ok(fs.existsSync(path.join(PKG, rel)), rel + " 随包");
 }
@@ -110,7 +110,7 @@ section("[5] 可选 Off 救援与新会话思考档（默认关闭）");
   const home = tmp("plus-1816-tuning-");
   try {
     eq(tuning.TUNING_DEFAULTS.refusalRetryEffort, "", "refusalRetryEffort 默认空（关闭）");
-    eq(tuning.TUNING_DEFAULTS.refusalRetry, true, "refusalRetry 跟随 1.9.17 默认开启");
+    eq(tuning.TUNING_DEFAULTS.refusalRetry, true, "refusalRetry 跟随 1.9.18 默认开启");
     tuning.writeTuning({ refusalRetry: true, refusalRetryEffort: "off" }, home);
     eq(tuning.readTuning(home).refusalRetryEffort, "off", "写入 Off 救援档可读回");
     tuning.writeTuning({ refusalRetryEffort: "bogus" }, home);

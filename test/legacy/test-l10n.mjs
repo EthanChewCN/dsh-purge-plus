@@ -179,5 +179,92 @@ if (acorn) {
   bad("缺少 acorn，无法做文案覆盖扫描");
 }
 
+/* WorkspaceBudget（Community 1.9.18）：panelZh/panelEn 新词典与真实组件求值。 */
+{
+  const sliceObject = (name) => {
+    const at = src.indexOf("var " + name + " = {");
+    if (at < 0) return null;
+    const brace = src.indexOf("{", at);
+    let depth = 0;
+    for (let i = brace; i < src.length; i += 1) {
+      if (src[i] === "{") depth += 1;
+      else if (src[i] === "}") { depth -= 1; if (depth === 0) return src.slice(brace, i + 1); }
+    }
+    return null;
+  };
+  const sliceFunction = (header) => {
+    const at = src.indexOf(header);
+    if (at < 0) return null;
+    const brace = src.indexOf("{", src.indexOf(")", at));
+    let depth = 0;
+    for (let i = brace; i < src.length; i += 1) {
+      if (src[i] === "{") depth += 1;
+      else if (src[i] === "}") { depth -= 1; if (depth === 0) return src.slice(at, i + 1); }
+    }
+    return null;
+  };
+  const zhObjText = sliceObject("panelZh");
+  const enObjText = sliceObject("panelEn");
+  const budgetFnText = sliceFunction("function WorkspaceBudget({ budget, files, busy, save }) {");
+  let panelZh = null;
+  let panelEn = null;
+  try {
+    if (zhObjText) panelZh = new Function("return " + zhObjText)();
+    if (enObjText) panelEn = new Function("return " + enObjText)();
+  } catch { /* 下方统一报错 */ }
+  const budgetKeys = ["budget.title", "budget.preset", "budget.inherit", "budget.usage", "budget.near", "budget.over", "budget.inactive", "budget.hint"];
+  const hasBudgetDict = Boolean(panelZh && panelEn && budgetKeys.every((key) => typeof panelZh[key] === "string" && panelZh[key] && typeof panelEn[key] === "string" && panelEn[key]));
+  hasBudgetDict ? ok("panelZh/panelEn 均包含 8 个 budget.* 文案") : bad("panelZh/panelEn 缺少 budget.* 文案");
+  const placeholderSet = (text) => [...String(text).matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(",");
+  const badBudgetPlaceholders = hasBudgetDict ? budgetKeys.filter((key) => placeholderSet(panelZh[key]) !== placeholderSet(panelEn[key])) : budgetKeys;
+  badBudgetPlaceholders.length === 0 ? ok("budget.* 中英文命名占位符一致") : bad("budget.* 命名占位符不一致：" + badBudgetPlaceholders.join("、"));
+  if (hasBudgetDict && budgetFnText) {
+    const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat(Infinity).filter((x) => x != null) });
+    const textOf = (node) => node == null ? "" : typeof node === "string" ? node : Array.isArray(node) ? node.map(textOf).join("") : (node.children || []).map(textOf).join("");
+    const findAll = (node, pred, out = []) => {
+      if (!node || typeof node !== "object") return out;
+      if (pred(node)) out.push(node);
+      for (const child of node.children || []) findAll(child, pred, out);
+      return out;
+    };
+    const renderBudget = (lang, budget, files, busy, save) => {
+      const dict = lang === "en" ? panelEn : panelZh;
+      let state = "";
+      const setState = (value) => { state = typeof value === "function" ? value(state) : value; };
+      const useT = () => (key, params = {}) => String(dict[key] ?? key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? "");
+      const useState = (initial) => [state || initial, setState];
+      const WorkspaceBudget = new Function("h", "useT", "useState", budgetFnText + "; return WorkspaceBudget;")(h, useT, useState);
+      return WorkspaceBudget({ budget, files, busy, save });
+    };
+    const budget = { instance: "inst-1", choices: [65536, 131072, 262144], presets: [{ id: "standard", name: "Standard", isDefault: true, native: 65536, selected: 0, effective: 65536 }] };
+    const saved = [];
+    const tree = renderBudget("zh", budget, [{ size: 1000 }, { size: 2000 }], true, (...args) => saved.push(args));
+    const selects = findAll(tree, (node) => node.type === "select");
+    const optionValues = selects[1] ? selects[1].children.map((option) => option.props.value) : [];
+    optionValues.join(",") === "0,65536,131072,262144" ? ok("WorkspaceBudget 提供跟随预设与 64/128/256 KiB 四档") : bad("WorkspaceBudget 档位错误：" + optionValues.join(","));
+    const totalLabel = (3000).toLocaleString();
+    textOf(tree).includes(totalLabel) && textOf(tree).includes("64 KiB") ? ok("WorkspaceBudget 合计候选文件字节并显示当前上限") : bad("WorkspaceBudget 合计或上限显示错误");
+    selects.length === 2 && selects.every((select) => select.props.disabled === true) ? ok("WorkspaceBudget busy 时两个选择框均禁用") : bad("WorkspaceBudget busy 未禁用选择框");
+    if (selects[1]?.props.onChange) selects[1].props.onChange({ target: { value: "131072" } });
+    const payload = saved[0];
+    payload && payload[0] === "set-budget" && payload[1].instance === "inst-1" && payload[1].id === "standard" && payload[1].native === 65536 && payload[1].previous === 0 && payload[1].bytes === 131072
+      ? ok("WorkspaceBudget 选择容量时提交完整 set-budget payload")
+      : bad("WorkspaceBudget 保存 payload 错误：" + JSON.stringify(payload));
+    const warningText = (total, overrides = {}) => textOf(renderBudget("zh", { ...budget, presets: [{ ...budget.presets[0], ...overrides }] }, [{ size: total }], false, () => {}));
+    !warningText(62259).includes(panelZh["budget.near"]) && warningText(62260).includes(panelZh["budget.near"])
+      ? ok("WorkspaceBudget 95% 阈值边界：62,259 B 不告警，62,260 B 提示接近上限")
+      : bad("WorkspaceBudget 95% 阈值边界错误");
+    warningText(65536).includes(panelZh["budget.over"]) ? ok("WorkspaceBudget 达到上限时提示已满") : bad("WorkspaceBudget 达到上限未提示");
+    const inactiveText = textOf(renderBudget("zh", { ...budget, presets: [{ ...budget.presets[0], selected: 131072, effective: 65536 }] }, [{ size: 100 }], false, () => {}));
+    inactiveText.includes(panelZh["budget.inactive"]) ? ok("WorkspaceBudget 所选值与生效值不一致时提示尚未生效") : bad("WorkspaceBudget 未提示容量尚未生效");
+    const enNear = textOf(renderBudget("en", budget, [{ size: 62260 }], false, () => {}));
+    enNear.includes(panelEn["budget.near"]) && !enNear.includes(panelZh["budget.near"])
+      ? ok("WorkspaceBudget 英文界面实际使用 panelEn.budget.near")
+      : bad("WorkspaceBudget 英文界面未使用英文文案");
+  } else {
+    bad("无法求值 WorkspaceBudget 或读取 panelZh/panelEn");
+  }
+}
+
 console.log("\n" + pass + " 通过 / " + fail + " 失败");
 process.exit(fail ? 1 : 0);

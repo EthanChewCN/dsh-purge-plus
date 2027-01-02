@@ -78,11 +78,11 @@ const workflowDefinition = () => ({
 
 section("[1] 基座与 1.9.10 新增保护面");
 {
-  eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
+  eq(pkg.plus?.base?.version, "1.9.18", "plus.base 指向 Community 1.9.18");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
-  const expected = "128cfeba0e500f416898260d428e7bed18ee70e337ba7a88161b69cc01c3ec70";
+  const expected = "4b484b77ffa4dc9835c6909126ed8eb420c9b17f9ce1f44955dfb93b57a081db";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
-  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.17");
+  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.18");
   ok(typeof presetCompat.adaptWorkflowRows === "function", "preset-compat 导出 adaptWorkflowRows");
   ok(typeof refusal.streamWithRefusalRetry === "function", "refusal-retry 导出 streamWithRefusalRetry");
 }

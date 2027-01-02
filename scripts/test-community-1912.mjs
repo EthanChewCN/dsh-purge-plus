@@ -6,6 +6,7 @@
 // 1.9.13 追加 both 注入去重、classifyRequestTail 统一尾判定与旧字段退场；
 // 1.9.14 追加 SCOPE_INTRO 修复、配置密钥摘要隐藏/留空保留与面板准入回归。
 // 1.9.17 追加 dsh-go 2.4.0 新布局的 #40/#87/#88 锚点与 splitOwnerMatches 回归。
+// 1.9.18 追加规则页原生规则容量（rule-budget）与 set-budget HTTP 路由回归。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -42,11 +43,11 @@ const collect = async (iter) => { const out = []; for await (const c of iter) ou
 
 section("[1] 基座、版本与官方安装器摘要");
 {
-  eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
+  eq(pkg.plus?.base?.version, "1.9.18", "plus.base 指向 Community 1.9.18");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
-  const expected = "128cfeba0e500f416898260d428e7bed18ee70e337ba7a88161b69cc01c3ec70";
+  const expected = "4b484b77ffa4dc9835c6909126ed8eb420c9b17f9ce1f44955dfb93b57a081db";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
-  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.17");
+  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.18");
   eq(manifest.handoff, 1, "换包协议 handoff=1 保持不变");
 }
 
@@ -287,7 +288,7 @@ section("[5] tuning 新开关默认值与归一化");
   eq(tuning.TUNING_DEFAULTS.reasoningStop, true, "reasoningStop 默认开");
   eq(tuning.TUNING_DEFAULTS.reasoningPrefixChars, 900, "reasoningPrefixChars 默认 900");
   eq(tuning.TUNING_DEFAULTS.neutralizeHostIdentity, false, "neutralizeHostIdentity 默认关");
-  eq(tuning.TUNING_DEFAULTS.refusalRetry, true, "refusalRetry 跟随 1.9.17 默认开启");
+  eq(tuning.TUNING_DEFAULTS.refusalRetry, true, "refusalRetry 跟随 1.9.18 默认开启");
   eq(tuning.TUNING_DEFAULTS.permissionPatches, true, "permissionPatches 默认开（Plus 总闸语义保留）");
   const home = tmp("plus-1912-tuning-");
   try {
@@ -770,6 +771,204 @@ section("[13] Community 1.9.17：dsh-go 2.4.0 的 #40/#87/#88 新布局锚点与
       ok(false, "splitOwnerMatches 探针所需补丁规则缺失");
     }
   }
+}
+
+section("[14] Community 1.9.18：规则页原生规则容量（rule-budget）与 set-budget 路由");
+{
+  const { workspaceBudgets } = await import(path.join(PKG, "lib/rule-budget.mjs"));
+  ok(typeof workspaceBudgets === "function", "rule-budget 导出 workspaceBudgets");
+  eq(workspaceBudgets({}, {}, "relative/profile", "inst"), undefined, "非绝对 profile 不启用规则容量控制器");
+  const off = tmp("plus-1918-off-");
+  try {
+    eq(workspaceBudgets({ get() {}, on() {}, effect() {}, logger: { warn() {} } }, { enabled: false }, off, "inst"), undefined, "总开关关闭时不启用规则容量控制器");
+  } finally { rm(off); }
+
+  const profile = tmp("plus-1918-budget-");
+  try {
+    const native = 128 * 1024;
+    const original = { maxBytes: native, include: ["x"] };
+    const fiber = {
+      uid: 101, state: 2, rawConfig: original, effectiveConfig: original,
+      async update(config) { fiber.rawConfig = config; fiber.effectiveConfig = config; },
+      async await() {},
+    };
+    const entry = { disabled: false, options: { name: "@deepseek-ai/dsh-agent-instructions", config: original }, fiber };
+    const disabledEntry = {
+      disabled: true,
+      options: { name: "@deepseek-ai/dsh-agent-instructions", config: { maxBytes: 1024 } },
+      fiber: { uid: 100, state: 2, rawConfig: { maxBytes: 1024 }, effectiveConfig: { maxBytes: 1024 }, async update() {}, async await() {} },
+    };
+    const mount = { presetId: "standard", tree: { entries: () => [disabledEntry, entry] } };
+    const registry = {
+      definitions: new Map([["standard", { generation: { mount } }]]),
+      defaultId: "standard",
+      async list() { return [{ id: "standard", name: "Standard", isDefault: true }]; },
+    };
+    const ctx = { get(name) { return name === "agentPresets" ? registry : undefined; }, on() {}, effect() {}, logger: { warn() {} } };
+    const budgets = workspaceBudgets(ctx, {}, profile, "instance-1");
+    ok(Boolean(budgets) && typeof budgets.status === "function" && typeof budgets.save === "function" && typeof budgets.stop === "function", "有效实例返回 status/save/stop 控制器");
+    if (budgets) {
+      const initial = await budgets.status();
+      eq(initial.instance, "instance-1", "status 返回当前实例标识");
+      ok(JSON.stringify(initial.choices) === JSON.stringify([65536, 131072, 262144]), "choices 为 64/128/256 KiB 三档", initial.choices);
+      const row = initial.presets.find((p) => p.id === "standard");
+      ok(row && row.native === native && row.effective === native && row.selected === 0, "初始预设跟随预设容量且未选自定义值", row);
+
+      await budgets.save({ instance: "instance-1", id: "standard", native, previous: 0, bytes: 65536 });
+      eq(fiber.effectiveConfig.maxBytes, 65536, "保存 64 KiB 后实际生效容量回读一致");
+      eq(fiber.rawConfig.maxBytes, 65536, "Cordis 非持久化更新写入 rawConfig");
+      eq(original.maxBytes, native, "预设原始 options.config 未被改写");
+      const settingsFile = path.join(profile, ".dsh-purge-rule-budgets.json");
+      ok(fs.existsSync(settingsFile), "选择单独保存到 profile 的规则容量文件");
+      eq(JSON.parse(fs.readFileSync(settingsFile, "utf8")).standard, 65536, "profile 设置记录标准预设 64 KiB");
+      eq(fs.statSync(settingsFile).mode & 0o777, 0o600, "规则容量设置文件以 0600 写入");
+      const after = (await budgets.status()).presets.find((p) => p.id === "standard");
+      ok(after && after.selected === 65536 && after.effective === 65536, "status 回读选中值与生效值一致", after);
+
+      let rejected = false;
+      try { await budgets.save({ instance: "instance-1", id: "standard", native, previous: 0, bytes: 131072 }); } catch { rejected = true; }
+      ok(rejected && fiber.effectiveConfig.maxBytes === 65536, "过期 previous 被拒绝且不改动当前容量");
+      rejected = false;
+      try { await budgets.save({ instance: "instance-1", id: "standard", native, previous: 65536, bytes: 98304 }); } catch { rejected = true; }
+      ok(rejected && fiber.effectiveConfig.maxBytes === 65536, "非 64/128/256 档位被拒绝且保持原值");
+      rejected = false;
+      try { await budgets.save({ instance: "other-instance", id: "standard", native, previous: 65536, bytes: 131072 }); } catch { rejected = true; }
+      ok(rejected && fiber.effectiveConfig.maxBytes === 65536, "非当前实例的保存请求被拒绝且保持原值");
+
+      await budgets.save({ instance: "instance-1", id: "standard", native, previous: 65536, bytes: 0 });
+      eq(fiber.effectiveConfig.maxBytes, native, "选择跟随预设后恢复原生容量");
+      eq(JSON.parse(fs.readFileSync(settingsFile, "utf8")).standard, undefined, "跟随预设移除自定义记录");
+      await budgets.save({ instance: "instance-1", id: "standard", native, previous: 0, bytes: 65536 });
+      eq(fiber.effectiveConfig.maxBytes, 65536, "stop 前再次保存 64 KiB 生效");
+      await budgets.stop();
+      eq(fiber.effectiveConfig.maxBytes, native, "stop() 还原原生容量");
+      eq(fiber.rawConfig.maxBytes, native, "stop() 回写原始 rawConfig");
+    }
+
+    const idx = await import(path.join(PKG, "lib/index.js"));
+    const { Readable } = await import("node:stream");
+    const mockRes = () => ({ statusCode: 0, body: "", writeHead(s) { this.statusCode = s; }, end(b) { if (b) this.body += b; } });
+    const makeReq = (method, url, body) => {
+      const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))]);
+      Object.assign(req, { method, url, headers: { host: "127.0.0.1:43120" }, socket: { remoteAddress: "127.0.0.1" } });
+      return req;
+    };
+    const calls = [];
+    const handler = idx.rulesHttpHandler(profile, { save: async (body) => { calls.push(body); } });
+    const resGet = mockRes();
+    await handler(makeReq("GET", "/dsh-purge/rules/set-budget"), resGet);
+    eq(resGet.statusCode, 405, "GET rules/set-budget 返回 405");
+    eq(calls.length, 0, "GET rules/set-budget 未调用 budgets.save");
+    const resPost = mockRes();
+    await handler(makeReq("POST", "/dsh-purge/rules/set-budget", { instance: "instance-1", id: "standard", bytes: 65536 }), resPost);
+    eq(resPost.statusCode, 200, "POST rules/set-budget 返回 200");
+    ok(JSON.parse(resPost.body).ok === true && calls.length === 1 && calls[0].bytes === 65536, "set-budget 交由 budgets.save 处理", { body: resPost.body, calls });
+    const failHandler = idx.rulesHttpHandler(profile, { save: async () => { throw Error("conflict"); } });
+    const resFail = mockRes();
+    await failHandler(makeReq("POST", "/dsh-purge/rules/set-budget", { instance: "instance-1", id: "standard", bytes: 65536 }), resFail);
+    eq(resFail.statusCode, 409, "budgets.save 冲突时 set-budget 返回 409");
+
+    const resNoBudgets = mockRes();
+    await idx.rulesHttpHandler(profile)(makeReq("POST", "/dsh-purge/rules/set-budget", { instance: "instance-1", id: "standard", bytes: 65536 }), resNoBudgets);
+    eq(resNoBudgets.statusCode, 409, "缺少 budgets 控制器时 set-budget 返回 409");
+    const hostMutationKey = Symbol.for("dsh-purge.manual-host-mutation");
+    globalThis[hostMutationKey] = true;
+    try {
+      const resHostBusy = mockRes();
+      await handler(makeReq("POST", "/dsh-purge/rules/set-budget", { instance: "instance-1", id: "standard", bytes: 65536 }), resHostBusy);
+      eq(resHostBusy.statusCode, 409, "hostMutation 进行中 set-budget 返回 409");
+      eq(calls.length, 1, "hostMutation 时未调用 budgets.save");
+    } finally { delete globalThis[hostMutationKey]; }
+    const repairJobKey = Symbol.for("dsh-purge.windows-runtime-job");
+    globalThis[repairJobKey] = { running: true };
+    try {
+      const resRepairBusy = mockRes();
+      await handler(makeReq("POST", "/dsh-purge/rules/set-budget", { instance: "instance-1", id: "standard", bytes: 65536 }), resRepairBusy);
+      eq(resRepairBusy.statusCode, 409, "repairJob 运行中 set-budget 返回 409");
+      eq(calls.length, 1, "repairJob 运行时未调用 budgets.save");
+    } finally { delete globalThis[repairJobKey]; }
+
+    /* SEC-01：GET 写操作拒绝且无副作用，GET status 不写 last-cwd，POST status 才写入。 */
+    const rules = await import(path.join(PKG, "lib/rules.js"));
+    await rules.saveRule(profile, "csrf-demo", "SENTINEL", { name: "csrf", target: "AGENTS.md" });
+    await rules.activateRule(profile, "csrf-demo");
+    const agentsFile = path.join(profile, "AGENTS.md");
+    ok(fs.existsSync(agentsFile) && fs.readFileSync(agentsFile, "utf8").includes("SENTINEL"), "SEC-01 夹具规则已激活");
+    const rulesHandler = idx.rulesHttpHandler(profile);
+    const resDelete = mockRes();
+    await rulesHandler(makeReq("GET", "/dsh-purge/rules/delete?id=csrf-demo"), resDelete);
+    eq(resDelete.statusCode, 405, "GET rules/delete 返回 405");
+    ok(fs.existsSync(rules.rulePath(profile, "csrf-demo")) && fs.existsSync(agentsFile) && fs.readFileSync(agentsFile, "utf8").includes("SENTINEL"), "GET rules/delete 未删除规则文件或规则内容");
+    const lastCwdFile = path.join(profile, "dsh-purge", "last-cwd.txt");
+    fs.rmSync(lastCwdFile, { force: true });
+    const cwd = path.join(profile, "workspace-cwd");
+    fs.mkdirSync(cwd, { recursive: true });
+    const resStatusGet = mockRes();
+    await rulesHandler(makeReq("GET", "/dsh-purge/rules/status?cwd=" + encodeURIComponent(cwd)), resStatusGet);
+    eq(resStatusGet.statusCode, 200, "GET rules/status?cwd 返回 200");
+    ok(!fs.existsSync(lastCwdFile), "GET rules/status 不写 last-cwd.txt");
+    const resStatusPost = mockRes();
+    await rulesHandler(makeReq("POST", "/dsh-purge/rules/status", { cwd }), resStatusPost);
+    eq(resStatusPost.statusCode, 200, "POST rules/status 返回 200");
+    ok(fs.existsSync(lastCwdFile) && fs.readFileSync(lastCwdFile, "utf8").trim() === cwd, "POST rules/status 写入 last-cwd.txt");
+  } finally { rm(profile); }
+
+  const readbackProfile = tmp("plus-1918-readback-");
+  try {
+    const native = 128 * 1024;
+    const original = { maxBytes: native, include: ["x"] };
+    const staleFiber = {
+      uid: 202, state: 2, rawConfig: original, effectiveConfig: original,
+      async update(config) { staleFiber.rawConfig = config; },
+      async await() {},
+    };
+    const entry = { disabled: false, options: { name: "@deepseek-ai/dsh-agent-instructions", config: original }, fiber: staleFiber };
+    const mount = { presetId: "standard", tree: { entries: () => [entry] } };
+    const registry = {
+      definitions: new Map([["standard", { generation: { mount } }]]),
+      defaultId: "standard",
+      async list() { return [{ id: "standard", name: "Standard", isDefault: true }]; },
+    };
+    const ctx = { get(name) { return name === "agentPresets" ? registry : undefined; }, on() {}, effect() {}, logger: { warn() {} } };
+    const budgets = workspaceBudgets(ctx, {}, readbackProfile, "instance-readback");
+    let rejected = false;
+    try { await budgets.save({ instance: "instance-readback", id: "standard", native, previous: 0, bytes: 65536 }); } catch { rejected = true; }
+    ok(rejected && staleFiber.rawConfig.maxBytes === native && staleFiber.effectiveConfig.maxBytes === native, "DSH 未确认生效容量时保存被拒绝且 rawConfig 回滚");
+    ok(!fs.existsSync(path.join(readbackProfile, ".dsh-purge-rule-budgets.json")), "回读失败时不写规则容量设置文件");
+    await budgets.stop();
+  } finally { rm(readbackProfile); }
+
+  const syncProfile = tmp("plus-1918-sync-");
+  try {
+    const native = 128 * 1024;
+    const original = { maxBytes: native, include: ["x"] };
+    fs.writeFileSync(path.join(syncProfile, ".dsh-purge-rule-budgets.json"), JSON.stringify({ standard: 65536 }));
+    const syncFiber = {
+      uid: 303, state: 2, rawConfig: original, effectiveConfig: original,
+      async update(config) { syncFiber.rawConfig = config; syncFiber.effectiveConfig = config; },
+      async await() {},
+    };
+    const entry = { disabled: false, options: { name: "@deepseek-ai/dsh-agent-instructions", config: original }, fiber: syncFiber };
+    const mount = { presetId: "standard", tree: { entries: () => [entry] } };
+    const registry = {
+      definitions: new Map([["standard", { ready: Promise.resolve(), generation: { mount } }]]),
+      defaultId: "standard",
+      async list() { return [{ id: "standard", name: "Standard", isDefault: true }]; },
+    };
+    const ctx = { get(name) { return name === "agentPresets" ? registry : undefined; }, on() {}, effect() {}, logger: { warn() {} } };
+    const budgets = workspaceBudgets(ctx, {}, syncProfile, "instance-sync");
+    let restored = false;
+    for (let i = 0; i < 50 && !restored; i += 1) {
+      restored = syncFiber.effectiveConfig.maxBytes === 65536;
+      if (!restored) await new Promise((resolve) => setImmediate(resolve));
+    }
+    ok(restored && syncFiber.rawConfig.maxBytes === 65536, "启动时从 profile 设置文件恢复 64 KiB 并实际生效");
+    const status = await budgets.status();
+    const row = status.presets.find((p) => p.id === "standard");
+    ok(row && row.selected === 65536 && row.effective === 65536, "启动恢复后 status 回读选中值与生效值一致", row);
+    await budgets.stop();
+    eq(syncFiber.effectiveConfig.maxBytes, native, "启动恢复的容量在 stop() 时还原原生值");
+  } finally { rm(syncProfile); }
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

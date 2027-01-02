@@ -16,6 +16,7 @@
 | [current/0.3.7-selfcheck-runner-fix.md](current/0.3.7-selfcheck-runner-fix.md) | 0.3.7 修复环境自检 `run is not defined` 的记录 |
 | [current/0.3.8-upstream-1.9.16.md](current/0.3.8-upstream-1.9.16.md) | 0.3.8 同步 Community 1.9.16 的适配、验证与候选状态 |
 | [current/0.3.9-upstream-1.9.17.md](current/0.3.9-upstream-1.9.17.md) | 0.3.9 同步 Community 1.9.17 的适配、验证与候选状态 |
+| [current/0.3.10-upstream-1.9.18.md](current/0.3.10-upstream-1.9.18.md) | 0.3.10 同步 Community 1.9.18 的适配、验证与候选状态 |
 | [adr/0001-runtime-policy.md](adr/0001-runtime-policy.md) | 运行策略层与统一状态页 ADR |
 | [adr/0002-traceability.md](adr/0002-traceability.md) | 文档、兼容脚本与旧测试去向的留痕 ADR |
 | [generated/capabilities.md](generated/capabilities.md) | 能力矩阵（生成物） |

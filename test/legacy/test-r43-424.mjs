@@ -132,6 +132,12 @@ console.log("[4] SEC-01/04 GET 写操作拒绝与旧 POC 行路径边界");
     const { Readable } = await import("node:stream");
     const read = async (h, url) => { let status = 0, text = ""; const res = { writeHead(s) { status = s; }, end(b) { if (b) text += b; } }; const req = Readable.from([]); Object.assign(req, { method: "GET", url, headers: { host: "127.0.0.1:43120" }, socket: { remoteAddress: "127.0.0.1" } }); await h("")(req, res); return { status, json: text ? JSON.parse(text) : null }; };
     const getStatus = await read(idx.rulesHttpHandler, "/dsh-purge/rules/status"); eq(getStatus.status, 200, "GET rules/status 仍可读");
+    {
+      const res = mockRes();
+      await idx.rulesHttpHandler(home)({ method: "GET", url: "/dsh-purge/rules/status?cwd=" + encodeURIComponent(home), headers: {} }, res);
+      eq(res.status, 200, "GET rules/status?cwd 仍可读");
+      ok(!fs.existsSync(path.join(home, "dsh-purge", "last-cwd.txt")), "GET rules/status 不写 last-cwd.txt");
+    }
     const getSkill = await read(idx.skillsHttpHandler, "/dsh-purge/skills/read?id=csrf-skill"); eq(getSkill.status, 200, "GET skills/read 仍可读");
   } finally { if (oldHome === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = oldHome; rm(home); }
   const root = tmp("r43-poc-");

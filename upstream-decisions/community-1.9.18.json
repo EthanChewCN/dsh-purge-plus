@@ -1,0 +1,12 @@
+{
+  "upstream": "community",
+  "version": "1.9.18",
+  "status": "baseline",
+  "candidates": [
+    {
+      "kind": "file",
+      "path": "lib/rule-budget.mjs",
+      "decision": "adopt"
+    }
+  ]
+}

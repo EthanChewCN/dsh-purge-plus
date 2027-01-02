@@ -225,6 +225,13 @@
       "tarballBytes": 2713490,
       "contentDigest": "8da2ea070529d7acf3124230aeb2e2aeca865812427faedce2201f59c5bfaf17",
       "note": "2027-01-02 实测：正式 Release API 标 tag v1.9.17（published_at 2027-01-02T04:21:34Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 493 个文件，contentDigest 由 scripts/content-digest.mjs 实算；适配 dsh-go 2.4.0 内置 runtime 的 #40/#87/#88 新布局锚点，旧宿主锚点保留；发布流程加固与官方安装器摘要更新。"
+    },
+    "dsh-purge-community@1.9.18": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.18/dsh-purge-community-1.9.18.tgz",
+      "tarballSha256": "caa759fce7745f3d734c01c945901c20b02cc2a41977abcaeed2fbbc0d631d43",
+      "tarballBytes": 2717919,
+      "contentDigest": "371d3527ac0b401242a2c902295cddf2144265cdd3727901f07042028c793079",
+      "note": "2027-01-02 实测：正式 Release API 标 tag v1.9.18（published_at 2027-01-02T07:27:24Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 495 个文件，contentDigest 由 scripts/content-digest.mjs 实算；规则页新增按实例与预设调整 DSH 原生规则容量（#747/#748，新 lib/rule-budget.mjs 与客户端 WorkspaceBudget），旧宿主回退保留；官方安装器摘要更新为 4b484b77…81db。"
     }
   },
   "reference": {
@@ -450,6 +457,12 @@
       "tag": "v1.9.17",
       "commit": "edf6870598ddc12b14878e291e5790a8bbfa29ee",
       "note": "2027-01-02 经 GitHub Release API 与 annotated tag 对象 76bee7693e9a80f73ec02aae22d9237b15396f72 解引用核对；正式 Release，非草稿非预发布；解引用 commit edf6870598ddc12b14878e291e5790a8bbfa29ee，与当时 master HEAD 一致。"
+    },
+    "community@v1.9.18": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.18",
+      "commit": "681bf8e281a0cdcac78d1eb4a7d3408808adc1cc",
+      "note": "2027-01-02 经 GitHub Release API 与 annotated tag 对象 df619f2203fe97069d4afe66c31b9fe55b3a5b88 解引用核对；正式 Release，非草稿非预发布；解引用 commit 681bf8e281a0cdcac78d1eb4a7d3408808adc1cc，与当时 master HEAD 一致。"
     }
   },
   "partialPorts": {

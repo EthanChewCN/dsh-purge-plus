@@ -37,17 +37,17 @@ const extract = await import(path.join(PKG, "lib", "extract-asar.js"));
 const tuning = await import(path.join(PKG, "lib", "tuning.js"));
 const inject = await import(path.join(PKG, "lib", "inject-config.js"));
 
-section("[1] 基座 1.9.17、DSH 0.3.0-rc.5 签名清单与 Windows 运行时");
-eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
+section("[1] 基座 1.9.18、DSH 0.3.0-rc.5 签名清单与 Windows 运行时");
+eq(pkg.plus?.base?.version, "1.9.18", "plus.base 指向 Community 1.9.18");
 eq(pkg.version, repoVersion, `正式产物版本为 ${repoVersion}`);
 eq(pkg.dsh?.compatibility?.dshReleases?.["0.3.0-rc.5"], "compatible", "dshReleases 登记 rc.5 兼容");
 {
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib", "official-installer.json"), "utf8"));
   const bytes = fs.readFileSync(path.join(PKG, "lib", "official-installer.exe"));
-  const expected = "128cfeba0e500f416898260d428e7bed18ee70e337ba7a88161b69cc01c3ec70";
-  eq(bytes.length, 31232, "换包助手为 1.9.17 的 31232 B");
-  eq(sha256(bytes), expected, "换包助手实字节摘要与官方 1.9.17 一致");
-  eq(manifest.sha256, expected, "官方助手清单摘要与 1.9.17 一致");
+  const expected = "4b484b77ffa4dc9835c6909126ed8eb420c9b17f9ce1f44955dfb93b57a081db";
+  eq(bytes.length, 31232, "换包助手为 1.9.18 的 31232 B");
+  eq(sha256(bytes), expected, "换包助手实字节摘要与官方 1.9.18 一致");
+  eq(manifest.sha256, expected, "官方助手清单摘要与 1.9.18 一致");
 }
 {
   const macKey = "9dea819cac00facec43bbc62ed0ec63e65923aa92bea9acdfd2f5bc2d4ad5bd5";
