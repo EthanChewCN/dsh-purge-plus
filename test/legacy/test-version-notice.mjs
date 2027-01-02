@@ -106,6 +106,78 @@ eq(VersionNotice({}), null, "没有 info 参数时不提示");
   ok(!fs.existsSync(rtPath), "全屏占位文件已裁出产物");
 }
 
+/* 6) 换包提示（1.9.15）：已确认从解包目录启动且换包完成/本就未封包时，不再显示旧指引与详情 */
+{
+  const layoutSrc = sliceFn(src, "LayoutNotice");
+  ok(Boolean(layoutSrc), "从产物里切出 LayoutNotice");
+  let LayoutNotice = null;
+  if (layoutSrc) {
+    const tr = (key, params = {}) => ({
+      "page.archiveUnknown": "ARCHIVE_UNKNOWN",
+      "page.unpacked": "UNPACKED_SUMMARY",
+      "page.complete": "ACTION_COMPLETE",
+      "page.unsealed": "ACTION_UNSEALED",
+      "page.waiting": "ACTION_WAITING",
+      "page.failed": "ACTION_FAILED",
+      "page.handoff": "HANDOFF[{action}]",
+      "page.detail": "DETAIL:",
+      "page.windowsError": "WINERR[{code}]",
+      "page.onDisk": "ON_DISK",
+      "page.checkHost": "CHECK_HOST",
+      "page.retry": "RETRY",
+      "page.web": "WEB_LAYOUT",
+      "page.webDetail": "WEB_DETAIL:",
+      "page.unknownTarget": "ACTION_UNKNOWN_TARGET",
+      "page.stillArchive": "STILL_ARCHIVE",
+      "page.unconfirmed": "UNCONFIRMED",
+    }[key] || key).replace(/\{(\w+)\}/g, (_, name) => params[name] ?? "");
+    const makeLayoutNotice = (plainWeb) => new Function("h", "useT", "diagnosticText", "plainWebLayout", layoutSrc + "; return LayoutNotice;")(
+      h, () => tr, (x) => (typeof x === "string" ? x : ""), () => plainWeb);
+    LayoutNotice = makeLayoutNotice(false);
+    LayoutNotice.plainWeb = makeLayoutNotice(true);
+  }
+  const confirmed = (phase, extra = {}) => ({
+    host_layout: { state: "unpacked_entry", process: { matches_target: true }, disk: { archive_exists: false }, note: "NOTE_OK" },
+    asar_handoff: { phase, detail: "detail-payload", ...extra },
+  });
+  if (LayoutNotice) {
+    for (const phase of ["complete", "already_unsealed"]) {
+      const tree = LayoutNotice({ info: confirmed(phase) });
+      const text = textOf(tree);
+      eq(tree && tree.type, "details", phase + "：已确认解包启动时收进 details");
+      ok(text.includes("NOTE_OK"), phase + "：保留布局说明");
+      ok(!text.includes("HANDOFF") && !text.includes("detail-payload"), phase + "：不再显示旧换包指引与详情");
+    }
+    {
+      const tree = LayoutNotice({ info: confirmed("complete", { error: { win32_code: 5 } }) });
+      const text = textOf(tree);
+      ok(tree && tree.type === "details" && text.includes("HANDOFF[ACTION_COMPLETE]") && text.includes("detail-payload") && text.includes("WINERR[5]"), "完成但带错误对象时保留指引、详情与 Windows 错误码");
+    }
+    {
+      const tree = LayoutNotice({ info: confirmed("waiting_for_quit") });
+      const text = textOf(tree);
+      ok(tree && tree.type === "details" && text.includes("HANDOFF[ACTION_WAITING]"), "等待退出时仍显示换包指引");
+    }
+    {
+      const tree = LayoutNotice({ info: confirmed("failed", { error: { message: "boom" } }) });
+      ok(tree && tree.type === "p" && tree.props.role === "status" && textOf(tree).includes("HANDOFF[ACTION_FAILED]"), "失败阶段仍显示告警");
+    }
+    {
+      const tree = LayoutNotice({ info: { ...confirmed("complete"), asar_still_sealed: true } });
+      const text = textOf(tree);
+      ok(tree && tree.type === "p" && tree.props.role === "status" && /dshpp-warn/.test(String(tree.props.className)), "归档仍未解封时即使换包完成也显示告警");
+      ok(text.includes("HANDOFF[ACTION_COMPLETE]") && text.includes("NOTE_OK") && text.includes("detail-payload"), "sealed 告警保留换包指引、说明与详情");
+    }
+    {
+      const tree = LayoutNotice.plainWeb({ info: { host_layout: { state: "unknown_runtime", note: "NOTE_WEB" }, asar_handoff: { phase: "unknown_target" } } });
+      const text = textOf(tree);
+      eq(tree && tree.type, "details", "纯 Web 布局的 unknown_target 收进 details");
+      ok(text.includes("WEB_LAYOUT") && text.includes("WEB_DETAIL:") && text.includes("unknown_runtime") && text.includes("unknown_target"), "纯 Web 布局展示 Web 说明、布局状态与阶段");
+      ok(!text.includes("HANDOFF["), "纯 Web 布局不再显示桌面换包指引");
+    }
+  }
+}
+
 for (const f of fails) console.log(`✗ ${f}`);
 console.log(`${fails.length ? "✗" : "✓"} test-version-notice：${pass} 通过 / ${fails.length} 失败`);
 process.exit(fails.length === 0 ? 0 : 1);

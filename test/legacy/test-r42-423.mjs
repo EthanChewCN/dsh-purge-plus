@@ -91,8 +91,19 @@ section("[2] R42-10 Off 救援 on→off 往返恢复 refusalRetry 原值");
 {
   const home = tmp("r423-rescue-");
   try {
+    eq(tuning.readTuning(home).refusalRetry, true, "1.9.16 起默认 refusalRetry=true");
+    // 默认开启时往返：不留 rescuePriorRefusalRetry，关闭救援后仍为 true
+    tuning.writeTuning(tuning.rescueTuningPatch(true, tuning.readTuning(home)), home);
+    let afterDefaultOn = tuning.readTuning(home);
+    ok(afterDefaultOn.refusalRetry === true && afterDefaultOn.refusalRetryEffort === "off", "默认开启时 on 仍开启救援");
+    ok(!Object.prototype.hasOwnProperty.call(afterDefaultOn, "rescuePriorRefusalRetry") || afterDefaultOn.rescuePriorRefusalRetry === undefined, "默认开启不记录原值为 false");
+    tuning.writeTuning(tuning.rescueTuningPatch(false, afterDefaultOn), home);
+    let afterDefaultOff = tuning.readTuning(home);
+    ok(afterDefaultOff.refusalRetry === true && afterDefaultOff.refusalRetryEffort === "", "默认开启往返后保持 refusalRetry=true 且 effort 清空", afterDefaultOff);
+    // 用户显式关闭 refusalRetry：往返后恢复 false
+    tuning.writeTuning({ refusalRetry: false }, home);
     let before = tuning.readTuning(home);
-    eq(before.refusalRetry, false, "默认 refusalRetry=false");
+    eq(before.refusalRetry, false, "显式保存 refusalRetry=false 生效");
     tuning.writeTuning(tuning.rescueTuningPatch(true, before), home);
     let afterOn = tuning.readTuning(home);
     ok(afterOn.refusalRetry === true && afterOn.refusalRetryEffort === "off", "on 仍开启救援");
@@ -100,11 +111,6 @@ section("[2] R42-10 Off 救援 on→off 往返恢复 refusalRetry 原值");
     tuning.writeTuning(tuning.rescueTuningPatch(false, afterOn), home);
     let afterOff = tuning.readTuning(home);
     ok(afterOff.refusalRetry === false && afterOff.refusalRetryEffort === "", "off 恢复 refusalRetry=false 且 effort 清空", afterOff);
-    // 用户原本就开着 refusalRetry：往返后不许被吞掉
-    tuning.writeTuning({ refusalRetry: true }, home);
-    tuning.writeTuning(tuning.rescueTuningPatch(true, tuning.readTuning(home)), home);
-    tuning.writeTuning(tuning.rescueTuningPatch(false, tuning.readTuning(home)), home);
-    eq(tuning.readTuning(home).refusalRetry, true, "原本为 true 的用户设置保持 true");
   } finally { rm(home); }
 }
 

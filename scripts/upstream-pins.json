@@ -211,6 +211,13 @@
       "tarballBytes": 2710635,
       "contentDigest": "ae831ea82cfd78ab8acc3f3258f573d1fc738aa53de11ed532db79b7cec5528a",
       "note": "2027-01-01 实测：正式 Release API 标 tag v1.9.14（published_at 2027-01-01T14:18:24Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 490 个文件，contentDigest 由 scripts/content-digest.mjs 实算；SCOPE_INTRO 补丁限定当前字符串修复 agent-instructions 误伤、指令/依赖恢复加固、面板访问/配置/安装引导加固；官方安装器摘要更新。"
+    },
+    "dsh-purge-community@1.9.16": {
+      "source": "https://github.com/kingcharleslzy-ai/dsh-purge/releases/download/v1.9.16/dsh-purge-community-1.9.16.tgz",
+      "tarballSha256": "a3216304d86bf514a4912cac3b4284b913bd80c1f6fbd4093063024d9f1632f1",
+      "tarballBytes": 2712361,
+      "contentDigest": "fedb6b89538b29f3ba28a22616fa3df445bafc2a711b0122dd0ff7f51e7aa96e",
+      "note": "2027-01-02 实测：正式 Release API 标 tag v1.9.16（published_at 2027-01-01T19:06:13Z），非草稿非预发布；GitHub API digest、官方 SHA256SUMS.txt 与本地 shasum 一致；解包 492 个文件，contentDigest 由 scripts/content-digest.mjs 实算；跨过 1.9.15（DSH 0.4.1-alpha.2 适配与面板旧换包提示修复）直接同步 1.9.16（拒答自动重试默认开启、自动压缩保留当前对话、#77 rewind 补丁改造）。"
     }
   },
   "reference": {
@@ -424,6 +431,12 @@
       "tag": "v1.9.14",
       "commit": "b2b2c8d24dfbf3b3d04cc2f9a3d3353f5c69292b",
       "note": "2027-01-01 经 GitHub Release API 与 annotated tag 对象 0cf01744e5565a94586d1f40684abd945a5c8645 解引用核对；正式 Release，非草稿非预发布；解引用 commit b2b2c8d24dfbf3b3d04cc2f9a3d3353f5c69292b。发布后 master 已前进到 bfbf1b28407d1c2b99f923604e70a502c3e030ab，本轮只同步正式发行物 v1.9.14。"
+    },
+    "community@v1.9.16": {
+      "repo": "kingcharleslzy-ai/dsh-purge",
+      "tag": "v1.9.16",
+      "commit": "77e0dd2a49e54a9c97563f9c5a241bc4f345d53d",
+      "note": "2027-01-02 经 GitHub Release API 与 annotated tag 对象 adad4eb3814dd33d8c0bdb06a686395aff135b85 解引用核对；正式 Release，非草稿非预发布；解引用 commit 77e0dd2a49e54a9c97563f9c5a241bc4f345d53d。发布后 master 已前进到 cd1fd13f9db75462f995b794ad72a3bc50a30240，本轮只同步正式发行物 v1.9.16。"
     }
   },
   "partialPorts": {

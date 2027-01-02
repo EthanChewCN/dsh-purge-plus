@@ -3107,6 +3107,8 @@ export async function planPresetRestore(state) {
     if (matched) continue;
     // A switch to the allowlist can precede the first re-apply. Only
     // accept the previous complete output recreated from the same backup.
+    if (fileKeys.includes("conversation-client") &&
+        matchesPreviousOutput(ALL_PATCHES.find(p => p.id === 77), row, text)) continue;
     if (fileKeys.includes("prompt-update") && previousProjection(projection, row, files, original, text)) {
       const manifests = new Map();
       const problem = await sessionPatchDisposition(projection, files, manifests);
@@ -3124,7 +3126,11 @@ export async function planPresetRestore(state) {
 function previousProjection(projection, row, files, original, replay) {
   if (!splitOwnerMatches(asLf(original), false) || !pathsOf(files, "agent-loop").some(source =>
     source !== row.file && sessionOwner(source, "dsh-agent-loop", "dsh-system-prompt").file === row.file)) return false;
-  const prior = projection?.replacements.find(r => r.previousOutput);
+  return matchesPreviousOutput(projection, row, replay);
+}
+
+function matchesPreviousOutput(patch, row, replay) {
+  const prior = patch?.replacements.find(r => r.previousOutput);
   if (!prior || occurrences(asLf(replay), prior.replace) !== 1) return false;
   const eol = replay.includes("\r\n") ? "\r\n" : "\n";
   const previous = replay.replace(prior.replace.replaceAll("\n", eol), () => prior.pattern.replaceAll("\n", eol));
@@ -3941,8 +3947,9 @@ function filePatchSettled(text, patch, fp = "") {
 
 function selfMarkedPatch(patch) {
   // 撤销型/自标记补丁：pattern 本身就是插件写进宿主的痕迹，找不到 = 本来没加过或已撤过。
+  // A forbidden legacy output is a migration source, not a self-marking anchor.
   return patchReplacements(patch).some(({ pattern }) =>
-    typeof pattern === "string" && pattern.includes("[dsh-purge]"));
+    typeof pattern === "string" && pattern.includes("[dsh-purge]") && !patch.forbid?.includes(pattern));
 }
 
 function filePatchOutcome(text, patch, fp = "") {
@@ -4234,13 +4241,16 @@ async function sessionPatchDisposition(patch, files, manifests) {
       const digest = value => createHash("sha256").update(value).digest("hex");
       // Match whole pairs. The 0.4 alpha renamed the authentication service
       // but retains native eviction and authority-specific cookies.
-      const expectedOwner = {
-        afb7e16a34fa8fb4f765cf2dbe0775eaabe1cafb62b9f1bbe91a9690b2d57987: "f70255ffe4c006212f6c09f55612dab95043639f13189e1b00ba713479b9b7aa",
-        a7e28e4115ab2d44ae2fb86dc1f461ae248facbf92d5ce5fd97e79deb7947c9e: "a12caac3c3dddf119c7836156440283ce37b9f94a06b91f5f392c4e12b233361",
-        // 0.4.1-alpha.1 only changed the Cordis fiber liveness checks.
-        "23e62b0259b91909c99e7837ffdf3b41e271db4dcf824fc1366ed0e89492ce36": "3fc7a78e8e6b8708a33095d9c5d8f5d5f91159236ba29f9d686ea266f77910dd",
+      const expectedOwners = {
+        afb7e16a34fa8fb4f765cf2dbe0775eaabe1cafb62b9f1bbe91a9690b2d57987: ["f70255ffe4c006212f6c09f55612dab95043639f13189e1b00ba713479b9b7aa"],
+        a7e28e4115ab2d44ae2fb86dc1f461ae248facbf92d5ce5fd97e79deb7947c9e: ["a12caac3c3dddf119c7836156440283ce37b9f94a06b91f5f392c4e12b233361"],
+        // 0.4.1-alpha.1 and .2 share the client. Only the Cordis service lookup changed.
+        "23e62b0259b91909c99e7837ffdf3b41e271db4dcf824fc1366ed0e89492ce36": [
+          "3fc7a78e8e6b8708a33095d9c5d8f5d5f91159236ba29f9d686ea266f77910dd",
+          "1c1f54fd655f5e29c8f9e5dd4a2bf05e44405d798ae4ccc798681b49d1b0296b",
+        ],
       }[digest(text)];
-      if (expectedOwner && digest(await loadText(owner)) === expectedOwner) {
+      if (expectedOwners?.includes(digest(await loadText(owner)))) {
         return {path: owner, reason: "宿主已原生清理过量登录 Cookie，保留端口隔离"};
       }
       return;

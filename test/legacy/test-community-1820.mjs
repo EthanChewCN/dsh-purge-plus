@@ -29,7 +29,7 @@ const netScope = await import(path.join(PKG, "lib", "net-scope.js"));
 const { signedSidecars } = await import(path.join(PKG, "lib", "signed-sidecars.mjs"));
 
 section("[1] 基座版本与产物形态");
-eq(pkg.plus?.base?.version, "1.9.14", "plus.base 指向 Community 1.9.14");
+eq(pkg.plus?.base?.version, "1.9.16", "plus.base 指向 Community 1.9.16");
 eq(pkg.version, repoVersion, `正式产物版本为 ${repoVersion}`);
 
 section("[2] 自定义提示词正文原样保留，CTF 段仍只从红队切走");
@@ -82,14 +82,14 @@ section("[3] net-scope 保留 allow-list 行为并移除旧地域检测");
   } finally { rm(home); }
 }
 
-section("[4] Windows 更新助手摘要跟随 1.9.14 官方字节");
+section("[4] Windows 更新助手摘要跟随 1.9.16 官方字节");
 {
   const helperDir = path.join(PKG, "lib");
   const manifest = JSON.parse(fs.readFileSync(path.join(helperDir, "official-installer.json"), "utf8"));
   const bytes = fs.readFileSync(path.join(helperDir, "official-installer.exe"));
-  const expected = "9a79d1a44a74532c0398d7fb3fc0a9779b5629149493df7ef62a955a8666d3e2";
-  eq(bytes.length, 31232, "更新助手大小跟随 1.9.14 为 31232 B");
-  eq(manifest.sha256, expected, "清单摘要为 1.9.14 官方值");
+  const expected = "9f9bb30f1619c20cffa0877b994808ba352214b9be7a6bb4534253527509a180";
+  eq(bytes.length, 31232, "更新助手大小跟随 1.9.16 为 31232 B");
+  eq(manifest.sha256, expected, "清单摘要为 1.9.16 官方值");
   eq(manifest.handoff, 1, "清单声明换包协议版本 1");
   eq(sha256(bytes), expected, "实际 exe 字节摘要与官方值一致");
 }

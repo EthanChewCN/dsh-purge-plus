@@ -4,7 +4,7 @@
   "unionBaseline": {
     "community": 71,
     "safe": 82,
-    "note": "Safe 3.0.0 移除了 5 个 redteam 模块，dispatch 实测 82 条；与 Community 1.9.14 的 71 条并集为 83 条（community-only 1 条）。口径：typeof req.op === 'string' 是类型判断不算 op。本字段参与 scripts/check-op-contract.mjs 的校验：与实际不一致会直接失败。"
+    "note": "Safe 3.0.0 移除了 5 个 redteam 模块，dispatch 实测 82 条；与 Community 1.9.16 的 71 条并集为 83 条（community-only 1 条）。口径：typeof req.op === 'string' 是类型判断不算 op。本字段参与 scripts/check-op-contract.mjs 的校验：与实际不一致会直接失败。"
   },
   "ops": {
     "deleteEngagement": {

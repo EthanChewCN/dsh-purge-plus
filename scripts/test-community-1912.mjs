@@ -41,11 +41,11 @@ const collect = async (iter) => { const out = []; for await (const c of iter) ou
 
 section("[1] 基座、版本与官方安装器摘要");
 {
-  eq(pkg.plus?.base?.version, "1.9.14", "plus.base 指向 Community 1.9.14");
+  eq(pkg.plus?.base?.version, "1.9.16", "plus.base 指向 Community 1.9.16");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
-  const expected = "9a79d1a44a74532c0398d7fb3fc0a9779b5629149493df7ef62a955a8666d3e2";
+  const expected = "9f9bb30f1619c20cffa0877b994808ba352214b9be7a6bb4534253527509a180";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
-  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.14");
+  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.16");
   eq(manifest.handoff, 1, "换包协议 handoff=1 保持不变");
 }
 
@@ -286,7 +286,7 @@ section("[5] tuning 新开关默认值与归一化");
   eq(tuning.TUNING_DEFAULTS.reasoningStop, true, "reasoningStop 默认开");
   eq(tuning.TUNING_DEFAULTS.reasoningPrefixChars, 900, "reasoningPrefixChars 默认 900");
   eq(tuning.TUNING_DEFAULTS.neutralizeHostIdentity, false, "neutralizeHostIdentity 默认关");
-  eq(tuning.TUNING_DEFAULTS.refusalRetry, false, "refusalRetry 仍默认关（未被上游误改）");
+  eq(tuning.TUNING_DEFAULTS.refusalRetry, true, "refusalRetry 跟随 1.9.16 默认开启");
   eq(tuning.TUNING_DEFAULTS.permissionPatches, true, "permissionPatches 默认开（Plus 总闸语义保留）");
   const home = tmp("plus-1912-tuning-");
   try {
@@ -601,6 +601,109 @@ section("[11] Community 1.9.14 SCOPE_INTRO、配置密钥摘要与技能路径�
     try { retirement.verifyPnpmTargets(base, [targetFile]); } catch { rejected = true; }
     ok(rejected, "verifyPnpmTargets 拒绝版本不匹配的 hoisted 目标");
   } finally { rm(pnpmRoot); }
+}
+
+section("[12] Community 1.9.16：拒答重试默认开启、#77 迁移、签名清单与运行时数据");
+{
+  const home = tmp("plus-1916-retry-");
+  try {
+    eq(tuning.readTuning(home).refusalRetry, true, "空 tuning 默认开启拒答重试");
+    tuning.writeTuning({ refusalRetry: false }, home);
+    eq(tuning.readTuning(home).refusalRetry, false, "显式保存 refusalRetry=false 保持关闭");
+    tuning.writeTuning({ boost: false }, home);
+    eq(tuning.readTuning(home).refusalRetry, false, "后续保存其它设置不覆盖显式关闭");
+  } finally { rm(home); }
+
+  const core = await import(path.join(PKG, "lib/core.js"));
+  const shared = await import(path.join(PKG, "lib/core/shared.mjs"));
+  const { ALL_PATCHES } = await import(path.join(PKG, "lib/patches/index.mjs"));
+  const p77 = ALL_PATCHES.find((p) => p.id === 77);
+  ok(Boolean(p77), "补丁表存在 #77 REWIND_DROP_SENT_ON_APPEND");
+  if (p77) {
+    const appendStart = "append(record){const event=record.event;if(this.inputs.has(event.seq))return\`none\`;";
+    const clearRevised = "if(this.revised.size>0)this.revised.clear();";
+    const rewindEnd = "return this.replaceWindow(entries,this.hasMore)/* [dsh-purge] rewind drops sent messages in this conversation */}" + clearRevised;
+    const previousRewindAppend = appendStart + "const surfaceOp=event.surfaceOp;if(surfaceOp&&surfaceOp!==\`append\`&&surfaceOp.op===\`replace\`){const entries=this.sortedInputs().filter(entry=>entry.event.seq<surfaceOp.startSeq||entry.event.seq>surfaceOp.endSeq);entries.push(record);" + rewindEnd;
+    const rewindAppend = appendStart + "if(typeof isRewindMarker===\`function\`&&isRewindMarker(event)){const entries=[...this.inputs.values(),record];" + rewindEnd;
+    ok(Array.isArray(p77.forbid) && p77.forbid.includes(previousRewindAppend), "#77 forbid 收录 1.9.15 旧输出");
+    eq(shared.patchApplied(previousRewindAppend, p77), false, "1.9.15 旧输出不再被当作已应用（即使带标记）");
+    eq(shared.patchApplied(rewindAppend, p77), true, "1.9.16 新输出被识别为已应用");
+    const host = "class X {\n  " + appendStart + clearRevised + "\n  this.inputs.set(event.seq, record);\n}\n";
+    eq(shared.patchApplied(host, p77), false, "原始宿主文本尚未应用 #77");
+    const applied = core.applyReplacementsToText(host, p77, "conversation-client");
+    ok(applied.text.includes("isRewindMarker(event)") && applied.text.includes("[dsh-purge] rewind drops sent messages in this conversation"), "#77 只对回退标记触发窗口重建");
+    ok(!applied.text.includes("surfaceOp"), "#77 新输出不再把压缩/清理的 surfaceOp replace 当回退");
+    const migrated = core.applyReplacementsToText(previousRewindAppend, p77, "conversation-client");
+    eq(migrated.text, rewindAppend, "previousOutput 迁移把 1.9.15 旧输出改回新实现");
+
+    const coreSrc = readUtf8(path.join(PKG, "lib/core.js"));
+    const fnStart = coreSrc.indexOf("function selfMarkedPatch(patch) {");
+    const fnEnd = coreSrc.indexOf("\n}\n", fnStart) + 3;
+    ok(fnStart >= 0 && fnEnd > fnStart, "从产物切出 selfMarkedPatch");
+    const selfMarked = fnStart >= 0 && fnEnd > fnStart
+      ? new Function("patchReplacements", coreSrc.slice(fnStart, fnEnd) + "\nreturn selfMarkedPatch;")(shared.patchReplacements)
+      : null;
+    if (selfMarked) {
+      eq(selfMarked(p77), false, "forbid 里的旧输出不算自标记锚点");
+      const selfMarking = ALL_PATCHES.find((p) => shared.patchReplacements(p).some((r) => typeof r.pattern === "string" && r.pattern.includes("[dsh-purge]") && !(p.forbid || []).includes(r.pattern)));
+      ok(Boolean(selfMarking) && selfMarked(selfMarking) === true, "其它自标记补丁语义不变");
+    }
+  }
+
+  const { signedSidecars } = await import(path.join(PKG, "lib/signed-sidecars.mjs"));
+  const macSidecars = signedSidecars.get("247d3b7c7f5e6a99cc6f0f4c61a2ec6e407821f680967f759b548e82edbf7e22");
+  ok(macSidecars instanceof Map && macSidecars.size === 3 && macSidecars.get("lib/native/darwin-arm64/frame-forwarding.node") === "a2998bb215448e1c03391810aa79754089660cd8fe36bd2f2d91c91777446d03", "0.4.1-alpha.2 mac-arm64 签名清单登记 3 个原生文件");
+  const winSidecars = signedSidecars.get("9560aee2b6bc57b503fe1d79d0d514cf9b5e31610a4895ada61bd9a6e05651f9");
+  ok(winSidecars instanceof Map && winSidecars.size === 3 && winSidecars.get("lib/native/win32-x64/frame-forwarding.node") === "c87fca919f0e24a164f4ac6940c7c358c6d9fe214ca52be70e7579164c3bbe1a", "0.4.1-alpha.2 win-x64 签名清单登记 3 个原生文件");
+  const { windowsRuntimes } = await import(path.join(PKG, "lib/windows-runtime-releases.mjs"));
+  const alpha2 = windowsRuntimes.get("0.4.1-alpha.2");
+  ok(Boolean(alpha2) && alpha2.channel === "develop/" && alpha2.size === 313604000 && alpha2.offset === 889370 && alpha2.length === 312389374 && alpha2.installer === "8fc435dff2a23d0b5872171bf8d05ccd23e07bf6325e617ffe77b2915249b264", "0.4.1-alpha.2 Windows 运行时清单与上游一致", alpha2);
+
+  /* 0.4.1-alpha.1/.2 共用客户端摘要，宿主原生 Cookie 清理证据必须按完整 owner 摘要配对。
+     从产物切出 sessionPatchDisposition 真身，以可注入摘要驱动 #91 的正向/负向分支。 */
+  const coreSrc = readUtf8(path.join(PKG, "lib/core.js"));
+  const dispStart = coreSrc.indexOf("async function sessionPatchDisposition(patch, files, manifests) {");
+  const dispEnd = coreSrc.indexOf("\nexport async function applyPatches(", dispStart);
+  ok(dispStart >= 0 && dispEnd > dispStart, "从产物切出 sessionPatchDisposition");
+  if (dispStart >= 0 && dispEnd > dispStart) {
+    const DIGESTS = {
+      "client-alpha": "23e62b0259b91909c99e7837ffdf3b41e271db4dcf824fc1366ed0e89492ce36",
+      "owner-alpha1": "3fc7a78e8e6b8708a33095d9c5d8f5d5f91159236ba29f9d686ea266f77910dd",
+      "owner-alpha2": "1c1f54fd655f5e29c8f9e5dd4a2bf05e44405d798ae4ccc798681b49d1b0296b",
+      "owner-wrong": "f".repeat(64),
+    };
+    const target = "/fake-ai-base/dsh-client-connection/lib/index.js";
+    const owner = "/fake-ai-base/dsh-host-authentication-token/lib/index.js";
+    const createHash = () => {
+      let value = "";
+      return {
+        update(input) { value = String(input); return this; },
+        digest() { return DIGESTS[value] || "0".repeat(64); },
+      };
+    };
+    const sessionPatchDisposition = new Function(
+      "pathsOf", "fileKeysOf", "path", "loadText", "patchApplied", "patchHasRemainingWork", "allowTargetPathForAiBase", "createHash",
+      coreSrc.slice(dispStart, dispEnd) + "\nreturn sessionPatchDisposition;",
+    )(
+      (files, key) => files[key] ? [files[key]] : [],
+      () => ["client-connection"],
+      path,
+      async (p) => p === owner ? ownerText : "client-alpha",
+      () => false,
+      () => false,
+      () => true,
+      createHash,
+    );
+    let ownerText = "owner-alpha1";
+    const run = () => sessionPatchDisposition({ id: 91 }, { "client-connection": target }, new Map());
+    const alpha1Evidence = await run();
+    ok(alpha1Evidence?.path === owner && /原生清理过量登录 Cookie/.test(alpha1Evidence?.reason || ""), "alpha.1 owner 摘要命中宿主原生 Cookie 清理证据", alpha1Evidence);
+    ownerText = "owner-alpha2";
+    const alpha2Evidence = await run();
+    ok(alpha2Evidence?.path === owner && /原生清理过量登录 Cookie/.test(alpha2Evidence?.reason || ""), "alpha.2 owner 摘要命中宿主原生 Cookie 清理证据", alpha2Evidence);
+    ownerText = "owner-wrong";
+    eq(await run(), undefined, "同客户端摘要配错 owner 摘要时不给出原生清理证据");
+  }
 }
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);
