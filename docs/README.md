@@ -13,6 +13,7 @@
 | [current/host-acceptance-0.3.2.md](current/host-acceptance-0.3.2.md) | 0.3.2 真实 Web/Desktop 验收记录与当前候选状态 |
 | [current/0.3.4-audit-fixes.md](current/0.3.4-audit-fixes.md) | 0.3.4–0.3.5 全量审计、修复与原班复验记录 |
 | [current/0.3.6-upstream-1.9.14.md](current/0.3.6-upstream-1.9.14.md) | 0.3.6 同步 Community 1.9.14 的适配、验证与候选状态 |
+| [current/0.3.7-selfcheck-runner-fix.md](current/0.3.7-selfcheck-runner-fix.md) | 0.3.7 修复环境自检 `run is not defined` 的记录 |
 | [adr/0001-runtime-policy.md](adr/0001-runtime-policy.md) | 运行策略层与统一状态页 ADR |
 | [adr/0002-traceability.md](adr/0002-traceability.md) | 文档、兼容脚本与旧测试去向的留痕 ADR |
 | [generated/capabilities.md](generated/capabilities.md) | 能力矩阵（生成物） |

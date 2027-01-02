@@ -5,7 +5,7 @@
 //   · vendor/ 永远不被写入（只在构建时读取），升级时整目录替换即可。
 //   · overlay 的改动面（计数方法学见 docs/02）：
 //       - 新增文件：overlay/files/** + overlay/snippets/**
-//       - 锚点编辑：overlay/edits.mjs **885 条**（required 885 / required:false 0）
+//       - 锚点编辑：overlay/edits.mjs **887 条**（required 887 / required:false 0）
 //       - snippet 注入点：§3c **61 处**（只注入 client.js；lib/redteam/client.js 是上游源占位文件，不加载）
 //       - 品牌文案替换：§3b 4 条；页签修正：§3d
 //     这些数字由构建日志与 check-edit-effect/check-op-contract 等门禁核对；

@@ -368,5 +368,47 @@ section("[12] R42B-safe 阻断修复：HTTP attentionAck 根解析 + net-scope �
   eq(msg && msg[1].message.source.model, "my-model", "net-scope 伪造拒绝的 model 取本轮真实路由");
 }
 
+section("[13] /redteam/api ordinaryCheck 使用真实 runner，不再抛 run is not defined");
+{
+  const ui = await import(path.join(PKG, "lib/redteam/ui.js"));
+  const h = freshStore("r423-selfcheck-");
+  const cleanups = [];
+  try {
+    let handler = null;
+    const fakeHttpCtx = {
+      redteam: h.store,
+      connection: { admit: () => ({ peer: { principal: { kind: "owner" } } }) },
+      get(name) {
+        if (name === "redteam") return h.store;
+        if (name === "sessions") return { list: () => [{ id: "root-2", header: {} }] };
+        return undefined;
+      },
+      inject(_names, cb) { try { return cb(fakeHttpCtx); } catch { return undefined; } },
+      effect(fn) { try { const d = fn(); if (typeof d === "function") cleanups.push(d); } catch {} },
+      on() { return () => {}; },
+      logger: { warn() {}, info() {}, debug() {}, error() {} },
+      webServer: { host: "127.0.0.1", register(spec) { handler = spec.handler; return () => {}; } },
+    };
+    ui.apply(fakeHttpCtx);
+    ok(typeof handler === "function", "ui.apply 注册了 /redteam/api handler");
+    const req = Readable.from([Buffer.from(JSON.stringify({ op: "ordinaryCheck" }))]);
+    Object.assign(req, {
+      method: "POST", url: "/redteam/api",
+      headers: { host: "127.0.0.1:43120", origin: "http://127.0.0.1:43120", "content-type": "application/json" },
+      socket: { remoteAddress: "127.0.0.1" },
+    });
+    let status = 0; let text = "";
+    const res = { writeHead(s) { status = s; }, end(chunk) { if (chunk) text += chunk; } };
+    await handler(req, res);
+    let body = null;
+    try { body = JSON.parse(text); } catch {}
+    eq(status, 200, "ordinaryCheck 返回 200");
+    ok(body && body.ok === true, "ordinaryCheck 返回 ok:true", body);
+    ok(body && Array.isArray(body.checks) && Array.isArray(body.items), "ordinaryCheck 返回 checks 与 items 数组", body);
+    ok(!text.includes("run is not defined"), "响应不再包含 run is not defined", text.slice(0, 300));
+    for (const fn of cleanups) { try { fn(); } catch {} }
+  } finally { h.close(); }
+}
+
 console.log(`${pass} 通过 / ${fail} 失败`);
 process.exitCode = fail ? 1 : 0;

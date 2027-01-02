@@ -8479,6 +8479,138 @@ export function buildEdits(repo = resolveRepo()) {
       find: "    return { id: Number(r.lastInsertRowid), row_count: rowCount, meets_threshold: rowCount >= 10000, fields: fields.split(',').filter(Boolean), fields_text: fields }",
       replace: "    return { id: Number(r.lastInsertRowid), row_count: rowCount, meets_threshold: rowCount >= 10000, fields, fields_text: fields, fields_list: fields.split(',').filter(Boolean) }",
     },
+    // ── 0.3.7 修复 1.9.14 环境自检回归：ui.js 仍传 run，但上游已删除旧 run 辅助函数 ──
+    {
+      file: "lib/environment.mjs",
+      required: true,
+      find: `import { fileURLToPath } from "node:url";
+import { configPathOf } from "./redteam/platform-config.js";
+`,
+      replace: `import { fileURLToPath } from "node:url";
+import { spawn, execFileSync } from "node:child_process";
+import { configPathOf } from "./redteam/platform-config.js";
+`,
+    },
+    {
+      file: "lib/environment.mjs",
+      required: true,
+      find: `    return { id: dep.id, label: dep.label, present, installable, detail };
+  });
+}
+
+function failure(result) {
+`,
+      replace: `    return { id: dep.id, label: dep.label, present, installable, detail };
+  });
+}
+
+/** 运行包管理器命令；返回 { code, stdout, stderr, timedOut?, oversize? }，不向调用方抛错。 */
+export function runCommand(command, args, options = {}) {
+  return new Promise((resolvePromise) => {
+    let child;
+    try {
+      let cwd;
+      if (typeof options.cwd === "string" && options.cwd !== "") {
+        try { if (statSync(options.cwd).isDirectory()) cwd = options.cwd; } catch { /* 不存在则交给子进程默认 cwd */ }
+      }
+      const isWin = process.platform === "win32";
+      child = spawn(command, args, {
+        cwd,
+        env: options.env || process.env,
+        stdio: ["ignore", "pipe", "pipe"],
+        detached: !isWin,
+        windowsHide: isWin,
+      });
+    } catch (error) {
+      resolvePromise({ code: -1, stdout: "", stderr: error && error.message ? error.message : String(error) });
+      return;
+    }
+    const stdoutChunks = [];
+    const stderrChunks = [];
+    let stdoutBytes = 0;
+    let stderrBytes = 0;
+    let settled = false;
+    const CHILD_IO_CAP = 1 << 20;
+    const textOf = (chunks) => Buffer.concat(chunks).toString("utf8");
+    const done = (value) => { if (!settled) { settled = true; resolvePromise(value); } };
+    const cleanupPipes = () => {
+      try { child.stdout.removeAllListeners(); child.stderr.removeAllListeners(); } catch { /* ignore */ }
+      try { child.stdout.destroy(); child.stderr.destroy(); } catch { /* ignore */ }
+    };
+    const killTree = () => {
+      try {
+        if (process.platform === "win32" && child.pid) {
+          try {
+            execFileSync("taskkill", ["/T", "/F", "/PID", String(child.pid)], {
+              stdio: "ignore", windowsHide: true, timeout: 2000,
+            });
+          } catch { /* taskkill 失败仍继续直接 kill */ }
+          try { child.kill("SIGKILL"); } catch { /* ignore */ }
+        } else if (child.pid) {
+          try { process.kill(-child.pid, "SIGKILL"); }
+          catch { try { child.kill("SIGKILL"); } catch { /* ignore */ } }
+        } else {
+          try { child.kill("SIGKILL"); } catch { /* ignore */ }
+        }
+      } catch { /* ignore */ }
+    };
+    const finish = (value) => {
+      clearTimeout(timer);
+      cleanupPipes();
+      done(value);
+    };
+    const timer = setTimeout(() => {
+      killTree();
+      finish({ code: -1, stdout: textOf(stdoutChunks), stderr: textOf(stderrChunks), timedOut: true });
+    }, Math.max(Number(options.timeoutMs) || 30000, 1000));
+    child.stdout.on("data", (chunk) => {
+      if (settled) return;
+      if (stdoutBytes + chunk.length > CHILD_IO_CAP) {
+        killTree();
+        finish({ code: -1, stdout: textOf(stdoutChunks), stderr: textOf(stderrChunks), oversize: "stdout" });
+        return;
+      }
+      stdoutBytes += chunk.length;
+      stdoutChunks.push(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      if (settled) return;
+      if (stderrBytes + chunk.length > CHILD_IO_CAP) {
+        killTree();
+        finish({ code: -1, stdout: textOf(stdoutChunks), stderr: textOf(stderrChunks), oversize: "stderr" });
+        return;
+      }
+      stderrBytes += chunk.length;
+      stderrChunks.push(chunk);
+    });
+    child.on("error", (error) => {
+      finish({ code: -1, stdout: textOf(stdoutChunks), stderr: String((error && error.message) || error) });
+    });
+    child.on("close", (code) => {
+      finish({ code: code === null ? -1 : code, stdout: textOf(stdoutChunks), stderr: textOf(stderrChunks) });
+    });
+  });
+}
+
+function failure(result) {
+`,
+    },
+    {
+      file: "lib/environment.mjs",
+      required: true,
+      find: `export function environmentRequest(root, request, run) {
+`,
+      replace: `export function environmentRequest(root, request, run = runCommand) {
+`,
+    },
+    {
+      file: "lib/redteam/ui.js",
+      required: true,
+      find: `          sendJson(res, 200, environmentRequest(store?.root || redteamRoot(), request, run))
+`,
+      replace: `          sendJson(res, 200, environmentRequest(store?.root || redteamRoot(), request))
+`,
+    },
   ].map((e) => {
     if (e.file === 'lib/redteam/store-core.js' && e.find === '  return dispatch(store, req)\n}' && e.replace.includes('dsh-purge-plus-263')) {
       const prefix = '      return { ok: false, error: String((e && e.message) || e) }\n    }\n  }\n';
