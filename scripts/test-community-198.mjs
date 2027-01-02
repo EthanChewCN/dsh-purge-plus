@@ -31,11 +31,11 @@ const skills = await import(path.join(PKG, "lib/skills.js"));
 
 section("[1] 基座与 1.9.10 新增保护面");
 {
-  eq(pkg.plus?.base?.version, "1.9.16", "plus.base 指向 Community 1.9.16");
+  eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
-  const expected = "9f9bb30f1619c20cffa0877b994808ba352214b9be7a6bb4534253527509a180";
+  const expected = "128cfeba0e500f416898260d428e7bed18ee70e337ba7a88161b69cc01c3ec70";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
-  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.16");
+  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.17");
 }
 
 section("[2] 校验清单解析接受 Plus 版本名与别名");

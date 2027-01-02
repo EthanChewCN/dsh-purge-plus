@@ -34,7 +34,7 @@ const instance = await import(path.join(PKG, "lib/instance.js"));
 
 section("[1] 基座与新增保护面");
 {
-  eq(pkg.plus?.base?.version, "1.9.16", "plus.base 指向 Community 1.9.16");
+  eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
   ok(typeof tuning.offStartState === "function", "tuning 导出 offStartState");
   ok(typeof tuning.setOffStartRetry === "function", "tuning 导出 setOffStartRetry");

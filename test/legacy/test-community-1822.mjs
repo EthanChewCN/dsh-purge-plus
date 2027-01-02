@@ -28,15 +28,15 @@ const pkg = JSON.parse(fs.readFileSync(path.join(PKG, "package.json"), "utf8"));
 const repoVersion = JSON.parse(fs.readFileSync(path.join(HERE, "..", "..", "overlay", "repo.json"), "utf8")).version;
 
 section("[1] 基座版本与新版 Windows 换包助手字节");
-eq(pkg.plus?.base?.version, "1.9.16", "plus.base 指向 Community 1.9.16");
+eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
 eq(pkg.version, repoVersion, `正式产物版本为 ${repoVersion}`);
 {
   const dir = path.join(PKG, "lib");
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, "official-installer.json"), "utf8"));
   const bytes = fs.readFileSync(path.join(dir, "official-installer.exe"));
-  const expected = "9f9bb30f1619c20cffa0877b994808ba352214b9be7a6bb4534253527509a180";
-  eq(bytes.length, 31232, "换包助手为 1.9.16 的 31232 B");
-  eq(sha256(bytes), expected, "换包助手实字节摘要与官方 1.9.16 一致");
+  const expected = "128cfeba0e500f416898260d428e7bed18ee70e337ba7a88161b69cc01c3ec70";
+  eq(bytes.length, 31232, "换包助手为 1.9.17 的 31232 B");
+  eq(sha256(bytes), expected, "换包助手实字节摘要与官方 1.9.17 一致");
   eq(manifest.sha256, expected, "清单 SHA-256 与实字节一致");
   eq(manifest.handoff, 1, "清单声明换包协议 handoff=1");
   eq(Object.keys(manifest).sort().join(","), "handoff,sha256", "清单字段只有 sha256 与 handoff");

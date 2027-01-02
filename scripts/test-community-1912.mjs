@@ -5,6 +5,7 @@
 // 以及 Plus 面板「权限分组 + 上游会话容错开关」的接线；
 // 1.9.13 追加 both 注入去重、classifyRequestTail 统一尾判定与旧字段退场；
 // 1.9.14 追加 SCOPE_INTRO 修复、配置密钥摘要隐藏/留空保留与面板准入回归。
+// 1.9.17 追加 dsh-go 2.4.0 新布局的 #40/#87/#88 锚点与 splitOwnerMatches 回归。
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -41,11 +42,11 @@ const collect = async (iter) => { const out = []; for await (const c of iter) ou
 
 section("[1] 基座、版本与官方安装器摘要");
 {
-  eq(pkg.plus?.base?.version, "1.9.16", "plus.base 指向 Community 1.9.16");
+  eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
-  const expected = "9f9bb30f1619c20cffa0877b994808ba352214b9be7a6bb4534253527509a180";
+  const expected = "128cfeba0e500f416898260d428e7bed18ee70e337ba7a88161b69cc01c3ec70";
   const manifest = JSON.parse(fs.readFileSync(path.join(PKG, "lib/official-installer.json"), "utf8"));
-  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.16");
+  eq(manifest.sha256, expected, "官方安装器清单摘要跟随 1.9.17");
   eq(manifest.handoff, 1, "换包协议 handoff=1 保持不变");
 }
 
@@ -286,7 +287,7 @@ section("[5] tuning 新开关默认值与归一化");
   eq(tuning.TUNING_DEFAULTS.reasoningStop, true, "reasoningStop 默认开");
   eq(tuning.TUNING_DEFAULTS.reasoningPrefixChars, 900, "reasoningPrefixChars 默认 900");
   eq(tuning.TUNING_DEFAULTS.neutralizeHostIdentity, false, "neutralizeHostIdentity 默认关");
-  eq(tuning.TUNING_DEFAULTS.refusalRetry, true, "refusalRetry 跟随 1.9.16 默认开启");
+  eq(tuning.TUNING_DEFAULTS.refusalRetry, true, "refusalRetry 跟随 1.9.17 默认开启");
   eq(tuning.TUNING_DEFAULTS.permissionPatches, true, "permissionPatches 默认开（Plus 总闸语义保留）");
   const home = tmp("plus-1912-tuning-");
   try {
@@ -603,7 +604,7 @@ section("[11] Community 1.9.14 SCOPE_INTRO、配置密钥摘要与技能路径�
   } finally { rm(pnpmRoot); }
 }
 
-section("[12] Community 1.9.16：拒答重试默认开启、#77 迁移、签名清单与运行时数据");
+section("[12] Community 1.9.16+：拒答重试默认开启、#77 迁移、签名清单与运行时数据");
 {
   const home = tmp("plus-1916-retry-");
   try {
@@ -627,7 +628,7 @@ section("[12] Community 1.9.16：拒答重试默认开启、#77 迁移、签名�
     const rewindAppend = appendStart + "if(typeof isRewindMarker===\`function\`&&isRewindMarker(event)){const entries=[...this.inputs.values(),record];" + rewindEnd;
     ok(Array.isArray(p77.forbid) && p77.forbid.includes(previousRewindAppend), "#77 forbid 收录 1.9.15 旧输出");
     eq(shared.patchApplied(previousRewindAppend, p77), false, "1.9.15 旧输出不再被当作已应用（即使带标记）");
-    eq(shared.patchApplied(rewindAppend, p77), true, "1.9.16 新输出被识别为已应用");
+    eq(shared.patchApplied(rewindAppend, p77), true, "1.9.16+ 新输出被识别为已应用");
     const host = "class X {\n  " + appendStart + clearRevised + "\n  this.inputs.set(event.seq, record);\n}\n";
     eq(shared.patchApplied(host, p77), false, "原始宿主文本尚未应用 #77");
     const applied = core.applyReplacementsToText(host, p77, "conversation-client");
@@ -703,6 +704,71 @@ section("[12] Community 1.9.16：拒答重试默认开启、#77 迁移、签名�
     ok(alpha2Evidence?.path === owner && /原生清理过量登录 Cookie/.test(alpha2Evidence?.reason || ""), "alpha.2 owner 摘要命中宿主原生 Cookie 清理证据", alpha2Evidence);
     ownerText = "owner-wrong";
     eq(await run(), undefined, "同客户端摘要配错 owner 摘要时不给出原生清理证据");
+  }
+}
+
+section("[13] Community 1.9.17：dsh-go 2.4.0 的 #40/#87/#88 新布局锚点与旧布局保留");
+{
+  const core = await import(path.join(PKG, "lib/core.js"));
+  const shared = await import(path.join(PKG, "lib/core/shared.mjs"));
+  const { ALL_PATCHES } = await import(path.join(PKG, "lib/patches/index.mjs"));
+  const p40 = ALL_PATCHES.find((p) => p.id === 40);
+  const p87 = ALL_PATCHES.find((p) => p.id === 87);
+  const p88 = ALL_PATCHES.find((p) => p.id === 88);
+  const rep40 = p40?.replacements.find((r) => typeof r.pattern === "string" && r.pattern.includes("const effective = completeSection === void 0"));
+  ok(Boolean(rep40), "#40 新增 dsh-go 2.4.0 effective 列表锚点");
+  if (rep40) {
+    eq(shared.patchApplied(rep40.pattern, p40), false, "dsh-go 2.4.0 #40 原始宿主文本尚未应用");
+    const applied40 = core.applyReplacementsToText(rep40.pattern, p40, "system-prompt");
+    ok(applied40.changed && applied40.text.includes("/^dsh-purge(?:$|[-:])/u.test") && applied40.text.includes("!s.retire") && applied40.text.includes("s.text.trim()"), "#40 保留活跃 dsh-purge 注入并过滤空文本/退役段");
+    eq(shared.patchApplied(applied40.text, p40), true, "dsh-go 2.4.0 #40 应用后识别为已应用");
+    const line = applied40.text.split("\n").find((l) => l.includes("const effective ="));
+    const effective = new Function("transformed", "completeSection", line + "\nreturn effective;")({ sections: [
+      { name: "complete", text: "C" },
+      { name: "dsh-purge", text: "A" },
+      { name: "dsh-purge:boost", text: "B" },
+      { name: "dsh-purge-empty", text: "  " },
+      { name: "dsh-purge", text: "R", retire: true },
+      { name: "other", text: "X" },
+    ] }, { name: "complete", text: "C" });
+    eq(effective.map((s) => s.name).join(","), "complete,dsh-purge,dsh-purge:boost", "completeSection 保留自身与活跃 dsh-purge 段，排除空段/退役段/其它段");
+  }
+
+  const rep87new = p87?.replacements.find((r) => typeof r.pattern === "string" && r.pattern.includes("if (session !== void 0) {"));
+  ok(Boolean(rep87new), "#87 新增 dsh-go 2.4.0 effective 排序锚点");
+  if (rep87new) {
+    eq(shared.patchApplied(rep87new.pattern, p87), false, "dsh-go 2.4.0 #87 原始宿主文本尚未应用");
+    const applied87 = core.applyReplacementsToText(rep87new.pattern, p87, "prompt-update");
+    ok(applied87.changed && applied87.text.includes("const dshPurgeEffective = dshPurgeRepair ? dshPurgeRepair(effective, false) : effective;") && applied87.text.includes("for (const [index, section] of dshPurgeEffective.entries())") && applied87.text.includes("sections: [...dshPurgeEffective].sort(comparePromptSections)"), "#87 在排序归一化前修复 effective 列表并保留副本排序");
+    eq(shared.patchApplied(applied87.text, p87), true, "dsh-go 2.4.0 #87 应用后识别为已应用");
+    const applied88 = core.applyReplacementsToText(applied87.text, p88, "prompt-update");
+    ok(applied88.changed && applied88.text.includes("dshPurgeRepair(effective, true) /* [dsh-purge-88] */"), "#88 在 effective 列表上启用严格修复");
+    eq(shared.patchApplied(applied88.text, p88), true, "dsh-go 2.4.0 #88 应用后识别为已应用");
+  }
+
+  const rep87old = p87?.replacements.find((r) => typeof r.pattern === "string" && r.pattern.includes("system-prompt/assemble") && r.pattern.includes("sections: [...transformed.sections].sort(comparePromptSections)"));
+  ok(Boolean(rep87old), "旧 0.3 布局的 #87 锚点保留");
+  if (rep87old) {
+    const oldApplied87 = core.applyReplacementsToText(rep87old.pattern, p87, "prompt-update");
+    ok(oldApplied87.changed && oldApplied87.text.includes("dshPurgeRepair(transformed.sections, false)"), "旧 0.3 布局仍由 #87 修复 transformed.sections");
+    const oldApplied88 = core.applyReplacementsToText(oldApplied87.text, p88, "prompt-update");
+    ok(oldApplied88.changed && oldApplied88.text.includes("dshPurgeRepair(transformed.sections, true) /* [dsh-purge-88] */"), "旧 0.3 布局仍由 #88 升级为严格修复");
+  }
+
+  const coreSrc17 = readUtf8(path.join(PKG, "lib/core.js"));
+  const splitStart = coreSrc17.indexOf("function splitOwnerMatches(text, history) {");
+  const splitEnd = coreSrc17.indexOf("\n}\n", splitStart) + 3;
+  ok(splitStart >= 0 && splitEnd > splitStart, "从产物切出 splitOwnerMatches");
+  if (splitStart >= 0 && splitEnd > splitStart) {
+    const splitOwnerMatches = new Function("ALL_PATCHES", "hasSystemAdmission", coreSrc17.slice(splitStart, splitEnd) + "\nreturn splitOwnerMatches;")(ALL_PATCHES, () => true);
+    const p55 = ALL_PATCHES.find((p) => p.id === 55);
+    const rep55 = p55?.replacements.find((r) => typeof r.pattern === "string" && r.pattern.includes("assembleSystemAdmission"));
+    if (rep55 && rep87old && rep87new) {
+      eq(splitOwnerMatches(rep55.pattern + "\n" + rep87old.pattern, false), true, "splitOwnerMatches 识别旧 0.3 布局");
+      eq(splitOwnerMatches(rep55.pattern + "\n" + rep87new.pattern, false), true, "splitOwnerMatches 识别 dsh-go 2.4.0 effective 布局");
+    } else {
+      ok(false, "splitOwnerMatches 探针所需补丁规则缺失");
+    }
   }
 }
 

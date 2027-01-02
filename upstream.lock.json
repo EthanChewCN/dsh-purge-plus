@@ -3,14 +3,14 @@
   "upstreams": {
     "community": {
       "name": "dsh-purge-community",
-      "version": "1.9.16",
+      "version": "1.9.17",
       "repo": "https://github.com/kingcharleslzy-ai/dsh-purge",
-      "ref": "v1.9.16",
-      "commit": "77e0dd2a49e54a9c97563f9c5a241bc4f345d53d",
+      "ref": "v1.9.17",
+      "commit": "edf6870598ddc12b14878e291e5790a8bbfa29ee",
       "vendor": "vendor/community",
-      "contentDigest": "fedb6b89538b29f3ba28a22616fa3df445bafc2a711b0122dd0ff7f51e7aa96e",
+      "contentDigest": "8da2ea070529d7acf3124230aeb2e2aeca865812427faedce2201f59c5bfaf17",
       "license": "MIT",
-      "decisions": "upstream-decisions/community-1.9.16.json"
+      "decisions": "upstream-decisions/community-1.9.17.json"
     },
     "safe": {
       "name": "dsh-purge-safe",

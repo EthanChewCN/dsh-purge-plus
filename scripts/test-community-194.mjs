@@ -35,13 +35,13 @@ const guard = await import(path.join(PKG, "lib/web-restart-guard.mjs"));
 
 section("[1] 基座、模块与新增保护面");
 {
-  eq(pkg.plus?.base?.version, "1.9.16", "plus.base 指向 Community 1.9.16");
+  eq(pkg.plus?.base?.version, "1.9.17", "plus.base 指向 Community 1.9.17");
   eq(pkg.version, repoVersion, `正式版本为 ${repoVersion}`);
   eq(pkg.plus?.dshCompat?.claim, "verified", "0.4.0-rc.2 正式声明 claim=verified");
   eq(pkg.dsh?.compatibility?.dshReleases?.["0.4.0-rc.2"], "compatible", "dshReleases 登记 0.4.0-rc.2 compatible");
   ok(pkg.plus?.dshCompat?.verifiedOn?.includes("DSH 0.4.0-rc.2 live verification on 2026-12-30"), "verifiedOn 记录 0.4.0-rc.2 实机验收日期");
-  ok(pkg.plus?.dshCompat?.verifiedOn?.includes("upstream 1.9.16 additionally marks 0.4.1-alpha.1 and 0.4.1-alpha.2 compatible"), "verifiedOn 记录 1.9.16 上游 alpha.1/alpha.2 声明");
-  ok(String(pkg.dshTarget).includes("upstream 1.9.16 additionally marks 0.4.1-alpha.1 and 0.4.1-alpha.2 compatible"), "dshTarget 记录 1.9.16 上游 alpha.1/alpha.2 声明");
+  ok(pkg.plus?.dshCompat?.verifiedOn?.includes("upstream 1.9.17 additionally marks 0.4.1-alpha.1 and 0.4.1-alpha.2 compatible"), "verifiedOn 记录 1.9.17 上游 alpha.1/alpha.2 声明");
+  ok(String(pkg.dshTarget).includes("upstream 1.9.17 additionally marks 0.4.1-alpha.1 and 0.4.1-alpha.2 compatible"), "dshTarget 记录 1.9.17 上游 alpha.1/alpha.2 声明");
   ok(!String(pkg.dshTarget).includes("candidate pending live verification"), "dshTarget 不再声明候选待验证");
   for (const rel of ["lib/runtime-drift.mjs", "lib/atomic-writers.js", "lib/maintenance-lock.js", "lib/web-restart-guard.mjs", "lib/preset-transition.mjs"]) {
     ok(fs.existsSync(path.join(PKG, rel)), rel + " 随包");
